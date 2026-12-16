@@ -1,82 +1,92 @@
-// The slips a print run can make, and the hunt that asks you to catch them. A slip is always the same
-// object at the same spot, changed the way a second printing changes it: a tint off, a lid up, one
-// tooth fewer. Each has a weight, so the first print's slips are easy to catch and the last print's
-// are the kind you only see on a second look.
+// The slips a print run can make, and the hunt that deals them. Every object on the plate has a short
+// list of printing slips: a colour that went to another ink, a silhouette that came out taller or
+// shorter, or a thing that simply is not on this impression at all. Each print in a hunt draws its
+// slips from that table without repeating a spot or a slip, so the ledger never writes the same line
+// twice and no click can ever be answered by two boxes at once.
 import { SLOTS, slotCentre, slotReach } from './scene.js';
 import { mulberry32, shuffled } from './rng.js';
 
 /**
- * For each object, the slips that suit it: the flags its painter reads, and how hard the change is
- * to catch (1 plain, 2 needing a look, 3 needing a second look). The wording is the ledger's.
+ * The slips, by object kind. `weight` is how loud the change is: 1 is a plain one, 2 a look, 3 a second
+ * look. The first print of a hunt only takes plain slips, so the opening sheet asks for six eyes and no
+ * memory; later prints reach for the quieter ones.
  */
 export const SLIPS = {
   jar: [
-    { id: 'tint', v: { hue: true }, weight: 1, note: 'the jar changed colour' },
-    { id: 'tall', v: { taller: true }, weight: 2, note: 'the jar grew taller' },
-    { id: 'emptied', v: { gone: true }, weight: 1, note: 'the jar left the shelf' },
+    { id: 'tint', v: { hue: 1 }, weight: 2, note: 'the jar changed its water' },
+    { id: 'tall', v: { taller: 1 }, weight: 2, note: 'the jar grew a hand taller' },
+    { id: 'emptied', v: { gone: 1 }, weight: 1, note: 'the jar left the shelf' },
   ],
   books: [
-    { id: 'spine', v: { hue: true }, weight: 2, note: 'the top book changed colour' },
-    { id: 'extra', v: { more: true }, weight: 2, note: 'a book was added' },
-    { id: 'swept', v: { gone: true }, weight: 1, note: 'the books were taken away' },
+    { id: 'spine', v: { hue: 1 }, weight: 2, note: 'one spine changed its coat' },
+    { id: 'extra', v: { more: 1 }, weight: 2, note: 'a book joined the stack' },
+    { id: 'swept', v: { gone: 1 }, weight: 1, note: 'the books were taken away' },
   ],
   window: [
-    { id: 'birds', v: { birds: 1 }, weight: 3, note: 'one bird left the sky' },
-    { id: 'flock', v: { birds: 3 }, weight: 2, note: 'a third bird crossed the sky' },
-    { id: 'moon', v: { moonless: true }, weight: 2, note: 'the moon went out' },
+    { id: 'birds', v: { birds: 1 }, weight: 3, note: 'a bird left the glass' },
+    { id: 'flock', v: { birds: 3 }, weight: 2, note: 'two more birds came to the pane' },
+    { id: 'moon', v: { moonless: 1 }, weight: 2, note: 'the moon went out' },
   ],
   lamp: [
-    { id: 'out', v: { dark: true }, weight: 1, note: 'the lamp went out' },
-    { id: 'hangs', v: { low: true }, weight: 3, note: 'the lamp hung lower' },
+    { id: 'out', v: { dark: 1 }, weight: 1, note: 'the lamp went dark' },
+    { id: 'hangs', v: { low: 1 }, weight: 3, note: 'the lamp dropped on its chain' },
   ],
   globe: [
-    { id: 'sea', v: { hue: true }, weight: 2, note: 'the globe changed colour' },
-    { id: 'tilts', v: { lean: true }, weight: 3, note: 'the globe leaned further' },
+    { id: 'sea', v: { hue: 1 }, weight: 2, note: 'the globe turned its sea' },
+    { id: 'tilts', v: { lean: 1 }, weight: 3, note: 'the globe tipped on its pin' },
   ],
   candle: [
-    { id: 'snuffed', v: { out: true }, weight: 1, note: 'the candle was snuffed' },
-    { id: 'taller', v: { tall: true }, weight: 2, note: 'the candle burned longer' },
+    { id: 'snuffed', v: { out: 1 }, weight: 1, note: 'the candle was snuffed' },
+    { id: 'taller', v: { tall: 1 }, weight: 2, note: 'the candle burned taller' },
   ],
   fern: [
-    { id: 'frond', v: { extra: true }, weight: 2, note: 'the fern put out two fronds' },
-    { id: 'pot', v: { hue: true }, weight: 2, note: 'the pot changed colour' },
+    { id: 'frond', v: { extra: 1 }, weight: 2, note: 'the fern put out new fronds' },
+    { id: 'pot', v: { hue: 1 }, weight: 2, note: 'the fern changed pots' },
   ],
-  dividers: [{ id: 'open', v: { wide: true }, weight: 2, note: 'the dividers opened wider' }],
+  dividers: [
+    { id: 'open', v: { wide: 1 }, weight: 2, note: 'the dividers opened wide' },
+  ],
   chart: [
-    { id: 'route', v: { noroute: true }, weight: 2, note: 'the route was left off the chart' },
-    { id: 'stamp', v: { stamp: true }, weight: 3, note: 'the chart was stamped' },
+    { id: 'route', v: { noroute: 1 }, weight: 2, note: 'the chart lost its route' },
+    { id: 'stamp', v: { stamp: 1 }, weight: 3, note: 'the chart was stamped' },
   ],
   chest: [
-    { id: 'lid', v: { open: true }, weight: 2, note: 'the chest lid lifted' },
-    { id: 'brass', v: { brass: true }, weight: 3, note: 'the chest bands turned brass' },
+    { id: 'lid', v: { open: 1 }, weight: 2, note: 'the chest opened its lid' },
+    { id: 'brass', v: { brass: 1 }, weight: 3, note: 'the chest came back in brass' },
   ],
-  clock: [{ id: 'hour', v: { late: true }, weight: 3, note: 'the clock struck another hour' }],
+  clock: [
+    { id: 'hour', v: { late: 1 }, weight: 3, note: 'the clock struck a new hour' },
+  ],
   moth: [
-    { id: 'wing', v: { hue: true }, weight: 2, note: 'the moth changed colour' },
-    { id: 'turned', v: { turned: true }, weight: 3, note: 'the moth was pinned head down' },
+    { id: 'wing', v: { hue: 1 }, weight: 2, note: 'the moth spread other wings' },
+    { id: 'turned', v: { turned: 1 }, weight: 3, note: 'the moth turned on its pin' },
   ],
   bottle: [
-    { id: 'glass', v: { hue: true }, weight: 2, note: 'the bottle changed colour' },
-    { id: 'drained', v: { low: true }, weight: 2, note: 'the bottle drained low' },
+    { id: 'glass', v: { hue: 1 }, weight: 2, note: 'the bottle changed glass' },
+    { id: 'drained', v: { low: 1 }, weight: 2, note: 'the bottle drained low' },
   ],
   mug: [
-    { id: 'tin', v: { hue: true }, weight: 1, note: 'the mug changed colour' },
-    { id: 'turned', v: { flip: true }, weight: 3, note: 'the mug turned its handle' },
+    { id: 'tin', v: { hue: 1 }, weight: 1, note: 'the mug lost its tin glaze' },
+    { id: 'turned', v: { flip: 1 }, weight: 3, note: 'the mug turned its handle' },
   ],
-  scroll: [{ id: 'ties', v: { more: true }, weight: 2, note: 'the rolled chart took a third tie' }],
-  gear: [{ id: 'teeth', v: { more: true }, weight: 2, note: 'the gear gained two teeth' }],
+  scroll: [
+    { id: 'ties', v: { more: 1 }, weight: 2, note: 'the scroll gained a tie' },
+  ],
+  gear: [
+    { id: 'teeth', v: { more: 1 }, weight: 2, note: 'the gear cut two more teeth' },
+  ],
   bell: [
-    { id: 'small', v: { small: true }, weight: 2, note: 'the bell shrank a size' },
-    { id: 'brass', v: { hue: true }, weight: 1, note: 'the bell lost its brass' },
+    { id: 'small', v: { small: 1 }, weight: 2, note: 'the bell shrank a size' },
+    { id: 'brass', v: { hue: 1 }, weight: 1, note: 'the bell came back in brass' },
   ],
   cat: [
-    { id: 'tail', v: { tail: true }, weight: 2, note: 'the cat flicked its tail out' },
-    { id: 'coat', v: { hue: true }, weight: 2, note: 'the cat changed colour' },
-    { id: 'head', v: { headup: true }, weight: 3, note: 'the cat lifted its head' },
+    { id: 'tail', v: { tail: 1 }, weight: 2, note: 'the cat lifted its tail' },
+    { id: 'coat', v: { hue: 1 }, weight: 2, note: 'the cat changed coats' },
+    { id: 'head', v: { headup: 1 }, weight: 3, note: 'the cat looked up' },
   ],
 };
 
-/** The three prints, in play order, with the clock the whole hunt gets. */
+/** The three prints of a hunt, in the order they are played: how many slips, and how loud they may be. */
 export const PRINTS_IN_PLAY = [
   { print: 0, count: 6, aim: 1, name: 'SEVEN IN THE MORNING' },
   { print: 1, count: 7, aim: 2, name: 'ONE IN THE AFTERNOON' },
@@ -88,93 +98,123 @@ export const MISS_PENALTY = 3;
 export const HINT_COST = 5;
 export const HINTS = 3;
 
+/** Whether a slip is quiet enough for a print that aims at `aim`. */
+function quietEnough(weight, aim) {
+  return weight <= aim + (aim > 1 ? 1 : 0);
+}
+
+/** Place one slip of `kind` at a slot, which is all a placed slip is: a spot and the change on it. */
+function place(slotIndex, kind, slip) {
+  const slot = SLOTS[slotIndex];
+  const c = slotCentre(slot);
+  const reach = slotReach(slot);
+  return {
+    slot: slotIndex,
+    kind,
+    slip: slip.id,
+    variant: slip.v,
+    note: slip.note,
+    x: c.x,
+    y: c.y + reach.oy,
+    hw: reach.hw,
+    hh: reach.hh,
+    found: false,
+  };
+}
+
 /**
- * One hunt from a seed: three prints, and for each the slips the second printing made, each tied to
- * the slot whose object it altered. The same seed gives the same slips in the same places. A slip id
- * is used at most once in a hunt, so no print repeats the same joke: seven jars emptied would be a
- * plate with one difference on it, not seven.
+ * The hunt for a seed: three prints, their slips dealt from the slot table. The same seed gives the same
+ * hunt on every machine. No slot and no slip is used twice in one hunt, and no print is ever left one
+ * slip short: the walk takes what it can and a fallback fills the rest.
  */
 export function buildHunt(seed) {
   const rng = mulberry32(seed);
+  const usedSlots = new Set();
+  const usedSlips = new Set();
   const prints = [];
-  const used = new Set();
-  const told = new Set();
+
   for (const plan of PRINTS_IN_PLAY) {
-    // A print picks its slots without repeating one an earlier print used, so every plate is a fresh
-    // sweep of the attic rather than the same objects again.
-    const free = SLOTS.map((slot, index) => ({ slot, index })).filter((entry) => !used.has(entry.index));
-    const order = shuffled(rng, free);
     const slips = [];
-    for (const entry of order) {
+    const free = shuffled(rng, SLOTS.map((_, i) => i).filter((i) => !usedSlots.has(i)));
+    for (const slotIndex of free) {
       if (slips.length >= plan.count) break;
-      const all = SLIPS[entry.slot.kind] || [];
-      // The slips that suit this print's difficulty, with one already told anywhere in the hunt taken
-      // out; if that leaves none, the object simply does not slip on this print.
-      const options = all.filter((slip) => slip.weight <= plan.aim + (plan.aim > 1 ? 1 : 0) && !told.has(`${entry.slot.kind}:${slip.id}`));
-      if (options.length === 0) continue;
-      const slip = options[Math.floor(rng() * options.length)];
-      const centre = slotCentre(entry.slot);
-      const reach = slotReach(entry.slot);
-      slips.push({
-        slot: entry.index,
-        kind: entry.slot.kind,
-        slip: slip.id,
-        variant: slip.v,
-        note: slip.note,
-        x: centre.x,
-        y: centre.y + reach.oy,
-        hw: reach.hw,
-        hh: reach.hh,
-        found: false,
-      });
-      told.add(`${entry.slot.kind}:${slip.id}`);
-      used.add(entry.index);
+      if (usedSlots.has(slotIndex)) continue;
+      const kind = SLOTS[slotIndex].kind;
+      const table = shuffled(rng, SLIPS[kind] || []);
+      const pickSlip = table.find((s) => quietEnough(s.weight, plan.aim) && !usedSlips.has(`${kind}:${s.id}`));
+      if (!pickSlip) continue;
+      usedSlots.add(slotIndex);
+      usedSlips.add(`${kind}:${pickSlip.id}`);
+      slips.push(place(slotIndex, kind, pickSlip));
     }
+
+    // The walk can only run short if a print's quiet slips are used up. Then any eligible slip will do,
+    // on a free slot of its own kind, because a slip must live on the thing it changes.
+    if (slips.length < plan.count) {
+      for (const kind of Object.keys(SLIPS)) {
+        if (slips.length >= plan.count) break;
+        for (const s of SLIPS[kind]) {
+          if (slips.length >= plan.count) break;
+          if (!quietEnough(s.weight, plan.aim) || usedSlips.has(`${kind}:${s.id}`)) continue;
+          const slotIndex = SLOTS.findIndex((slot, i) => slot.kind === kind && !usedSlots.has(i));
+          if (slotIndex < 0) continue;
+          usedSlots.add(slotIndex);
+          usedSlips.add(`${kind}:${s.id}`);
+          slips.push(place(slotIndex, kind, s));
+        }
+      }
+    }
+
     prints.push({ print: plan.print, name: plan.name, slips });
   }
+
   return { seed, prints };
 }
 
-/** How many slips the whole hunt holds, and how many are still to catch on the print at `index`. */
+/** How the hunt stands: the whole set, the print in front of the player, and that print's own count. */
 export function tally(hunt, index) {
   let total = 0;
   let left = 0;
+  let here = 0;
   let foundHere = 0;
-  for (let p = 0; p < hunt.prints.length; p += 1) {
-    for (const slip of hunt.prints[p].slips) {
+  hunt.prints.forEach((print, i) => {
+    for (const slip of print.slips) {
       total += 1;
       if (!slip.found) left += 1;
-      else if (p === index) foundHere += 1;
+      if (i === index) {
+        here += 1;
+        if (slip.found) foundHere += 1;
+      }
     }
-  }
-  const here = hunt.prints[index] ? hunt.prints[index].slips.length : 0;
+  });
   return { total, left, foundHere, here, leftHere: here - foundHere };
 }
 
-/** The slips of one print as a Map from slot index to the flags its painter should read. */
+/** The slips of one print, keyed by slot, in the shape the plate itself takes. */
 export function slipsBySlot(print) {
   const map = new Map();
   for (const slip of print.slips) map.set(slip.slot, slip.variant);
   return map;
 }
 
-/** The nearest slip to a point on the plate, found or not, or null when the click hit nothing. */
+/** The slip a click lands on: the nearest box that holds the point, or nothing. */
 export function slipAt(print, x, y) {
   let best = null;
-  let bestDistance = Infinity;
+  let bestDist = Infinity;
   for (const slip of print.slips) {
-    if (Math.abs(x - slip.x) > slip.hw || Math.abs(y - slip.y) > slip.hh) continue;
-    const d = Math.hypot(x - slip.x, y - slip.y);
-    if (d < bestDistance) {
+    const dx = Math.abs(x - slip.x);
+    const dy = Math.abs(y - slip.y);
+    if (dx > slip.hw || dy > slip.hh) continue;
+    const d = dx * dx + dy * dy;
+    if (d < bestDist) {
       best = slip;
-      bestDistance = d;
+      bestDist = d;
     }
   }
   return best;
 }
 
-/** The first slip not yet found on this print, for a hint to sweep toward. */
+/** The first slip still hidden on a print, in the order the plate lists them, or null. */
 export function nextSlipless(print) {
-  for (const slip of print.slips) if (!slip.found) return slip;
-  return null;
+  return print.slips.find((slip) => slip.found === false) || null;
 }

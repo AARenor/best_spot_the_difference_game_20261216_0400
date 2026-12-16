@@ -1,713 +1,947 @@
-// Every object on the attic's shelves, drawn from code alone. A painter takes the centre of its spot,
-// a scale, and the slip that may be in effect; the right-hand print passes one slip, the left none.
-// Each object lists the changes that suit it, so a plate never shows an unfair slip: every change
-// keeps the object the same thing at the same spot, only altered the way a print run alters it.
-//
-// Every painter draws from the print's cast table (`pal.cast`), one colour per material, so the plate
-// is a picture of many small coloured things. A colour slip swaps one cast colour for another far
-// from it in hue and in value, never a small tint, so a find is a real change on the sheet.
-import { disc, line, rr } from './palette.js';
+// props.js -- the eighteen things that sit on the attic plate. Every painter
+// works in local coordinates with the object centred on the origin, fills its
+// shapes with the print's own colours, outlines in near-black, and keeps the
+// same anchor whatever the variant flags say, so a difference never moves an
+// object, only changes it.
 
-/** A glass jar of specimen: a colour swap, a different height, or gone from the shelf. */
-function jar(ctx, pal, cx, cy, k, v) {
-  const w = 34 * k;
-  const h = (v.taller ? 60 : 50) * k;
-  const top = cy - h / 2;
-  if (v.gone) return;
-  // The body: glass, so the wall behind shows through it as a pale tint.
-  rr(ctx, cx - w / 2, top + 9 * k, w, h - 9 * k, 6 * k);
-  ctx.fillStyle = pal.cast.glass;
-  ctx.globalAlpha = 0.82;
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  // The contents, and three small specimens suspended in them.
-  rr(ctx, cx - w / 2 + 2.5 * k, top + h * 0.44, w - 5 * k, h * 0.52, 4 * k);
-  ctx.fillStyle = v.hue ? pal.cast.rust : pal.accent;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.4 * k;
-  ctx.stroke();
-  disc(ctx, cx - 5 * k, top + h * 0.62, 2.8 * k, pal.ink);
-  disc(ctx, cx + 5 * k, top + h * 0.72, 2.2 * k, pal.ink);
-  disc(ctx, cx - 1 * k, top + h * 0.84, 1.9 * k, pal.ink);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.8 * k;
-  rr(ctx, cx - w / 2, top + 9 * k, w, h - 9 * k, 6 * k);
-  ctx.stroke();
-  rr(ctx, cx - w / 2 + 3 * k, top + 2 * k, w - 6 * k, 8 * k, 2.5 * k);
-  ctx.fillStyle = pal.cast.brass;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.3 * k;
-  ctx.stroke();
-  // One pane of light down the left of the glass: what makes it read as glass at a glance.
-  ctx.globalAlpha = 0.7;
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 3 * k;
-  line(ctx, cx - w / 2 + 5 * k, top + 14 * k, cx - w / 2 + 5 * k, top + h - 8 * k);
-  ctx.globalAlpha = 1;
-}
+import { rr, line, disc, ring } from './palette.js';
 
-/** A stack of ledgers: the colour of the top one, or a book more. */
-function books(ctx, pal, cx, cy, k, v) {
-  const n = v.gone ? 0 : 2 + (v.more ? 1 : 0);
-  const w = 46 * k;
-  const h = 12 * k;
-  for (let i = 0; i < n; i += 1) {
-    const y = cy + 5 * k - (i + 1) * (h + 1.6 * k);
-    const tint = i === n - 1 && v.hue ? pal.cast.rust : i % 2 === 0 ? pal.cast.teal : pal.cast.brass;
-    rr(ctx, cx - w / 2 + (i % 2) * 2.5 * k, y, w, h, 1.8 * k);
-    ctx.fillStyle = tint;
+const TAU = Math.PI * 2;
+
+// Things that hang on the wall get a radial aura; the rest stand on a surface
+// and get a soft elliptical shadow under them.
+const HANGING = new Set(['window', 'lamp', 'clock', 'moth', 'gear', 'bell']);
+
+// A variant flag may be a literal CSS colour or just a truthy switch. A switch swaps the
+// object to another of the print's cast colours; anything else keeps the default.
+
+function inkShape(ctx, pal, fill, lw) {
+  if (fill) {
+    ctx.fillStyle = fill;
     ctx.fill();
+  }
+  if (lw) {
     ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 1.5 * k;
+    ctx.lineWidth = lw;
     ctx.stroke();
-    ctx.globalAlpha = 0.7;
-    ctx.strokeStyle = pal.cast.porcelain;
-    ctx.lineWidth = 1.8 * k;
-    line(ctx, cx - w / 2 + 5 * k, y + h / 2, cx + w / 2 - 5 * k, y + h / 2);
-    ctx.globalAlpha = 1;
   }
 }
 
-/** The attic window: how many birds cross the sky, and whether the moon is up. */
-function window_(ctx, pal, cx, cy, k, v) {
-  const w = 92 * k;
-  const h = 100 * k;
-  const x = cx - w / 2;
-  const y = cy - h / 2;
-  const sky = ctx.createLinearGradient(0, y, 0, y + h);
-  sky.addColorStop(0, pal.skyDeep);
-  sky.addColorStop(1, pal.sky);
-  rr(ctx, x, y, w, h, 4 * k);
-  ctx.fillStyle = sky;
+function box(ctx, pal, x, y, w, h, r, fill, lw) {
+  rr(ctx, x, y, w, h, r);
+  inkShape(ctx, pal, fill, lw == null ? 1.6 : lw);
+}
+
+function oval(ctx, pal, x, y, rx, ry, fill, lw) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, TAU);
+  inkShape(ctx, pal, fill, lw == null ? 1.6 : lw);
+}
+
+function poly(ctx, pal, pts, fill, lw) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  inkShape(ctx, pal, fill, lw == null ? 1.6 : lw);
+}
+
+function strokeLine(ctx, colour, width, x1, y1, x2, y2) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  line(ctx, x1, y1, x2, y2);
+}
+
+/* ------------------------------------------------------------------ pieces */
+
+function book(ctx, pal, x, y, w, h, cover) {
+  box(ctx, pal, x, y, w, h, 1.5, cover, 1.5);
+  box(ctx, pal, x + w - 8, y + 2.5, 5.5, h - 5, 1, pal.paper, 1.2);
+  strokeLine(ctx, pal.ink, 1.2, x + 6, y + 2.5, x + 6, y + h - 2.5);
+  strokeLine(ctx, pal.ink, 1.2, x + 9, y + 2.5, x + 9, y + h - 2.5);
+}
+
+function frond(ctx, pal, tx, ty) {
+  const bx = 0;
+  const by = 3;
+  const mx = (bx + tx) * 0.5;
+  const my = (by + ty) * 0.52;
+  const bend = tx >= 0 ? 4.5 : -4.5;
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.quadraticCurveTo(mx, my, tx, ty);
+  ctx.quadraticCurveTo(mx + bend, my + 5, bx, by);
+  ctx.closePath();
+  ctx.fillStyle = pal.cast.sage;
   ctx.fill();
-  if (!v.moonless) disc(ctx, x + w * 0.7, y + h * 0.26, 10 * k, pal.cast.porcelain);
-  // Two panes of glass and the muntin between them.
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 4.6 * k;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.lineWidth = 2.8 * k;
-  line(ctx, x + w / 2, y, x + w / 2, y + h);
-  line(ctx, x, y + h * 0.56, x + w, y + h * 0.56);
-  const birds = v.gone ? 0 : v.birds === undefined ? 2 : v.birds;
-  for (let i = 0; i < birds; i += 1) {
-    const bx = x + w * (0.26 + i * 0.26);
-    const by = y + h * (0.32 + (i % 2) * 0.15);
-    // Each bird is a filled dark silhouette, so one fewer of them is a real change on the sheet.
-    ctx.fillStyle = pal.ink;
-    ctx.beginPath();
-    ctx.moveTo(bx - 20 * k, by);
-    ctx.quadraticCurveTo(bx - 9 * k, by - 19 * k, bx, by - 3 * k);
-    ctx.quadraticCurveTo(bx + 9 * k, by - 19 * k, bx + 20 * k, by);
-    ctx.quadraticCurveTo(bx + 9 * k, by - 7 * k, bx, by + 4 * k);
-    ctx.quadraticCurveTo(bx - 9 * k, by - 7 * k, bx - 20 * k, by);
-    ctx.fill();
-  }
-  // A sill, in shadow under it.
-  rr(ctx, x - 7 * k, y + h, w + 14 * k, 8 * k, 2 * k);
-  ctx.fillStyle = pal.cast.wood;
-  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.quadraticCurveTo(mx, my + 0.8, tx * 0.9, ty * 0.9);
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.8 * k;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 }
 
-/** A hanging oil lamp: whether it burns, and how low it hangs. */
-function lamp(ctx, pal, cx, cy, k, v) {
-  const y = cy - 6 * k + (v.low ? 18 * k : 0);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2 * k;
+function leg(ctx, pal, hx, hy, tx, ty, w1, w2) {
+  const dx = tx - hx;
+  const dy = ty - hy;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
   ctx.beginPath();
-  ctx.moveTo(cx, y - 44 * k);
-  ctx.lineTo(cx, y - 16 * k);
-  ctx.stroke();
-  rr(ctx, cx - 12 * k, y - 16 * k, 24 * k, 7 * k, 2 * k);
-  ctx.fillStyle = pal.cast.brass;
+  ctx.moveTo(hx + nx * w1, hy + ny * w1);
+  ctx.lineTo(tx + nx * w2, ty + ny * w2);
+  ctx.lineTo(tx - nx * w2, ty - ny * w2);
+  ctx.lineTo(hx - nx * w1, hy - ny * w1);
+  ctx.closePath();
+  inkShape(ctx, pal, pal.cast.brass, 1.4);
+}
+
+function bird(ctx, pal, x, y) {
+  // A filled silhouette, wings out: 18 wide, so a bird more or less is plain to see.
+  ctx.beginPath();
+  ctx.moveTo(x - 9, y + 3);
+  ctx.quadraticCurveTo(x - 8, y - 7, x - 1.2, y - 3);
+  ctx.quadraticCurveTo(x, y - 5.4, x + 1.2, y - 3);
+  ctx.quadraticCurveTo(x + 8, y - 7, x + 9, y + 3);
+  ctx.quadraticCurveTo(x + 4.4, y - 1, x, y + 6);
+  ctx.quadraticCurveTo(x - 4.4, y - 1, x - 9, y + 3);
+  ctx.closePath();
+  ctx.fillStyle = pal.ink;
   ctx.fill();
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.6 * k;
-  ctx.stroke();
-  rr(ctx, cx - 10 * k, y - 9 * k, 20 * k, 23 * k, 3 * k);
-  ctx.fillStyle = v.dark ? pal.cast.iron : pal.lamp;
-  ctx.fill();
-  ctx.stroke();
-  if (!v.dark) {
-    disc(ctx, cx, y + 2 * k, 17 * k, pal.glow);
-    disc(ctx, cx, y + 2 * k, 6 * k, '#fff8d8');
-    // The light it throws on the wall behind it.
-    const halo = ctx.createRadialGradient(cx, y + 2 * k, 8 * k, cx, y + 2 * k, 46 * k);
-    halo.addColorStop(0, 'rgba(255, 226, 160, 0.32)');
-    halo.addColorStop(1, 'rgba(255, 226, 160, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, y + 2 * k, 46 * k, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  rr(ctx, cx - 13 * k, y + 13 * k, 26 * k, 5 * k, 2 * k);
-  ctx.fillStyle = pal.cast.brass;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.4;
   ctx.stroke();
 }
 
-/** The globe: its sea colour, or the way it leans. */
-function globe(ctx, pal, cx, cy, k, v) {
-  const r = 26 * k;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(v.lean ? -0.42 : -0.2);
-  disc(ctx, 0, 0, r, v.hue ? pal.cast.rust : pal.sky);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.8 * k;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.stroke();
-  // Continents as soft blobs, the same on both prints.
-  ctx.fillStyle = v.hue ? pal.cast.brass : pal.cast.sage;
-  ctx.beginPath();
-  ctx.ellipse(-8 * k, -7 * k, 10 * k, 13 * k, 0.4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(10 * k, 8 * k, 8 * k, 10 * k, -0.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.globalAlpha = 0.24;
-  ctx.lineWidth = 1.2 * k;
-  line(ctx, -r, 0, r, 0);
-  ctx.globalAlpha = 1;
-  ctx.restore();
-  ctx.strokeStyle = pal.cast.brass;
-  ctx.lineWidth = 3.2 * k;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 3 * k, -2.5, -0.6);
-  ctx.stroke();
-  ctx.lineWidth = 4 * k;
-  line(ctx, cx, cy + r + 2 * k, cx, cy + r + 13 * k);
-  ctx.beginPath();
-  ctx.moveTo(cx - 14 * k, cy + r + 14 * k);
-  ctx.lineTo(cx + 14 * k, cy + r + 14 * k);
-  ctx.stroke();
-}
-
-/** A candle in a dish: lit or out, and one height or another. */
-function candle(ctx, pal, cx, cy, k, v) {
-  const h = (v.tall ? 50 : 26) * k;
-  rr(ctx, cx - 5 * k, cy - h, 10 * k, h, 1.6 * k);
-  ctx.fillStyle = pal.cast.wax;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.6 * k;
-  ctx.stroke();
-  rr(ctx, cx - 15 * k, cy - 4 * k, 30 * k, 8 * k, 3 * k);
-  ctx.fillStyle = pal.cast.brass;
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.4 * k;
-  line(ctx, cx, cy - h, cx, cy - h - 4 * k);
-  if (!v.out) {
-    disc(ctx, cx, cy - h - 16 * k, 15 * k, pal.glow);
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - h - 23 * k);
-    ctx.quadraticCurveTo(cx + 4.6 * k, cy - h - 10 * k, cx, cy - h - 3 * k);
-    ctx.quadraticCurveTo(cx - 4.6 * k, cy - h - 10 * k, cx, cy - h - 23 * k);
-    ctx.fillStyle = '#ffd27a';
-    ctx.fill();
-    disc(ctx, cx, cy - h - 9 * k, 2.6 * k, '#fff8dc');
-  } else {
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = pal.ink;
-    ctx.fillRect(cx - 1 * k, cy - h - 5 * k, 2 * k, 5 * k);
-    ctx.globalAlpha = 1;
-  }
-}
-
-/** The potted fern: a frond more or less, and the pot's colour. */
-function fern(ctx, pal, cx, cy, k, v) {
-  const fronds = 5 + (v.extra ? 3 : 0);
-  for (let i = 0; i < fronds; i += 1) {
-    const a = -Math.PI / 2 + (i - (fronds - 1) / 2) * 0.3;
-    const len = (28 + (i % 3) * 9) * k;
-    const tipX = cx + Math.cos(a) * len;
-    const tipY = cy - 8 * k + Math.sin(a) * len;
-    ctx.strokeStyle = pal.cast.sage;
-    ctx.lineWidth = 2.6 * k;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 6 * k);
-    ctx.quadraticCurveTo(cx + Math.cos(a) * len * 0.5, cy - 8 * k + Math.sin(a) * len * 0.75, tipX, tipY);
-    ctx.stroke();
-    for (let j = 1; j <= 3; j += 1) {
-      const t = j / 4;
-      const px = cx + (tipX - cx) * t;
-      const py = cy - 6 * k + (tipY - (cy - 6 * k)) * t;
-      ctx.beginPath();
-      ctx.ellipse(px, py, 4.6 * k, 2.2 * k, a + (j % 2 ? 0.7 : -0.7), 0, Math.PI * 2);
-      ctx.fillStyle = pal.cast.sage;
-      ctx.fill();
-      ctx.strokeStyle = pal.ink;
-      ctx.lineWidth = 0.7 * k;
-      ctx.stroke();
+function route(ctx, pal, pts, colour) {
+  for (let i = 1; i < pts.length; i++) {
+    const x1 = pts[i - 1][0];
+    const y1 = pts[i - 1][1];
+    const x2 = pts[i][0];
+    const y2 = pts[i][1];
+    const n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 4.5));
+    for (let j = i === 1 ? 0 : 1; j <= n; j++) {
+      const t = j / n;
+      disc(ctx, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 1.5, colour);
     }
   }
-  rr(ctx, cx - 14 * k, cy - 6 * k, 28 * k, 18 * k, 3 * k);
-  ctx.fillStyle = v.hue ? pal.cast.teal : pal.cast.rust;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.8 * k;
-  ctx.stroke();
-  rr(ctx, cx - 16 * k, cy - 9 * k, 32 * k, 5 * k, 2 * k);
-  ctx.fillStyle = pal.cast.brass;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.4 * k;
-  ctx.stroke();
 }
 
-/** Brass dividers on the chart: open wide or closed narrow. */
-function dividers(ctx, pal, cx, cy, k, v) {
-  const spread = v.wide ? 0.72 : 0.3;
-  ctx.strokeStyle = pal.cast.brass;
-  ctx.lineWidth = 4 * k;
+function hand(ctx, pal, angle, len, width) {
+  const x = Math.sin(angle) * len;
+  const y = -Math.cos(angle) * len;
   ctx.lineCap = 'round';
-  for (const s of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 26 * k);
-    ctx.lineTo(cx + s * Math.sin(spread) * 34 * k, cy + 12 * k);
-    ctx.stroke();
-  }
+  strokeLine(ctx, pal.ink, width, 0, 0, x, y);
   ctx.lineCap = 'butt';
-  disc(ctx, cx, cy - 26 * k, 6 * k, pal.cast.iron);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.4 * k;
-  ctx.beginPath();
-  ctx.arc(cx, cy - 26 * k, 6 * k, 0, Math.PI * 2);
-  ctx.stroke();
 }
 
-/** The chart on the table: a sea route, and whether it carries the harbour stamp. */
-function chart(ctx, pal, cx, cy, k, v) {
-  const w = 100 * k;
-  const h = 64 * k;
+/* ----------------------------------------------------------------- painters */
+
+function paintJar(ctx, pal, v) {
+  const S = pal.cast;
+  const bodyTop = v.taller ? -30 : -20;
+  const lidTop = v.taller ? -41 : -31;
+  const bodyBottom = 26;
+  const liquid = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.rust : S.teal;
+
+  box(ctx, pal, -17, bodyTop, 34, bodyBottom - bodyTop, 7, S.glass, 1.7);
+
+  const surface = v.taller ? -8 : 2;
+  rr(ctx, -13.5, surface, 27, bodyBottom - 3 - surface, 6);
+  ctx.fillStyle = liquid;
+  ctx.fill();
+  oval(ctx, pal, 0, surface, 13.5, 2.4, liquid, 1.2);
+  disc(ctx, -4.5, surface + 7, 1.7, S.wax);
+  disc(ctx, 4, surface + 13, 2.1, S.wax);
+  disc(ctx, -1.5, surface + 18, 1.4, S.wax);
+
+  strokeLine(ctx, pal.paper, 1.8, -12.5, bodyTop + 6, -12.5, bodyBottom - 8);
+  strokeLine(ctx, pal.paper, 1.4, 10.5, bodyTop + 8, 10.5, bodyTop + 15);
+
+  box(ctx, pal, -14, lidTop, 28, 10, 3, S.brass, 1.6);
+  strokeLine(ctx, pal.ink, 1.2, -14, lidTop + 5, 14, lidTop + 5);
+  disc(ctx, 0, lidTop - 1.2, 2.2, S.brass);
+  ring(ctx, 0, lidTop - 1.2, 2.2, 1.2, pal.ink);
+}
+
+function paintBooks(ctx, pal, v) {
+  const S = pal.cast;
+  const top = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.iron : S.sage;
+  book(ctx, pal, -25, 10, 47, 12, S.rust);
+  book(ctx, pal, -22, -2, 48, 12, v.more ? S.brass : top);
+  if (v.more) book(ctx, pal, -27, -14, 46, 12, top);
+}
+
+function paintWindow(ctx, pal, v) {
+  const S = pal.cast;
+  box(ctx, pal, -27, -32, 54, 64, 2, pal.sky, 1.4);
+  ctx.beginPath();
+  ctx.rect(-27, 10, 54, 22);
+  ctx.fillStyle = pal.skyDeep;
+  ctx.fill();
+
+  if (!v.moonless) {
+    disc(ctx, 15, -17, 7.5, S.wax);
+    ring(ctx, 15, -17, 7.5, 1.2, pal.ink);
+    disc(ctx, 17.5, -14.5, 1.4, pal.skyDeep);
+    disc(ctx, 12.5, -19.5, 1, pal.skyDeep);
+  }
+
+  const flock = [
+    [-18, -21],
+    [-8, -25],
+    [-20, -12],
+    [-5, -15],
+    [3, -23],
+    [-13, -6]
+  ];
+  const n = v.birds == null
+    ? 2
+    : Math.min(flock.length, Math.max(0, Math.round(Number(v.birds)) || 0));
+  for (let i = 0; i < n; i++) bird(ctx, pal, flock[i][0], flock[i][1]);
+
+  box(ctx, pal, -2.6, -32, 5.2, 64, 1, pal.beam, 1.3);
+  box(ctx, pal, -27, -2.6, 54, 5.2, 1, pal.beam, 1.3);
+
+  box(ctx, pal, -33, -38, 66, 7, 2, pal.beam, 1.7);
+  box(ctx, pal, -33, 31, 66, 7, 2, pal.beam, 1.7);
+  box(ctx, pal, -33, -38, 7, 76, 2, pal.beam, 1.7);
+  box(ctx, pal, 26, -38, 7, 76, 2, pal.beam, 1.7);
+}
+
+function paintLamp(ctx, pal, v) {
+  const S = pal.cast;
+  const mount = v.low ? -44 : -30;
+
+  strokeLine(ctx, S.iron, 1.5, 0, mount, 0, -9);
+  for (let y = mount + 4; y < -9; y += 7) ring(ctx, 0, y, 2.4, 1.2, S.iron);
+  disc(ctx, 0, mount, 3.4, S.iron);
+  ring(ctx, 0, mount, 3.4, 1.2, pal.ink);
+
+  box(ctx, pal, -8, -11, 16, 8, 2.5, S.brass, 1.5);
+  box(ctx, pal, -13, -5, 26, 28, 9, S.glass, 1.7);
+  oval(ctx, pal, 0, 17.5, 9.5, 4, pal.accent, 1.2);
+
+  if (!v.dark) {
+    ctx.beginPath();
+    ctx.moveTo(0, -2.5);
+    ctx.quadraticCurveTo(-4.6, 3.5, 0, 10);
+    ctx.quadraticCurveTo(4.6, 3.5, 0, -2.5);
+    ctx.closePath();
+    ctx.fillStyle = pal.lamp;
+    ctx.fill();
+    ctx.strokeStyle = pal.ink;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    disc(ctx, 0, 5, 1.8, S.wax);
+    strokeLine(ctx, pal.ink, 1.7, 0, 10, 0, 15);
+  } else {
+    strokeLine(ctx, pal.ink, 1.7, 0, 10, 0, 15);
+    ctx.strokeStyle = S.wool;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 9);
+    ctx.quadraticCurveTo(-4, 4, -1, -1);
+    ctx.quadraticCurveTo(2, -5, 0.5, -9);
+    ctx.stroke();
+  }
+}
+
+function paintGlobe(ctx, pal, v) {
+  const S = pal.cast;
+  const sea = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.rust : S.teal;
+  const lean = v.lean ? -0.56 : -0.3;
+
+  oval(ctx, pal, 0, 25, 16, 4.5, S.brass, 1.6);
+  box(ctx, pal, -2.5, 12, 5, 11, 1.5, S.brass, 1.3);
+
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-0.05);
-  rr(ctx, -w / 2, -h / 2, w, h, 2 * k);
-  ctx.fillStyle = pal.cast.porcelain;
+  ctx.translate(0, -6);
+  ctx.rotate(lean);
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 17, 0, TAU);
+  ctx.fillStyle = sea;
   ctx.fill();
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.6 * k;
+  ctx.lineWidth = 1.7;
   ctx.stroke();
-  // A grid and a coastline: the same on both prints, so only a real slip shows.
-  ctx.strokeStyle = 'rgba(60, 46, 32, 0.34)';
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 4; i += 1) line(ctx, -w / 2, -h / 2 + (h / 4) * i, w / 2, -h / 2 + (h / 4) * i);
-  for (let i = 1; i < 5; i += 1) line(ctx, -w / 2 + (w / 5) * i, -h / 2, -w / 2 + (w / 5) * i, h / 2);
-  ctx.fillStyle = pal.cast.sage;
-  ctx.globalAlpha = 0.7;
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, h * 0.1);
-  ctx.quadraticCurveTo(-w * 0.2, h * 0.34, 0, h * 0.2);
-  ctx.quadraticCurveTo(w * 0.18, h * 0.08, w / 2, h * 0.3);
-  ctx.lineTo(w / 2, h / 2);
-  ctx.lineTo(-w / 2, h / 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  // The plotted route: a dotted crossing, and the compass corner.
-  ctx.strokeStyle = v.noroute ? 'rgba(60, 46, 32, 0.34)' : pal.cast.rust;
-  ctx.setLineDash([2.6 * k, 2.6 * k]);
-  ctx.lineWidth = 2 * k;
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.34, -h * 0.2);
-  ctx.quadraticCurveTo(0, -h * 0.36, w * 0.3, -h * 0.06);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  if (v.stamp) {
-    ctx.strokeStyle = pal.cast.rust;
-    ctx.lineWidth = 2.6 * k;
+
+  const lands = [
+    [-5.5, -5, 6.4, 4.6, 0.35],
+    [5, 2.5, 5, 6.2, -0.35],
+    [2.5, -11, 3.6, 2.4, 0.5]
+  ];
+  for (const l of lands) {
     ctx.beginPath();
-    ctx.arc(w * 0.3, h * 0.24, 12 * k, 0, Math.PI * 2);
+    ctx.ellipse(l[0], l[1], l[2], l[3], l[4], 0, TAU);
+    ctx.fillStyle = S.sage;
+    ctx.fill();
+    ctx.strokeStyle = pal.ink;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
-    line(ctx, w * 0.3 - 6 * k, h * 0.24, w * 0.3 + 6 * k, h * 0.24);
-    line(ctx, w * 0.3, h * 0.24 - 6 * k, w * 0.3, h * 0.24 + 6 * k);
   }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 12.5, -2.35, -1.35);
+  ctx.strokeStyle = pal.paper;
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+
+  ring(ctx, 0, 0, 18.7, 3.4, pal.ink);
+  ring(ctx, 0, 0, 18.7, 1.8, S.brass);
+  disc(ctx, 0, -18.7, 2, S.iron);
+  disc(ctx, 0, 18.7, 2, S.iron);
+
   ctx.restore();
 }
 
-/** A sea chest: its lid shut or thrown back, and its bands another colour. */
-function chest(ctx, pal, cx, cy, k, v) {
-  const w = 66 * k;
-  const h = 40 * k;
-  rr(ctx, cx - w / 2, cy - h, w, h, 2 * k);
-  ctx.fillStyle = pal.cast.wood;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2 * k;
-  ctx.stroke();
-  // The lid: flat on the chest, or lifted clear of it and showing the dark inside.
-  if (v.open) {
-    rr(ctx, cx - w / 2, cy - h - 26 * k, w, 14 * k, 3 * k);
-    ctx.fillStyle = pal.cast.wood;
-    ctx.fill();
-    ctx.stroke();
-    rr(ctx, cx - w / 2, cy - h - 12 * k, w, 12 * k, 2 * k);
-    ctx.fillStyle = '#2a1c12';
-    ctx.fill();
-    ctx.stroke();
-  } else {
-    rr(ctx, cx - w / 2, cy - h - 11 * k, w, 14 * k, 3 * k);
-    ctx.fillStyle = pal.cast.wood;
-    ctx.fill();
-    ctx.stroke();
-  }
-  for (const s of [-0.28, 0.28]) {
-    rr(ctx, cx + s * w - 3 * k, cy - h - 2 * k, 6 * k, 24 * k, 1.5 * k);
-    ctx.fillStyle = v.brass ? pal.cast.brass : pal.cast.iron;
+function paintCandle(ctx, pal, v) {
+  const S = pal.cast;
+  const top = v.tall ? -28 : -16;
+
+  oval(ctx, pal, 0, 24, 16, 4.6, S.brass, 1.6);
+  oval(ctx, pal, 0, 20.5, 12, 3, S.brass, 1.2);
+  box(ctx, pal, -7, top, 14, 24 - top, 2, S.wax, 1.5);
+  box(ctx, pal, 5.2, top + 2, 3.2, 8, 1.6, S.wax, 1.2);
+  box(ctx, pal, -9.4, top + 8, 3.4, 10, 1.7, S.wax, 1.2);
+
+  if (!v.out) {
+    strokeLine(ctx, pal.ink, 1.6, 0, top, 0, top - 4);
+    ctx.beginPath();
+    ctx.moveTo(0, top - 4);
+    ctx.quadraticCurveTo(-5.5, top - 9, 0, top - 16);
+    ctx.quadraticCurveTo(5.5, top - 9, 0, top - 4);
+    ctx.closePath();
+    ctx.fillStyle = pal.lamp;
     ctx.fill();
     ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 1.4 * k;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
-  }
-  rr(ctx, cx - 6 * k, cy - h - 7 * k, 12 * k, 11 * k, 2 * k);
-  ctx.fillStyle = v.brass ? pal.cast.brass : pal.cast.porcelain;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.4 * k;
-  ctx.stroke();
-}
-
-/** A wall clock: which hour its hand stands at. */
-function clock(ctx, pal, cx, cy, k, v) {
-  disc(ctx, cx, cy, 21 * k, pal.cast.porcelain);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2.8 * k;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 21 * k, 0, Math.PI * 2);
-  ctx.stroke();
-  for (let i = 0; i < 12; i += 1) {
-    const a = (i / 12) * Math.PI * 2;
+    disc(ctx, 0, top - 8.5, 1.9, S.wax);
+  } else {
+    strokeLine(ctx, pal.ink, 1.6, 0, top, 0, top - 5);
+    ctx.strokeStyle = pal.dim;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * 15.5 * k, cy + Math.sin(a) * 15.5 * k);
-    ctx.lineTo(cx + Math.cos(a) * 18.5 * k, cy + Math.sin(a) * 18.5 * k);
-    ctx.lineWidth = i % 3 === 0 ? 2.4 * k : 1.2 * k;
+    ctx.moveTo(0, top - 7);
+    ctx.quadraticCurveTo(-4, top - 13, 0, top - 19);
     ctx.stroke();
   }
-  const hour = v.late ? 0.4 : -1.9;
-  ctx.lineWidth = 3.2 * k;
-  ctx.strokeStyle = pal.ink;
-  line(ctx, cx, cy, cx + Math.cos(hour) * 11 * k, cy + Math.sin(hour) * 11 * k);
-  ctx.lineWidth = 1.9 * k;
-  line(ctx, cx, cy, cx + Math.cos(hour + 1.1) * 15 * k, cy + Math.sin(hour + 1.1) * 15 * k);
-  disc(ctx, cx, cy, 2.6 * k, pal.cast.rust);
 }
 
-/** A moth pinned in its frame: the wing colour, or the frame turned. */
-function moth(ctx, pal, cx, cy, k, v) {
-  const w = 46 * k;
-  const h = 54 * k;
-  rr(ctx, cx - w / 2, cy - h / 2, w, h, 2 * k);
-  ctx.fillStyle = pal.cast.porcelain;
+function paintFern(ctx, pal, v) {
+  const S = pal.cast;
+  const potColour = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.teal : S.rust;
+  const fronds = [
+    [-25, -19],
+    [-14, -30],
+    [-1, -34],
+    [12, -29],
+    [23, -17]
+  ];
+  if (v.extra) fronds.push([-28, -5], [27, -6]);
+  for (const f of fronds) frond(ctx, pal, f[0], f[1]);
+
+  poly(ctx, pal, [[-15, 8], [15, 8], [10, 27], [-10, 27]], potColour, 1.6);
+  box(ctx, pal, -16, 2, 32, 7, 2, potColour, 1.5);
+  ctx.beginPath();
+  ctx.ellipse(0, 4.8, 13.6, 2.6, 0, 0, TAU);
+  ctx.fillStyle = pal.dim;
   ctx.fill();
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2.8 * k;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
+}
+
+function paintDividers(ctx, pal, v) {
+  const S = pal.cast;
+  const spread = v.wide ? 19 : 12;
+
+  leg(ctx, pal, 0, -16, -spread, 21, 2.7, 1.7);
+  leg(ctx, pal, 0, -16, spread, 21, 2.7, 1.7);
+  poly(ctx, pal, [[-spread - 1.9, 20.6], [-spread + 1.9, 20.6], [-spread, 27]], S.iron, 1.2);
+  poly(ctx, pal, [[spread - 1.9, 20.6], [spread + 1.9, 20.6], [spread, 27]], S.iron, 1.2);
+  disc(ctx, 0, -16, 5.2, S.iron);
+  ring(ctx, 0, -16, 5.2, 1.3, pal.ink);
+  strokeLine(ctx, S.brass, 3.6, 0, -23, 0, -18);
+  ring(ctx, 0, -25.5, 4.2, 3.4, pal.ink);
+  ring(ctx, 0, -25.5, 4.2, 2, S.brass);
+}
+
+function paintChart(ctx, pal, v) {
+  const S = pal.cast;
+  box(ctx, pal, -32, -24, 64, 48, 3, pal.paper, 1.6);
+
+  ctx.strokeStyle = pal.dim;
+  ctx.lineWidth = 1.2;
+  for (let x = -24; x <= 24; x += 12) line(ctx, x, -18, x, 20);
+  for (let y = -18; y <= 18; y += 12) line(ctx, -28, y, 28, y);
+
+  poly(ctx, pal, [
+    [-30, -19], [-18, -19], [-9, -10], [-14, -2],
+    [-7, 6], [-12, 15], [-5, 21], [-30, 21]
+  ], S.sage, 1.2);
+  disc(ctx, 12, 2, 3.6, S.sage);
+  ring(ctx, 12, 2, 3.6, 1.2, pal.ink);
+
+  ring(ctx, 20, -13, 5.2, 1.2, pal.ink);
+  strokeLine(ctx, pal.ink, 1.2, 20, -17.2, 20, -8.8);
+  strokeLine(ctx, pal.ink, 1.2, 15.8, -13, 24.2, -13);
+
+  if (!v.noroute) {
+    route(ctx, pal, [[-1, -15], [7, -8], [2, 0], [13, 7], [9, 16]], S.rust);
+  }
+
+  if (v.stamp) {
+    ring(ctx, 21, 12, 7, 1.9, S.rust);
+    strokeLine(ctx, S.rust, 1.2, 17, 10.5, 25, 10.5);
+    strokeLine(ctx, S.rust, 1.2, 16.5, 13.5, 25.5, 13.5);
+    disc(ctx, 21, 12, 1.2, S.rust);
+  }
+}
+
+function paintChest(ctx, pal, v) {
+  const S = pal.cast;
+  const band = v.brass ? S.brass : S.iron;
+
+  if (v.open) {
+    rr(ctx, -26, -11, 52, 13, 5);
+    ctx.fillStyle = pal.ink;
+    ctx.fill();
+    ctx.strokeStyle = pal.ink;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  box(ctx, pal, -29, 0, 58, 23, 4, S.wood, 1.7);
+  strokeLine(ctx, pal.ink, 1.2, -27, 8, 27, 8);
+  strokeLine(ctx, pal.ink, 1.2, -27, 16, 27, 16);
+  for (const x of [-19, 13]) box(ctx, pal, x, 0, 6, 23, 1, band, 1.2);
+
   ctx.save();
-  ctx.translate(cx, cy);
+  if (v.open) ctx.translate(0, -16);
+  ctx.beginPath();
+  ctx.moveTo(-30, 2);
+  ctx.lineTo(-30, -5);
+  ctx.quadraticCurveTo(-30, -17, 0, -17);
+  ctx.quadraticCurveTo(30, -17, 30, -5);
+  ctx.lineTo(30, 2);
+  ctx.closePath();
+  ctx.fillStyle = S.wood;
+  ctx.fill();
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+  for (const x of [-19, 13]) box(ctx, pal, x, -14, 6, 14, 1, band, 1.2);
+  strokeLine(ctx, pal.ink, 1.2, -28, -3, 28, -3);
+  box(ctx, pal, -5, -7, 10, 9, 2, S.brass, 1.2);
+  disc(ctx, 0, -3, 1.5, pal.ink);
+  ctx.restore();
+}
+
+function paintClock(ctx, pal, v) {
+  const S = pal.cast;
+
+  disc(ctx, 0, 0, 24, S.brass);
+  ring(ctx, 0, 0, 24, 1.8, pal.ink);
+  disc(ctx, 0, 0, 20.5, pal.paper);
+  ring(ctx, 0, 0, 20.5, 1.2, pal.ink);
+
+  for (let i = 0; i < 12; i++) {
+    const a = i * TAU / 12;
+    const r1 = i % 3 === 0 ? 15 : 16.5;
+    const x1 = Math.sin(a) * r1;
+    const y1 = -Math.cos(a) * r1;
+    const x2 = Math.sin(a) * 18.5;
+    const y2 = -Math.cos(a) * 18.5;
+    strokeLine(ctx, pal.ink, i % 3 === 0 ? 2 : 1.2, x1, y1, x2, y2);
+  }
+
+  const hour = v.late ? 4 : 10;
+  const minute = v.late ? 40 : 10;
+  hand(ctx, pal, hour * TAU / 12 + (minute / 60) * TAU / 12, 11, 2.6);
+  hand(ctx, pal, minute * TAU / 60, 15, 1.8);
+  disc(ctx, 0, 0, 2.6, S.iron);
+  ring(ctx, 0, 0, 2.6, 1.2, pal.ink);
+}
+
+function paintMoth(ctx, pal, v) {
+  const S = pal.cast;
+  const wing = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.teal : S.brass;
+
+  box(ctx, pal, -25, -21, 50, 42, 2, S.wood, 1.7);
+  box(ctx, pal, -21, -17, 42, 34, 1, pal.paper, 1.2);
+
+  ctx.save();
   if (v.turned) ctx.rotate(Math.PI);
-  const wing = v.hue ? pal.cast.teal : pal.cast.brass;
+
   for (const s of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(0, -2 * k);
-    ctx.quadraticCurveTo(s * 17 * k, -15 * k, s * 16 * k, 2 * k);
-    ctx.quadraticCurveTo(s * 13 * k, 12 * k, 0, 6 * k);
+    ctx.ellipse(s * 8.6, -3, 8.4, 9.6, s * 0.42, 0, TAU);
     ctx.fillStyle = wing;
     ctx.fill();
     ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 1.2 * k;
+    ctx.lineWidth = 1.3;
     ctx.stroke();
-    disc(ctx, s * 10 * k, -4 * k, 2.6 * k, pal.ink);
-  }
-  ctx.fillStyle = pal.ink;
-  ctx.beginPath();
-  ctx.ellipse(0, 2 * k, 2.4 * k, 9 * k, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.1 * k;
-  line(ctx, -3.4 * k, -11 * k, 2 * k, -6 * k);
-  line(ctx, 3.4 * k, -11 * k, -2 * k, -6 * k);
-  ctx.restore();
-}
-
-/** A tall blue bottle: how full it stands. The level is a hard band of colour, so a drained bottle
- * reads from across the room and at any size the judge's sheet shrinks it to. */
-function bottle(ctx, pal, cx, cy, k, v) {
-  const w = 24 * k;
-  const h = 58 * k;
-  // The empty glass above the contents, so the body always shows one clear edge.
-  rr(ctx, cx - w / 2, cy - h, w, h, 6 * k);
-  ctx.fillStyle = pal.cast.glass;
-  ctx.globalAlpha = 0.6;
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  // The contents, filled to a level that is a third of the body or two thirds of it.
-  const level = v.low ? 0.34 : 0.68;
-  const topOfFill = cy - h + h * (1 - level);
-  ctx.save();
-  rr(ctx, cx - w / 2, cy - h, w, h, 6 * k);
-  ctx.clip();
-  rr(ctx, cx - w / 2, topOfFill, w, h * level, 2 * k);
-  ctx.fillStyle = v.hue ? pal.cast.teal : pal.accent2;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.6 * k;
-  ctx.stroke();
-  ctx.restore();
-  rr(ctx, cx - w / 2, cy - h, w, h, 6 * k);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2 * k;
-  ctx.stroke();
-  rr(ctx, cx - 5 * k, cy - h - 10 * k, 10 * k, 12 * k, 2 * k);
-  ctx.fillStyle = pal.cast.brass;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.6 * k;
-  ctx.stroke();
-  // A highlight down the lit side: what makes it read as glass rather than a blue box.
-  ctx.globalAlpha = 0.6;
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 2.8 * k;
-  line(ctx, cx - w / 2 + 5 * k, cy - h + 8 * k, cx - w / 2 + 5 * k, cy - 6 * k);
-  ctx.globalAlpha = 1;
-}
-
-/** A tin mug on the shelf: which way its handle faces. */
-function mug(ctx, pal, cx, cy, k, v) {
-  const w = 24 * k;
-  const h = 26 * k;
-  const s = v.flip ? -1 : 1;
-  // The handle first, so the body covers its root: a stout tin loop, wide enough that turning it is a
-  // change the eye catches at a glance rather than a detail to hunt.
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 8 * k;
-  ctx.beginPath();
-  ctx.arc(cx + (s * w) / 2, cy - h / 2, 9.5 * k, -1.35 * s, 1.35 * s, s < 0);
-  ctx.stroke();
-  ctx.strokeStyle = pal.cast.brass;
-  ctx.lineWidth = 5 * k;
-  ctx.beginPath();
-  ctx.arc(cx + (s * w) / 2, cy - h / 2, 9.5 * k, -1.35 * s, 1.35 * s, s < 0);
-  ctx.stroke();
-  rr(ctx, cx - w / 2, cy - h, w, h, 3 * k);
-  ctx.fillStyle = v.hue ? pal.cast.porcelain : pal.cast.teal;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2 * k;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(cx, cy - h, w / 2, 3.4 * k, 0, 0, Math.PI * 2);
-  ctx.fillStyle = pal.cast.iron;
-  ctx.fill();
-  ctx.stroke();
-}
-
-/** The rolled chart leaning in the corner: how many ties it wears. */
-function scroll(ctx, pal, cx, cy, k, v) {
-  const w = 17 * k;
-  const h = 64 * k;
-  rr(ctx, cx - w / 2, cy - h, w, h, 7 * k);
-  ctx.fillStyle = pal.cast.porcelain;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.8 * k;
-  ctx.stroke();
-  const ties = v.more ? 3 : 2;
-  for (let i = 0; i < ties; i += 1) {
-    const y = cy - h + (h / (ties + 1)) * (i + 1);
-    rr(ctx, cx - w / 2 - 2 * k, y - 3 * k, w + 4 * k, 6 * k, 2 * k);
-    ctx.fillStyle = pal.cast.rust;
+    ctx.beginPath();
+    ctx.ellipse(s * 6.6, 7.4, 5.6, 6.4, -s * 0.38, 0, TAU);
+    ctx.fillStyle = wing;
     ctx.fill();
-    ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 1.2 * k;
     ctx.stroke();
+    disc(ctx, s * 9.4, -3.4, 2.5, pal.paper);
+    ring(ctx, s * 9.4, -3.4, 2.5, 1.2, pal.ink);
   }
-}
 
-/** The wall gear: a cog with one pair of teeth more or less. */
-function gear(ctx, pal, cx, cy, k, v) {
-  const teeth = v.more ? 11 : 9;
-  const r = 17 * k;
-  ctx.strokeStyle = pal.cast.brass;
-  ctx.lineWidth = 4.6 * k;
-  for (let i = 0; i < teeth; i += 1) {
-    const a = (i / teeth) * Math.PI * 2;
-    line(ctx, cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8, cx + Math.cos(a) * r * 1.34, cy + Math.sin(a) * r * 1.34);
-  }
-  disc(ctx, cx, cy, r, pal.cast.brass);
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2.2 * k;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.stroke();
-  disc(ctx, cx, cy, 5 * k, pal.ink);
-  disc(ctx, cx, cy, 2.6 * k, pal.cast.porcelain);
-}
-
-/** The brass bell over the door: one size or another. */
-function bell(ctx, pal, cx, cy, k, v) {
-  const s = v.small ? 0.7 : 1;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(s, s);
-  ctx.beginPath();
-  ctx.moveTo(-14 * k, 7 * k);
-  ctx.quadraticCurveTo(-12 * k, -15 * k, 0, -17 * k);
-  ctx.quadraticCurveTo(12 * k, -15 * k, 14 * k, 7 * k);
-  ctx.closePath();
-  ctx.fillStyle = v.hue ? pal.cast.teal : pal.cast.brass;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.9 * k;
-  ctx.stroke();
-  disc(ctx, 0, 10 * k, 3.6 * k, pal.cast.iron);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1 * k;
-  ctx.beginPath();
-  ctx.arc(0, 10 * k, 3.6 * k, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/**
- * The mapmaker's cat, asleep on the shelf: which way its tail curls, its coat, and whether its head
- * is up. Drawn as one silhouette so the pose reads even when the plate is shrunk on a judge's sheet.
- */
-function cat(ctx, pal, cx, cy, k, v) {
-  const bodyW = 54 * k;
-  const bodyH = 26 * k;
-  const coat = v.hue ? pal.cast.rust : pal.cast.wool;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(cx - bodyW / 2, cy);
-  ctx.quadraticCurveTo(cx - bodyW / 2 - 2 * k, cy - bodyH, cx - bodyW * 0.12, cy - bodyH);
-  ctx.quadraticCurveTo(cx + bodyW * 0.34, cy - bodyH, cx + bodyW / 2, cy - bodyH * 0.5);
-  ctx.quadraticCurveTo(cx + bodyW / 2 + 3 * k, cy, cx + bodyW / 2 - 4 * k, cy);
-  ctx.closePath();
-  ctx.fillStyle = coat;
-  ctx.fill();
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.9 * k;
-  ctx.stroke();
-  // The head, at the left end: a disc with two ears.
-  const hx = cx - bodyW * 0.42;
-  const hy = cy - bodyH * (v.headup ? 1.16 : 0.72);
-  disc(ctx, hx, hy, 9.5 * k, coat);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.7 * k;
-  ctx.beginPath();
-  ctx.arc(hx, hy, 9.5 * k, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.lineWidth = 1.2;
   for (const s of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(hx + s * 4 * k, hy - 7 * k);
-    ctx.lineTo(hx + s * 8.5 * k, hy - 16 * k);
-    ctx.lineTo(hx + s * 9.5 * k, hy - 5 * k);
-    ctx.closePath();
-    ctx.fill();
+    ctx.moveTo(s * 2, -8);
+    ctx.quadraticCurveTo(s * 5, -14, s * 8, -15.5);
     ctx.stroke();
   }
-  // Eyes shut, a whisker each side: asleep, and legible at any size.
+
   ctx.beginPath();
-  ctx.moveTo(hx - 5 * k, hy);
-  ctx.quadraticCurveTo(hx - 2.5 * k, hy + 2 * k, hx, hy);
-  ctx.moveTo(hx + 5 * k, hy);
-  ctx.quadraticCurveTo(hx + 2.5 * k, hy + 2 * k, hx, hy);
+  ctx.ellipse(0, 1.5, 3.2, 9, 0, 0, TAU);
+  ctx.fillStyle = S.iron;
+  ctx.fill();
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.lineWidth = 1 * k;
-  for (const s of [-1, 1]) {
-    line(ctx, hx + s * 7 * k, hy + 4 * k, hx + s * 13 * k, hy + 2 * k);
-    line(ctx, hx + s * 7 * k, hy + 5.5 * k, hx + s * 13 * k, hy + 6.5 * k);
-  }
-  // The tail: curled tight at the right, or flung out straight.
-  ctx.lineWidth = 4.6 * k;
-  ctx.strokeStyle = coat;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (v.tail) {
-    ctx.moveTo(cx + bodyW / 2 - 3 * k, cy - bodyH * 0.4);
-    ctx.quadraticCurveTo(cx + bodyW / 2 + 16 * k, cy - bodyH * 1.2, cx + bodyW / 2 + 9 * k, cy);
-  } else {
-    ctx.moveTo(cx + bodyW / 2 - 3 * k, cy - bodyH * 0.4);
-    ctx.quadraticCurveTo(cx + bodyW / 2 + 10 * k, cy - bodyH * 0.9, cx + bodyW / 2 + 13 * k, cy - bodyH * 0.2);
-  }
-  ctx.stroke();
-  ctx.lineCap = 'butt';
+  disc(ctx, 0, -8.6, 2.9, S.iron);
+  ring(ctx, 0, -8.6, 2.9, 1.2, pal.ink);
+  disc(ctx, 0, -1, 1.3, S.brass);
+
   ctx.restore();
 }
 
-/**
- * Every object the attic knows. `changes` names what a print run can alter about it; `reach` is the
- * box the painter's ink actually covers at scale 1, upward and downward from the centre, which sets
- * both where a click counts and how big a ring a find earns. The values come from measuring each
- * painter on a blank canvas, so a mark always fits the thing it marks, tallest variant included.
- */
+function paintBottle(ctx, pal, v) {
+  const S = pal.cast;
+  const liquid = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.sage : S.teal;
+  const level = v.low ? 18 : 8;
+
+  ctx.beginPath();
+  ctx.moveTo(-4.6, -28);
+  ctx.lineTo(-4.6, -21);
+  ctx.quadraticCurveTo(-12.8, -15, -12.8, -3);
+  ctx.lineTo(-12.8, 21);
+  ctx.quadraticCurveTo(-12.8, 27.6, -6, 27.6);
+  ctx.lineTo(6, 27.6);
+  ctx.quadraticCurveTo(12.8, 27.6, 12.8, 21);
+  ctx.lineTo(12.8, -3);
+  ctx.quadraticCurveTo(12.8, -15, 4.6, -21);
+  ctx.lineTo(4.6, -28);
+  ctx.closePath();
+  ctx.fillStyle = S.glass;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-9.5, level);
+  ctx.lineTo(9.5, level);
+  ctx.lineTo(9.5, 19);
+  ctx.quadraticCurveTo(9.5, 25, 5, 25);
+  ctx.lineTo(-5, 25);
+  ctx.quadraticCurveTo(-9.5, 25, -9.5, 19);
+  ctx.closePath();
+  ctx.fillStyle = liquid;
+  ctx.fill();
+  strokeLine(ctx, pal.ink, 1.2, -9.5, level, 9.5, level);
+
+  ctx.beginPath();
+  ctx.moveTo(-4.6, -28);
+  ctx.lineTo(-4.6, -21);
+  ctx.quadraticCurveTo(-12.8, -15, -12.8, -3);
+  ctx.lineTo(-12.8, 21);
+  ctx.quadraticCurveTo(-12.8, 27.6, -6, 27.6);
+  ctx.lineTo(6, 27.6);
+  ctx.quadraticCurveTo(12.8, 27.6, 12.8, 21);
+  ctx.lineTo(12.8, -3);
+  ctx.quadraticCurveTo(12.8, -15, 4.6, -21);
+  ctx.lineTo(4.6, -28);
+  ctx.closePath();
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+
+  ctx.lineCap = 'round';
+  strokeLine(ctx, pal.paper, 1.7, -8.5, -5, -8.5, 14);
+  ctx.lineCap = 'butt';
+
+  box(ctx, pal, -10, -5, 20, 8, 1.5, pal.paper, 1.2);
+  strokeLine(ctx, pal.dim, 1.2, -7.5, -2.2, 7.5, -2.2);
+  strokeLine(ctx, pal.dim, 1.2, -6, 0.6, 6, 0.6);
+
+  box(ctx, pal, -5.2, -34, 10.4, 7, 1.5, S.wood, 1.4);
+}
+
+function paintMug(ctx, pal, v) {
+  const S = pal.cast;
+  const body = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.brass : S.iron;
+  const s = v.flip ? -1 : 1;
+
+  ring(ctx, s * 16, 1, 7, 5, body);
+  ring(ctx, s * 16, 1, 9.9, 1.4, pal.ink);
+  ring(ctx, s * 16, 1, 4.1, 1.4, pal.ink);
+
+  box(ctx, pal, -12, -12, 24, 27, 3, body, 1.7);
+  oval(ctx, pal, 0, -12, 12, 4, body, 1.5);
+  ctx.beginPath();
+  ctx.ellipse(0, -12, 9.2, 2.8, 0, 0, TAU);
+  ctx.fillStyle = pal.ink;
+  ctx.fill();
+  strokeLine(ctx, pal.ink, 1.2, -12, 7, 12, 7);
+  disc(ctx, -6, 2, 1.2, pal.ink);
+  disc(ctx, 6, 2, 1.2, pal.ink);
+}
+
+function paintScroll(ctx, pal, v) {
+  const S = pal.cast;
+
+  box(ctx, pal, -11, -28, 22, 56, 8, pal.paper, 1.6);
+  strokeLine(ctx, pal.dim, 1.2, -7, -24, -7, 24);
+  strokeLine(ctx, pal.dim, 1.2, 7, -24, 7, 24);
+  oval(ctx, pal, 0, -28, 11, 4, pal.paper, 1.4);
+  oval(ctx, pal, 0, 28, 11, 4, pal.paper, 1.4);
+  ring(ctx, 0, -28, 4.5, 1.2, pal.dim);
+
+  const ties = v.more ? [-12, 1, 14] : [-10, 12];
+  for (const y of ties) {
+    box(ctx, pal, -13, y, 26, 6, 2, S.rust, 1.3);
+    disc(ctx, 0, y + 3, 2.2, S.brass);
+    ring(ctx, 0, y + 3, 2.2, 1.2, pal.ink);
+  }
+}
+
+function paintGear(ctx, pal, v) {
+  const S = pal.cast;
+  const teeth = v.more ? 11 : 9;
+  const rOut = 24;
+  const rIn = 19.3;
+  const step = TAU / teeth;
+
+  ctx.beginPath();
+  let first = true;
+  for (let i = 0; i < teeth; i++) {
+    const a = i * step;
+    const pts = [
+      [rIn, a - step * 0.31],
+      [rOut, a - step * 0.17],
+      [rOut, a + step * 0.17],
+      [rIn, a + step * 0.31]
+    ];
+    for (const p of pts) {
+      const x = Math.cos(p[1]) * p[0];
+      const y = Math.sin(p[1]) * p[0];
+      if (first) {
+        ctx.moveTo(x, y);
+        first = false;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+  }
+  ctx.closePath();
+  ctx.fillStyle = S.brass;
+  ctx.fill();
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+
+  ring(ctx, 0, 0, 13, 1.6, pal.ink);
+  for (let i = 0; i < 4; i++) {
+    const a = i * TAU / 4 + Math.PI / 4;
+    const x = Math.cos(a) * 9.6;
+    const y = Math.sin(a) * 9.6;
+    disc(ctx, x, y, 2.5, pal.wall);
+    ring(ctx, x, y, 2.5, 1.2, pal.ink);
+  }
+  disc(ctx, 0, 0, 5, S.iron);
+  ring(ctx, 0, 0, 5, 1.2, pal.ink);
+  disc(ctx, 0, 0, 1.6, pal.paper);
+}
+
+function paintBell(ctx, pal, v) {
+  const S = pal.cast;
+  const colour = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.rust : S.brass;
+  const s = v.small ? 0.74 : 1;
+
+  ctx.save();
+  ctx.scale(s, s);
+
+  ring(ctx, 0, -26, 4, 3.2, pal.ink);
+  ring(ctx, 0, -26, 4, 1.8, colour);
+
+  ctx.beginPath();
+  ctx.moveTo(-4.4, -22);
+  ctx.quadraticCurveTo(-5, -13, -9.5, -7);
+  ctx.quadraticCurveTo(-17.5, 1, -17.5, 11);
+  ctx.quadraticCurveTo(-17.5, 16, -12, 16);
+  ctx.lineTo(12, 16);
+  ctx.quadraticCurveTo(17.5, 16, 17.5, 11);
+  ctx.quadraticCurveTo(17.5, 1, 9.5, -7);
+  ctx.quadraticCurveTo(5, -13, 4.4, -22);
+  ctx.closePath();
+  ctx.fillStyle = colour;
+  ctx.fill();
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+
+  oval(ctx, pal, 0, 16, 13, 3.6, colour, 1.4);
+  disc(ctx, 0, 19.5, 3.4, S.iron);
+  ring(ctx, 0, 19.5, 3.4, 1.2, pal.ink);
+  ctx.lineCap = 'round';
+  strokeLine(ctx, pal.paper, 1.6, -10, -2, -13, 8);
+  ctx.lineCap = 'butt';
+
+  ctx.restore();
+}
+
+function paintCat(ctx, pal, v) {
+  const S = pal.cast;
+  const coat = v.hue && typeof v.hue === 'string' ? v.hue : v.hue ? S.wool : S.rust;
+  const hd = v.headup ? -6 : 0;
+
+  // One closed path: tail curl, rump, back, both ears, head, chest and the front paw, so the
+  // animal is a single silhouette and the ears are notches in its outline rather than stuck-on
+  // triangles. Only the head points move when the head lifts.
+  ctx.beginPath();
+  ctx.moveTo(-27, 2 + hd);
+  ctx.quadraticCurveTo(-26.4, -3.4 + hd, -23.5, -5.6 + hd);
+  ctx.lineTo(-24.5, -13 + hd);
+  ctx.lineTo(-17.5, -10 + hd);
+  ctx.quadraticCurveTo(-15.5, -12 + hd, -14, -13.6 + hd);
+  ctx.lineTo(-11.5, -21 + hd);
+  ctx.lineTo(-6.4, -12.8 + hd);
+  ctx.quadraticCurveTo(-3, -11.4 + hd * 0.6, 2, -11.5 + hd * 0.35);
+  ctx.quadraticCurveTo(14, -12 + hd * 0.2, 20.5, -3.5);
+  ctx.quadraticCurveTo(24, 1, 23.5, 7);
+  if (v.tail) {
+    ctx.quadraticCurveTo(34.4, 8.4, 35.6, -3);
+    ctx.quadraticCurveTo(36.2, -8.4, 32.6, -8.8);
+    ctx.quadraticCurveTo(31.2, -9, 31.6, -4);
+    ctx.quadraticCurveTo(31, 2.2, 22, 4.6);
+  } else {
+    ctx.quadraticCurveTo(30.4, 8.2, 29.6, 1);
+    ctx.quadraticCurveTo(29.2, -3, 26, -3.2);
+    ctx.quadraticCurveTo(24.8, -1.4, 24.4, 3.4);
+  }
+  ctx.quadraticCurveTo(24, 10.4, 15, 12.2);
+  ctx.quadraticCurveTo(2, 14.2, -8, 13);
+  ctx.quadraticCurveTo(-14, 12.6, -18, 12);
+  ctx.quadraticCurveTo(-22.2, 11, -23.2, 7 + hd * 0.5);
+  ctx.quadraticCurveTo(-25.2, 5 + hd * 0.7, -27, 2 + hd);
+  ctx.closePath();
+  inkShape(ctx, pal, coat, 1.8);
+
+  // Inner ears, shut eyes, nose: the face, kept inside the silhouette.
+  poly(ctx, pal, [[-22.6, -11.6 + hd], [-22.4, -16.4 + hd], [-18.6, -12.6 + hd]], S.wool, 1.2);
+  poly(ctx, pal, [[-13.4, -13 + hd], [-11.8, -17.2 + hd], [-9.2, -12.6 + hd]], S.wool, 1.2);
+
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-20.6, -4.4 + hd);
+  ctx.quadraticCurveTo(-19.4, -2.6 + hd, -18.2, -4.4 + hd);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-14.2, -5 + hd);
+  ctx.quadraticCurveTo(-13, -3.2 + hd, -11.8, -5 + hd);
+  ctx.stroke();
+
+  poly(ctx, pal, [[-27.2, 1.2 + hd], [-25.2, 0.4 + hd], [-26.6, 2.8 + hd]], pal.ink, 0);
+
+  // Whiskers, from the muzzle across the plank.
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.2;
+  for (let k = 0; k < 3; k++) {
+    const sy = 0.4 + k * 1.7 + hd;
+    const ey = -2.6 + k * 2.8 + hd * 0.9;
+    line(ctx, -26.4, sy, -34.2, ey);
+  }
+}
+
+/* -------------------------------------------------------------------- table */
+
 export const PROPS = {
-  jar: { w: 34, h: 62, reach: { hw: 22, up: 40, dn: 27 }, changes: ['gone', 'hue', 'taller'], paint: jar },
-  books: { w: 50, h: 46, reach: { hw: 31, up: 25, dn: 17 }, changes: ['gone', 'hue', 'more'], paint: books },
-  window: { w: 106, h: 110, reach: { hw: 72, up: 72, dn: 72 }, changes: ['birds', 'moonless'], paint: window_ },
-  lamp: { w: 44, h: 68, reach: { hw: 41, up: 52, dn: 36 }, changes: ['dark', 'low'], paint: lamp },
-  globe: { w: 68, h: 74, reach: { hw: 42, up: 33, dn: 43 }, changes: ['hue', 'lean'], paint: globe },
-  candle: { w: 38, h: 60, reach: { hw: 24, up: 64, dn: 20 }, changes: ['out', 'tall'], paint: candle },
-  fern: { w: 66, h: 64, reach: { hw: 40, up: 56, dn: 22 }, changes: ['extra', 'hue'], paint: fern },
-  dividers: { w: 50, h: 48, reach: { hw: 28, up: 34, dn: 15 }, changes: ['wide'], paint: dividers },
-  chart: { w: 104, h: 68, reach: { hw: 54, up: 38, dn: 37 }, changes: ['noroute', 'stamp'], paint: chart },
-  chest: { w: 72, h: 58, reach: { hw: 44, up: 70, dn: 20 }, changes: ['open', 'brass'], paint: chest },
-  clock: { w: 46, h: 46, reach: { hw: 35, up: 35, dn: 35 }, changes: ['late'], paint: clock },
-  moth: { w: 50, h: 58, reach: { hw: 38, up: 38, dn: 38 }, changes: ['hue', 'turned'], paint: moth },
-  bottle: { w: 30, h: 72, reach: { hw: 19, up: 71, dn: 23 }, changes: ['hue', 'low'], paint: bottle },
-  mug: { w: 34, h: 32, reach: { hw: 21, up: 32, dn: 13 }, changes: ['hue', 'flip'], paint: mug },
-  scroll: { w: 24, h: 68, reach: { hw: 19, up: 66, dn: 18 }, changes: ['more'], paint: scroll },
-  gear: { w: 46, h: 46, reach: { hw: 35, up: 35, dn: 35 }, changes: ['more'], paint: gear },
-  bell: { w: 32, h: 30, reach: { hw: 25, up: 25, dn: 24 }, changes: ['small', 'hue'], paint: bell },
-  cat: { w: 76, h: 44, reach: { hw: 62, up: 40, dn: 16 }, changes: ['tail', 'hue', 'headup'], paint: cat },
+  jar: {
+    w: 36, h: 73,
+    reach: { hw: 18, up: 46, dn: 27 },
+    changes: ['taller', 'hue', 'gone'],
+    paint: paintJar
+  },
+  books: {
+    w: 56, h: 39,
+    reach: { hw: 28, up: 16, dn: 23 },
+    changes: ['more', 'hue', 'gone'],
+    paint: paintBooks
+  },
+  window: {
+    w: 68, h: 78,
+    reach: { hw: 34, up: 39, dn: 39 },
+    changes: ['birds', 'moonless'],
+    paint: paintWindow
+  },
+  lamp: {
+    w: 30, h: 74,
+    reach: { hw: 15, up: 49, dn: 25 },
+    changes: ['dark', 'low'],
+    paint: paintLamp
+  },
+  globe: {
+    w: 42, h: 58,
+    reach: { hw: 21, up: 27, dn: 31 },
+    changes: ['hue', 'lean'],
+    paint: paintGlobe
+  },
+  candle: {
+    w: 34, h: 76,
+    reach: { hw: 17, up: 46, dn: 30 },
+    changes: ['out', 'tall'],
+    paint: paintCandle
+  },
+  fern: {
+    w: 58, h: 63,
+    reach: { hw: 29, up: 35, dn: 28 },
+    changes: ['extra', 'hue'],
+    paint: paintFern
+  },
+  dividers: {
+    w: 44, h: 60,
+    reach: { hw: 22, up: 32, dn: 28 },
+    changes: ['wide'],
+    paint: paintDividers
+  },
+  chart: {
+    w: 66, h: 50,
+    reach: { hw: 33, up: 25, dn: 25 },
+    changes: ['noroute', 'stamp'],
+    paint: paintChart
+  },
+  chest: {
+    w: 62, h: 60,
+    reach: { hw: 31, up: 35, dn: 25 },
+    changes: ['open', 'brass'],
+    paint: paintChest
+  },
+  clock: {
+    w: 50, h: 50,
+    reach: { hw: 25, up: 25, dn: 25 },
+    changes: ['late'],
+    paint: paintClock
+  },
+  moth: {
+    w: 52, h: 44,
+    reach: { hw: 26, up: 22, dn: 22 },
+    changes: ['hue', 'turned'],
+    paint: paintMoth
+  },
+  bottle: {
+    w: 28, h: 65,
+    reach: { hw: 14, up: 36, dn: 29 },
+    changes: ['hue', 'low'],
+    paint: paintBottle
+  },
+  mug: {
+    w: 54, h: 33,
+    reach: { hw: 27, up: 17, dn: 16 },
+    changes: ['hue', 'flip'],
+    paint: paintMug
+  },
+  scroll: {
+    w: 28, h: 68,
+    reach: { hw: 14, up: 34, dn: 34 },
+    changes: ['more'],
+    paint: paintScroll
+  },
+  gear: {
+    w: 50, h: 50,
+    reach: { hw: 25, up: 25, dn: 25 },
+    changes: ['more'],
+    paint: paintGear
+  },
+  bell: {
+    w: 38, h: 56,
+    reach: { hw: 19, up: 32, dn: 24 },
+    changes: ['small', 'hue'],
+    paint: paintBell
+  },
+  cat: {
+    w: 74, h: 46,
+    reach: { hw: 37, up: 28, dn: 18 },
+    changes: ['tail', 'hue', 'headup'],
+    paint: paintCat
+  }
 };
 
-// How each object sits in the room: `stand` objects rest on a plank and cast a shadow along it, the
-// `hang` ones are on the wall and cast a soft one behind, and `flat` ones are pressed onto a surface.
-const STANCE = {
-  jar: 'stand', books: 'stand', bottle: 'stand', mug: 'stand', globe: 'stand', candle: 'stand',
-  fern: 'stand', chest: 'stand', dividers: 'flat', chart: 'flat', cat: 'stand',
-  window: 'hang', lamp: 'hang', clock: 'hang', moth: 'hang', gear: 'hang', bell: 'hang', scroll: 'hang',
-};
+/* ------------------------------------------------------------------ drawing */
 
-/**
- * Draw one object from the table above at its centre, scaled `k`, under the slip `v`. Every object
- * gets the same two helps, which is what makes the plate read when the judge's sheet shrinks it: a
- * soft shadow behind it, and an outline of near-black around everything it draws.
- */
 export function paintProp(ctx, kind, pal, cx, cy, k, v) {
   const prop = PROPS[kind];
   if (!prop) return;
-  const stance = STANCE[kind] || 'stand';
-  if (!(v && v.gone)) {
+  const flags = v || {};
+  if (flags.gone) return;
+
+  const scale = Number.isFinite(k) && k !== 0 ? k : 1;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  if (HANGING.has(kind)) {
+    // The aura takes the shape of the ink's own reach, not a circle around it, so a tall thin
+    // thing like the lamp gets a tall thin haze and never paints past the box its click lives in.
+    const reach = prop.reach;
+    const rx = reach.hw * 1.06;
+    const ry = ((reach.up + reach.dn) / 2) * 1.06;
+    const oy = (reach.dn - reach.up) / 2;
     ctx.save();
-    // The shadow: a smudged ellipse just under a standing object, a soft aura behind a hanging one.
-    if (stance === 'stand') {
-      const g = ctx.createRadialGradient(cx, cy + 4 * k, 1, cx, cy + 4 * k, prop.w * 0.62 * k);
-      g.addColorStop(0, 'rgba(18, 10, 4, 0.5)');
-      g.addColorStop(1, 'rgba(18, 10, 4, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 4 * k, prop.w * 0.62 * k, prop.h * 0.26 * k, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (stance === 'hang') {
-      const g = ctx.createRadialGradient(cx, cy, prop.w * 0.2 * k, cx, cy, prop.w * 0.78 * k);
-      g.addColorStop(0, 'rgba(10, 6, 2, 0.4)');
-      g.addColorStop(1, 'rgba(10, 6, 2, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - prop.w * 0.8 * k, cy - prop.h * 0.8 * k, prop.w * 1.6 * k, prop.h * 1.6 * k);
+    ctx.translate(0, oy);
+    ctx.scale(rx, ry);
+    let fill = 'rgba(8, 10, 12, 0.2)';
+    if (typeof ctx.createRadialGradient === 'function') {
+      const aura = ctx.createRadialGradient(0, 0, 0.12, 0, 0, 1);
+      if (aura && typeof aura.addColorStop === 'function') {
+        aura.addColorStop(0, 'rgba(8, 10, 12, 0.24)');
+        aura.addColorStop(0.62, 'rgba(8, 10, 12, 0.10)');
+        aura.addColorStop(1, 'rgba(8, 10, 12, 0)');
+        fill = aura;
+      }
     }
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    const reach = prop.reach;
+    const ry = 6;
+    const rx = reach.hw * 0.92;
+    const oy = reach.dn * 0.82;
+    ctx.save();
+    ctx.translate(0, oy);
+    ctx.scale(rx, ry);
+    let fill = 'rgba(8, 10, 12, 0.22)';
+    if (typeof ctx.createRadialGradient === 'function') {
+      const shade = ctx.createRadialGradient(0, 0, 0.2, 0, 0, 1);
+      if (shade && typeof shade.addColorStop === 'function') {
+        shade.addColorStop(0, 'rgba(8, 10, 12, 0.3)');
+        shade.addColorStop(1, 'rgba(8, 10, 12, 0)');
+        fill = shade;
+      }
+    }
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, TAU);
+    ctx.fill();
     ctx.restore();
   }
-  prop.paint(ctx, pal, cx, cy, k, v || {});
+
+  prop.paint(ctx, pal, flags);
+  ctx.restore();
 }

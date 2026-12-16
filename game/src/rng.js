@@ -1,7 +1,8 @@
-// Seeded numbers: a plate is printed from its seed alone, so the same seed always gives the same
-// frame (the screenshot scenes depend on it) and every player meets a fresh plate each print.
+/**
+ * Seeded randomness for the attic: one 32-bit seed drives every print, so a picture can be restored exactly.
+ */
 
-/** A small, fast generator: the same seed gives the same run of numbers on every machine. */
+/** A mulberry32 generator: `next()` returns floats in [0, 1) from a 32-bit seed, the same order every run. */
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function next() {
@@ -13,17 +14,17 @@ export function mulberry32(seed) {
   };
 }
 
-/** One of `list`, chosen by `rng`. */
+/** One element of `list`, chosen by `rng()`: the way a slip, a prop or a hiding place is drawn. */
 export function pick(rng, list) {
   return list[Math.floor(rng() * list.length)];
 }
 
-/** How many whole numbers between `low` and `high`, both ends included. */
+/** A whole number from `low` to `high`, both ends included: positions, counts and small jitters. */
 export function between(rng, low, high) {
   return low + Math.floor(rng() * (high - low + 1));
 }
 
-/** A copy of `list` shuffled by `rng`, leaving the original alone. */
+/** A Fisher-Yates copy of `list` shuffled by `rng`, leaving the original alone: the order slips are laid down. */
 export function shuffled(rng, list) {
   const out = list.slice();
   for (let i = out.length - 1; i > 0; i -= 1) {

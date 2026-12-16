@@ -1,26 +1,40 @@
-// The attic itself: one wall, two shelves and one table, drawn from code on a 476x470 plate. A print
-// is the plate with one palette; the right-hand print passes a slip per object that changes it, and
-// every other stroke is identical, which is what makes the two prints a fair pair to compare.
-//
-// The composition is built for a thumbnail: a dark boarded wall at the top, three lit planks stacked
-// down the plate, and every object silhouetted against its plank. Nothing is drawn in a pale tone on
-// a pale tone, so the plate still reads as a room when the judge's sheet shrinks it.
+// The attic, drawn once and printed three times. A plate is 476 by 470 of pure code: no assets, no
+// photos, one palette per print. A pair of sheets is drawn from the same slot table, the left with an
+// empty slip map and the right with the hunt's, so every stroke outside a slipped object is identical
+// between them and a difference a player finds is always one the print run really made.
 import { PRINTS, caps, disc, line, rr, type } from './palette.js';
 import { PROPS, paintProp } from './props.js';
 import { mulberry32 } from './rng.js';
 
+/** The plate's own pixels; the board scales it whole, so nothing here depends on the screen. */
 export const PLATE = { w: 476, h: 470 };
+
+// The three surfaces, in plate coordinates: shelf A, shelf B, and the bench the attic is built around.
 const SHELF_A = 196;
 const SHELF_B = 308;
 const TABLE = 418;
 
+// How far below its centre each standing painter puts the object's foot at scale 1. Anything not
+// listed here rests on its own centre: the flat things (chart) and the hanging ones never ask.
+const FOOT = {
+  jar: 25,
+  books: 5,
+  bottle: 0,
+  mug: 0,
+  globe: 40,
+  candle: 4,
+  fern: 12,
+  chest: 0,
+  dividers: 12,
+  cat: 0,
+};
+
 /**
- * The fixed spots on the plate. Nothing here moves between plates or between the two prints: a
- * slip only ever alters how an object is drawn, never where it stands. Three rows fill the plate
- * top to bottom, so a print is dense enough to hold ten finds and still leave detail to study.
+ * Where everything sits on the plate. `base` is the surface a standing slot stands on ('a', 'b', the
+ * table 't'); 'wall' slots hang at their own y and keep it. The order is the drawing order for the
+ * standing slots, and slip boxes are laid out from the same table, so the two never disagree.
  */
 export const SLOTS = [
-  // The wall: what hangs above the shelves.
   { kind: 'window', x: 78, y: 82, k: 0.95, base: 'wall' },
   { kind: 'lamp', x: 172, y: 74, k: 0.96, base: 'wall' },
   { kind: 'clock', x: 236, y: 62, k: 0.92, base: 'wall' },
@@ -28,7 +42,6 @@ export const SLOTS = [
   { kind: 'gear', x: 334, y: 52, k: 0.9, base: 'wall' },
   { kind: 'bell', x: 380, y: 66, k: 1.06, base: 'wall' },
   { kind: 'scroll', x: 432, y: 132, k: 0.92, base: 'wall' },
-  // The high shelf.
   { kind: 'jar', x: 30, y: 0, k: 1.0, base: 'a' },
   { kind: 'books', x: 86, y: 0, k: 1.0, base: 'a' },
   { kind: 'bottle', x: 140, y: 0, k: 1.0, base: 'a' },
@@ -37,7 +50,6 @@ export const SLOTS = [
   { kind: 'candle', x: 300, y: 0, k: 1.0, base: 'a' },
   { kind: 'fern', x: 354, y: 0, k: 0.98, base: 'a' },
   { kind: 'chest', x: 432, y: 0, k: 0.98, base: 'a' },
-  // The low shelf.
   { kind: 'books', x: 44, y: 0, k: 1.05, base: 'b' },
   { kind: 'jar', x: 96, y: 0, k: 1.0, base: 'b' },
   { kind: 'candle', x: 146, y: 0, k: 1.0, base: 'b' },
@@ -45,7 +57,6 @@ export const SLOTS = [
   { kind: 'mug', x: 232, y: 0, k: 1.1, base: 'b' },
   { kind: 'cat', x: 300, y: 0, k: 1.0, base: 'b' },
   { kind: 'fern', x: 392, y: 0, k: 1.0, base: 'b' },
-  // The table, close to the eye: bigger, so the foreground has weight.
   { kind: 'chart', x: 82, y: 0, k: 1.02, base: 't' },
   { kind: 'dividers', x: 158, y: 0, k: 1.08, base: 't' },
   { kind: 'jar', x: 216, y: 0, k: 1.1, base: 't' },
@@ -55,26 +66,25 @@ export const SLOTS = [
   { kind: 'chest', x: 430, y: 0, k: 0.94, base: 't' },
 ];
 
-const SURFACE = { a: SHELF_A, b: SHELF_B, t: TABLE };
-// How far below its centre each painter draws its foot, in plate units at scale 1: measured from the
-// painters themselves, so a standing object meets its plank exactly and nothing floats or sinks.
-const FOOT = { jar: 25, books: 5, bottle: 0, mug: 0, globe: 40, candle: 4, fern: 12, chest: 0, dividers: 12, cat: 0 };
+/** The height of the surface a slot's base names. */
+function surfaceOf(base) {
+  if (base === 'a') return SHELF_A;
+  if (base === 'b') return SHELF_B;
+  return TABLE;
+}
 
-/** The centre a slot draws its object at: a standing slot sets its foot on the plank it belongs to. */
+/** The centre `paintProp` wants for a slot: on its plank, or at the wall point it was hung on. */
 export function slotCentre(slot) {
-  if (slot.base in SURFACE) return { x: slot.x, y: SURFACE[slot.base] - (FOOT[slot.kind] || 0) * slot.k };
-  return { x: slot.x, y: slot.y };
+  if (slot.base === 'wall') return { x: slot.x, y: slot.y };
+  return { x: slot.x, y: surfaceOf(slot.base) - (FOOT[slot.kind] || 0) * slot.k };
 }
 
 /**
- * How far a click can land from a slot's centre and still count, as a box: the object's ink at its own
- * scale plus a small margin for the hand. Measured from the painter, so a click anywhere on the thing
- * that changed is a find, whichever part of it the slip altered. `oy` moves the box (and the ring) down
- * to sit on the ink rather than on the nominal centre, since most objects draw upward from their foot.
+ * The box a slip's click counts in and the ring it earns: the painter's ink at this scale, padded so
+ * a mark sits just outside the object, and `oy` the shift from the object's centre to the box's.
  */
 export function slotReach(slot) {
-  const prop = PROPS[slot.kind];
-  const reach = prop ? prop.reach : { hw: 26, up: 26, dn: 26 };
+  const reach = PROPS[slot.kind].reach;
   return {
     hw: Math.round(reach.hw * slot.k + 8),
     hh: Math.round(((reach.up + reach.dn) / 2) * slot.k + 8),
@@ -82,8 +92,8 @@ export function slotReach(slot) {
   };
 }
 
-/** The wall behind everything: boards, a light from the window, and grain that both prints share. */
-function wall(ctx, pal) {
+/** The wall: painted boards, a dado of darker panels, the window's light, and the beam overhead. */
+function paintWall(ctx, pal) {
   const g = ctx.createLinearGradient(0, 0, 0, PLATE.h);
   g.addColorStop(0, pal.wallShade);
   g.addColorStop(0.22, pal.wall);
@@ -91,194 +101,249 @@ function wall(ctx, pal) {
   g.addColorStop(1, pal.wallShade);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, PLATE.w, PLATE.h);
-  // Boards: five uprights, each one seam a line and a soft shadow beside it.
-  for (let i = 1; i < 5; i += 1) {
-    const x = (PLATE.w / 5) * i;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.32)';
+
+  // Five board seams, one at each fifth of the width: a shadow line with the lit edge of the next
+  // board beside it. The last falls on the plate's edge, where a board would end anyway.
+  const seam = PLATE.w / 5;
+  for (let i = 1; i <= 5; i += 1) {
+    const x = seam * i;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
     ctx.lineWidth = 2.2;
-    line(ctx, x, 0, x, TABLE);
+    line(ctx, x, 0, x, PLATE.h);
     ctx.strokeStyle = pal.haze;
-    ctx.lineWidth = 1.4;
-    line(ctx, x + 2.2, 0, x + 2.2, TABLE);
+    line(ctx, x + 2.2, 0, x + 2.2, PLATE.h);
   }
-  // The grain: short strokes from a fixed seed, so both prints carry the very same marks.
+
+  // Grain, from a sealed seed: the same 150 strokes on every plate, so a pair never differs by weather.
   const rng = mulberry32(2026);
   ctx.strokeStyle = pal.grain;
-  ctx.lineWidth = 2.8;
+  ctx.lineWidth = 1.3;
+  ctx.lineCap = 'round';
   for (let i = 0; i < 150; i += 1) {
     const x = rng() * PLATE.w;
     const y = rng() * TABLE;
-    const len = 10 + rng() * 34;
+    const len = 6 + rng() * 16;
+    const drift = (rng() - 0.5) * 3;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + len * 0.5, y + (rng() - 0.5) * 6, x + len, y + (rng() - 0.5) * 4);
+    ctx.quadraticCurveTo(x + len * 0.5, y + drift, x + len, y + drift * 0.4);
     ctx.stroke();
   }
-  // The dado: a darker band of panelling along the foot of the wall, with a moulding at its top. It
-  // gives the plate the horizontal the eye reads a room by, and it never changes between prints.
+  ctx.lineCap = 'butt';
+
+  // The dado: a darker skirt of boards behind the bench, with six recessed panels on it.
   const dadoTop = SHELF_B - 22;
   ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
   ctx.fillRect(0, dadoTop, PLATE.w, TABLE - dadoTop);
-  ctx.fillStyle = 'rgba(255, 244, 214, 0.10)';
-  ctx.fillRect(0, dadoTop, PLATE.w, 3);
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(255, 244, 214, 0.22)';
+  ctx.lineWidth = 1.8;
+  line(ctx, 0, dadoTop + 0.9, PLATE.w, dadoTop + 0.9);
+  const gap = 12;
+  const panelW = (PLATE.w - gap * 7) / 6;
   for (let i = 0; i < 6; i += 1) {
-    const x = (PLATE.w / 6) * i + 20;
-    ctx.strokeRect(x, dadoTop + 12, PLATE.w / 6 - 40, TABLE - dadoTop - 24);
+    const px = gap + i * (panelW + gap);
+    rr(ctx, px, dadoTop + 10, panelW, TABLE - dadoTop - 20, 4);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
   }
-  // The light the window throws across the wall: one soft diagonal, the same on both prints.
-  const beam = ctx.createLinearGradient(20, 30, 340, 400);
-  beam.addColorStop(0, pal.haze);
-  beam.addColorStop(1, 'rgba(255, 252, 232, 0)');
-  ctx.fillStyle = beam;
+
+  // The window's light: a soft wedge falling across the wall, warmest where it leaves the glass.
+  const lg = ctx.createLinearGradient(78, 82, 320, 420);
+  lg.addColorStop(0, pal.haze);
+  lg.addColorStop(0.55, pal.haze);
+  lg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = lg;
   ctx.beginPath();
-  ctx.moveTo(20, 24);
-  ctx.lineTo(196, 24);
-  ctx.lineTo(410, TABLE);
-  ctx.lineTo(120, TABLE);
+  ctx.moveTo(28, 26);
+  ctx.lineTo(132, 26);
+  ctx.lineTo(324, TABLE);
+  ctx.lineTo(192, TABLE);
   ctx.closePath();
   ctx.fill();
-  // The beam over the wall, dark against the wall's light band.
+
+  // The beam across the top of the attic, inked black with a band of wood set into it.
   ctx.fillStyle = pal.ink;
   ctx.fillRect(0, 0, PLATE.w, 13);
   ctx.fillStyle = pal.cast.wood;
-  ctx.fillRect(0, 4, PLATE.w, 6);
+  ctx.fillRect(4, 4, PLATE.w - 8, 6);
 }
 
-/** A plank and the shadow it throws: the one shape both shelves and the table are built from. */
+/**
+ * One board: a lit top edge, the plank's own grain, a hard ink line on both lips, and the soft
+ * shadow it throws on the wall below. Shelves overhang their ends; the table runs to the plate edge.
+ */
 function plank(ctx, pal, y, thick, overhang) {
+  const x = -overhang;
+  const w = PLATE.w + overhang * 2;
   const g = ctx.createLinearGradient(0, y, 0, y + thick);
   g.addColorStop(0, pal.plankEdge);
   g.addColorStop(0.22, pal.plank);
   g.addColorStop(1, pal.plank);
   ctx.fillStyle = g;
-  ctx.fillRect(-overhang, y, PLATE.w + overhang * 2, thick);
-  // The plank's grain: three long wavy strokes, the same on both prints.
+  ctx.fillRect(x, y, w, thick);
+
+  // Three long wavy grain strokes, so the board reads as wood and not as a bar of cream.
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
-  ctx.lineWidth = 1.4;
-  for (const [ox, amp] of [[0, 3], [40, -4], [96, 2]]) {
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 3; i += 1) {
+    const gy = y + thick * (0.26 + i * 0.25);
     ctx.beginPath();
-    ctx.moveTo(-overhang, y + thick * 0.55);
-    for (let x = 0; x <= PLATE.w; x += 24) {
-      ctx.lineTo(x + ox * 0.1, y + thick * 0.55 + Math.sin((x + ox) / 40) * amp);
-    }
+    ctx.moveTo(x, gy);
+    ctx.bezierCurveTo(x + w * 0.3, gy - 1.6, x + w * 0.66, gy + 1.8, x + w, gy - 0.6);
     ctx.stroke();
   }
-  // A near-black line along the top and the bottom lip, so the board reads at any size.
+
+  // The lips: dark ink along the lit top and along the shadowed bottom.
   ctx.strokeStyle = pal.ink;
   ctx.lineWidth = 2.2;
-  line(ctx, -overhang, y + 0.8, PLATE.w + overhang, y + 0.8);
-  line(ctx, -overhang, y + thick - 0.6, PLATE.w + overhang, y + thick - 0.6);
-  const sh = ctx.createLinearGradient(0, y + thick, 0, y + thick + 30);
-  sh.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
-  sh.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = sh;
-  ctx.fillRect(-overhang, y + thick, PLATE.w + overhang * 2, 30);
+  line(ctx, x, y + 1.1, x + w, y + 1.1);
+  line(ctx, x, y + thick - 1.1, x + w, y + thick - 1.1);
+
+  const s = ctx.createLinearGradient(0, y + thick, 0, y + thick + 30);
+  s.addColorStop(0, 'rgba(0, 0, 0, 0.42)');
+  s.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = s;
+  ctx.fillRect(x, y + thick, w, 30);
 }
 
-/** The shelves, the table and its drawer: the boards every standing object rests on. */
-function boards(ctx, pal) {
-  for (const [y, bracketX] of [[SHELF_A, [34, 442]], [SHELF_B, [34, 442]]]) {
-    plank(ctx, pal, y, 15, 4);
-    for (const bx of bracketX) {
-      ctx.fillStyle = pal.cast.wood;
-      ctx.beginPath();
-      ctx.moveTo(bx - 15, y + 15);
-      ctx.lineTo(bx + 15, y + 15);
-      ctx.lineTo(bx + 5, y + 40);
-      ctx.lineTo(bx - 5, y + 40);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = pal.ink;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    }
-  }
-  plank(ctx, pal, TABLE, 18, 0);
-  // The table's apron, with a drawer and its two brass pulls.
-  const g = ctx.createLinearGradient(0, TABLE + 18, 0, PLATE.h);
-  g.addColorStop(0, pal.floor);
-  g.addColorStop(1, pal.floorSeam);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, TABLE + 18, PLATE.w, PLATE.h - TABLE - 18);
-  rr(ctx, 150, TABLE + 26, 176, 44, 4);
+/** One shelf bracket: a wedge of cast wood, mirrored so the pair frames the board. */
+function bracket(ctx, pal, x, y, dir) {
+  ctx.beginPath();
+  ctx.moveTo(x - 13 * dir, y);
+  ctx.lineTo(x + 13 * dir, y);
+  ctx.lineTo(x - 13 * dir, y + 26);
+  ctx.closePath();
   ctx.fillStyle = pal.cast.wood;
   ctx.fill();
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
-  for (const px of [214, 262]) {
-    disc(ctx, px, TABLE + 48, 6, pal.cast.brass);
-    ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 1.4;
+}
+
+/** The apron under the bench: its boards, one drawer, and the two brass pulls. */
+function apron(ctx, pal) {
+  const top = TABLE + 18;
+  const g = ctx.createLinearGradient(0, top, 0, PLATE.h);
+  g.addColorStop(0, pal.floor);
+  g.addColorStop(1, pal.floorSeam);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, top, PLATE.w, PLATE.h - top);
+
+  const dw = 132;
+  const dx = (PLATE.w - dw) / 2;
+  const dy = top + 5;
+  const dh = 22;
+  rr(ctx, dx, dy, dw, dh, 4);
+  ctx.fillStyle = pal.cast.wood;
+  ctx.fill();
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  disc(ctx, dx + dw * 0.3, dy + dh / 2, 3.4, pal.cast.brass);
+  disc(ctx, dx + dw * 0.7, dy + dh / 2, 3.4, pal.cast.brass);
+}
+
+/** The two shelves and the bench, with their brackets, then the apron beneath. */
+function paintBoards(ctx, pal) {
+  for (const y of [SHELF_A, SHELF_B]) {
+    plank(ctx, pal, y, 15, 4);
+    bracket(ctx, pal, 34, y + 15, 1);
+    bracket(ctx, pal, 442, y + 15, -1);
+  }
+  // The apron first, then the bench: the table's shadow has to fall on the apron, not under it.
+  apron(ctx, pal);
+  plank(ctx, pal, TABLE, 18, 0);
+}
+
+/** A cobweb in the top right corner: the attic is old and nobody dusts behind the beam. */
+function cobweb(ctx) {
+  const cx = PLATE.w;
+  const cy = 13;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 246, 220, 0.30)';
+  ctx.lineWidth = 1.2;
+  const rays = 7;
+  for (let i = 0; i <= rays; i += 1) {
+    const a = Math.PI / 2 + (i / rays) * (Math.PI / 2);
     ctx.beginPath();
-    ctx.arc(px, TABLE + 48, 6, 0, Math.PI * 2);
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * 66, cy + Math.sin(a) * 66);
     ctx.stroke();
+  }
+  for (let r = 16; r <= 64; r += 16) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, Math.PI / 2, Math.PI);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Two pressed leaves, kept on the apron where the ledgers are kept. */
+function leaves(ctx) {
+  for (const [lx, ly, turn] of [[322, 446, -0.5], [354, 455, 0.35]]) {
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(turn);
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.quadraticCurveTo(0, -7, 12, 0);
+    ctx.quadraticCurveTo(0, 7, -12, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#5d7040';
+    ctx.fill();
+    ctx.strokeStyle = '#25301a';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    line(ctx, -10, 0, 10, 0);
+    ctx.restore();
   }
 }
 
-/** A cobweb in the top right corner and two pressed leaves: the detail that rewards a second look. */
-function dressing(ctx, pal, printIndex) {
-  ctx.strokeStyle = 'rgba(255, 246, 220, 0.30)';
-  ctx.lineWidth = 0.9;
-  const cx = PLATE.w;
-  const cy = 13;
-  for (const a of [0.35, 0.62, 0.9, 1.2]) line(ctx, cx, cy, cx - Math.cos(a) * 66, cy + Math.sin(a) * 66);
-  for (const r of [22, 40, 58]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, Math.PI * 0.52, Math.PI * 0.99);
-    ctx.stroke();
-  }
-  for (const [lx, rot] of [[62, -0.3], [396, 0.22]]) {
-    ctx.save();
-    ctx.translate(lx, TABLE + 34);
-    ctx.rotate(rot);
-    ctx.strokeStyle = '#25301a';
-    ctx.lineWidth = 1.5;
-    line(ctx, 0, 0, 0, 30);
-    for (let i = 1; i <= 3; i += 1) {
-      ctx.beginPath();
-      ctx.ellipse(-5, i * 7, 6, 3, -0.5, 0, Math.PI * 2);
-      ctx.ellipse(5, i * 7 + 3, 6, 3, 0.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#5d7040';
-      ctx.fill();
-      ctx.strokeStyle = '#25301a';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-  // The print's own caption plate, pressed into the margin like a photographer's stamp.
-  caps(ctx, `PRINT ${PRINTS[printIndex].short}`, PLATE.w - 14, PLATE.h - 10, 9, pal.plank, 'right');
+/** The dressing: the web, the pressed leaves, and nothing else the print run did not put there. */
+function paintDressing(ctx) {
+  cobweb(ctx);
+  leaves(ctx);
+}
+
+/** The plate's own margin: which print this is, and the name the palette carries. */
+function paintCaptions(ctx, pal) {
+  caps(ctx, `PRINT ${pal.short}`, PLATE.w - 14, PLATE.h - 9, 11, pal.plank, 'right');
+  type(ctx, pal.name, 14, PLATE.h - 10, 13, pal.plank, { weight: 400, font: 'Georgia, serif' });
 }
 
 /**
- * Draw the whole plate for one print. `slips` maps a slot index to the slip in effect there (an
- * object of variant flags); every slot without one is painted exactly as its twin is.
+ * The whole plate for one print. `slips` maps slot index to the variant flags that slot is painted
+ * under; the left sheet of a pair passes an empty map. Wall things first, then the boards, then the
+ * things that stand on them, so a shelf always sits in front of the wall behind it.
  */
 export function drawPlate(ctx, printIndex, slips) {
-  const pal = PRINTS[printIndex];
-  wall(ctx, pal);
-  for (let i = 0; i < SLOTS.length; i += 1) {
-    const slot = SLOTS[i];
-    if (slot.base !== 'wall') continue;
-    const centre = slotCentre(slot);
-    paintProp(ctx, slot.kind, pal, centre.x, centre.y, slot.k, slips.get(i) || {});
-  }
-  boards(ctx, pal);
-  for (let i = 0; i < SLOTS.length; i += 1) {
-    const slot = SLOTS[i];
-    if (slot.base === 'wall') continue;
-    const centre = slotCentre(slot);
-    paintProp(ctx, slot.kind, pal, centre.x, centre.y, slot.k, slips.get(i) || {});
-  }
-  dressing(ctx, pal, printIndex);
-  // The print's name in the margin, under the paper edge.
-  type(ctx, `${PRINTS[printIndex].name}`, 14, PLATE.h - 10, 11, pal.plank, { weight: 400, font: 'Georgia, serif' });
+  const pal = PRINTS[printIndex] || PRINTS[0];
+  const marks = slips || new Map();
+  ctx.save();
+  paintWall(ctx, pal);
+  SLOTS.forEach((slot, i) => {
+    if (slot.base !== 'wall') return;
+    const c = slotCentre(slot);
+    paintProp(ctx, slot.kind, pal, c.x, c.y, slot.k, marks.get(i));
+  });
+  paintBoards(ctx, pal);
+  SLOTS.forEach((slot, i) => {
+    if (slot.base === 'wall') return;
+    const c = slotCentre(slot);
+    paintProp(ctx, slot.kind, pal, c.x, c.y, slot.k, marks.get(i));
+  });
+  paintDressing(ctx);
+  paintCaptions(ctx, pal);
+  ctx.restore();
 }
 
-/** The paper edge around a print: a mat of `margin` round the plate, an ink rule and a drop shadow. */
+/**
+ * The paper a plate is mounted on: a warm mat with a shadow of its own, a dark rule on the edge, and
+ * a hairline just inside the plate so the printed area has a margin like a real print would.
+ */
 export function drawPapier(ctx, x, y, w, h, margin) {
   const m = margin === undefined ? 9 : margin;
   ctx.save();
@@ -292,6 +357,6 @@ export function drawPapier(ctx, x, y, w, h, margin) {
   ctx.lineWidth = 2.6;
   ctx.strokeRect(x - m, y - m, w + m * 2, h + m * 2);
   ctx.strokeStyle = 'rgba(10, 6, 4, 0.3)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
 }
