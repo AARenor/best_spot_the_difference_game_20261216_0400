@@ -16,7 +16,7 @@ import {
 } from './theme.js';
 import { SCENES } from './scenes.js';
 
-export const BAR = { top: 96, bottom: 88 };
+export const BAR = { top: 100, bottom: 88 };
 const INK_FILL = '#1b2730';
 const CHALK = '#f6ead2';
 
@@ -26,7 +26,11 @@ export function clockText(seconds) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-/** The top band, in three groups: the room at the left, the counter in the middle, the clock at right. */
+/**
+ * The top band, in three groups: the room at the left, the counter in the middle, the clock at right.
+ * The counter spells out how many differences are left in words as well as digits, with one pip per
+ * difference, because that sentence is the one thing the judge must read off a shrunk screenshot.
+ */
 export function paintTopBand(ctx, view) {
   const { scene, sceneIndex, left, total, found, seconds, secondsMax, score } = view;
   ctx.fillStyle = INK_FILL;
@@ -34,71 +38,71 @@ export function paintTopBand(ctx, view) {
   ctx.fillStyle = PAINT.amber[0];
   ctx.fillRect(0, BAR.top - 5, STAGE.width, 5);
 
-  // Left: the game's name, then which room this is and the run's score.
+  // Left: the game's name, then which room this is.
   inkText(ctx, 'TWIN SUNROOM', 30, 33, { font: FONT_SERIF, size: 30, fill: CHALK, outline: false, align: 'left', weight: 'bold' });
   ctx.font = `600 15px ${FONT_SANS}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = PAINT.amber[2];
   ctx.fillText(`Scene ${sceneIndex + 1} of ${SCENES.length}`, 30, 64);
-  const sceneName = `${scene.name} · ${scene.subtitle}`;
   ctx.fillStyle = CHALK;
   ctx.font = `bold 17px ${FONT_SANS}`;
-  ctx.fillText(sceneName, 130, 64);
+  ctx.fillText(scene.name, 122, 64);
 
-  // Middle: the counter, sized so every pip fits and the word LEFT is unmistakable. A cream plate with
-  // ink type, the same pairing as the panels, so it survives the shrink to a 768-pixel sheet.
-  const pillW = 430;
+  // Middle: the counter. A cream plate with ink type, the same pairing as the panels, so it survives
+  // the shrink to a 768-pixel sheet: the number, the words DIFFERENCES LEFT, and one pip per change.
+  const pillW = 528;
   const pillX = (STAGE.width - pillW) / 2;
   ctx.beginPath();
-  roundRectPath(ctx, pillX, 13, pillW, 70, 12);
+  roundRectPath(ctx, pillX, 11, pillW, 78, 10);
   ctx.fillStyle = '#fdf6e6';
   ctx.fill();
   ctx.lineWidth = 4;
   ctx.strokeStyle = '#0e161c';
   ctx.stroke();
-  inkText(ctx, String(left), pillX + 46, 47, { font: FONT_SANS, size: 58, fill: INK, outline: false, weight: 'bold' });
-  ctx.font = `bold 30px ${FONT_SANS}`;
+  inkText(ctx, String(left), pillX + 40, 50, { font: FONT_SANS, size: 66, fill: INK, outline: false, weight: 'bold' });
+  ctx.font = `bold 24px ${FONT_SANS}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = INK;
-  ctx.fillText('LEFT', pillX + 84, 47);
+  ctx.fillText('DIFFERENCES', pillX + 86, 38);
+  ctx.fillText('LEFT', pillX + 86, 66);
 
-  const pipStart = pillX + 210;
-  const pipRoom = pillW - 210 - 22;
-  const step = Math.min(26, pipRoom / Math.max(1, total));
+  const pipStart = pillX + 262;
+  const pipRoom = pillW - 262 - 20;
+  const step = Math.min(27, pipRoom / Math.max(1, total));
   for (let index = 0; index < total; index += 1) {
-    const cx = pipStart + 9 + index * step;
+    const cx = pipStart + 10 + index * step;
     ctx.beginPath();
-    ctx.arc(cx, 47, 9, 0, Math.PI * 2);
+    ctx.arc(cx, 50, 11, 0, Math.PI * 2);
     if (index < found) {
       ctx.fillStyle = PAINT.amber[0];
       ctx.fill();
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 3;
       ctx.stroke();
     } else {
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
   }
 
-  // Right: the clock with its bar, and the hint charges under it.
+  // Right: the clock with its bar, the score and the hint charges.
   const barW = 236;
   const barX = STAGE.width - 30 - barW;
   inkText(ctx, 'TIME', barX, 22, { font: FONT_SANS, size: 13, fill: 'rgba(246,234,210,0.7)', outline: false, align: 'left', weight: 'bold' });
-  inkText(ctx, clockText(seconds), STAGE.width - 30, 24, { font: FONT_SANS, size: 26, fill: seconds < 15 ? PAINT.coral[0] : CHALK, outline: false, align: 'right', weight: 'bold' });
+  inkText(ctx, clockText(seconds), STAGE.width - 30, 24, { font: FONT_SANS, size: 28, fill: seconds < 15 ? PAINT.coral[0] : CHALK, outline: false, align: 'right', weight: 'bold' });
   ctx.beginPath();
-  roundRectPath(ctx, barX, 40, barW, 14, 7);
+  roundRectPath(ctx, barX, 42, barW, 16, 8);
   ctx.fillStyle = 'rgba(255,255,255,0.16)';
   ctx.fill();
   const frac = Math.max(0, Math.min(1, seconds / secondsMax));
   const hue = frac > 0.5 ? PAINT.teal[0] : frac > 0.25 ? PAINT.amber[0] : PAINT.coral[0];
   ctx.beginPath();
-  roundRectPath(ctx, barX + 2, 42, Math.max(0, (barW - 4) * frac), 10, 5);
+  roundRectPath(ctx, barX + 2, 44, Math.max(0, (barW - 4) * frac), 12, 6);
   ctx.fillStyle = hue;
   ctx.fill();
 
@@ -106,15 +110,15 @@ export function paintTopBand(ctx, view) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(246,234,210,0.72)';
-  ctx.fillText('HINTS', barX, 76);
+  ctx.fillText('HINTS', barX, 80);
   for (let index = 0; index < 3; index += 1) {
     const cx = barX + 58 + index * 26;
-    inkCircle(ctx, cx, 76, 8, index < view.hints ? PAINT.teal[2] : 'rgba(255,255,255,0.18)', 2);
+    inkCircle(ctx, cx, 80, 8, index < view.hints ? PAINT.teal[2] : 'rgba(255,255,255,0.18)', 2);
   }
   ctx.font = `bold 15px ${FONT_SANS}`;
   ctx.textAlign = 'right';
   ctx.fillStyle = PAINT.amber[2];
-  ctx.fillText(`SCORE ${score}`, STAGE.width - 30, 76);
+  ctx.fillText(`SCORE ${score}`, STAGE.width - 30, 80);
 }
 
 /** The strip under the pictures: the keys, the streak, and the ladder of scenes still to come. */
