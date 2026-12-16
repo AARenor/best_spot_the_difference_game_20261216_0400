@@ -108,7 +108,7 @@ export const SITTINGS_IN_PLAY = [
   { sitting: 2, count: 7, aim: 3 },
 ];
 
-export const CLOCK_SECONDS = 105;
+export const CLOCK_SECONDS = 92;
 export const MISS_PENALTY = 4;
 export const HINT_COST = 5;
 export const HINTS = 3;
