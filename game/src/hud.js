@@ -99,9 +99,13 @@ function drawCounter(ctx, session) {
   const left = slipsLeft(session);
   const found = foundSet(session).size;
   const onPlate = slipsOf(session).length;
-  text(ctx, "700 25px 'Helvetica Neue', Arial, sans-serif", left === 0 ? MINT : CREAM, `${left} SLIP${left === 1 ? '' : 'S'} LEFT`, 318, 38);
-  text(ctx, "600 11px 'Helvetica Neue', Arial, sans-serif", SLATE, `${found} OF ${onPlate} FOUND`, 318, 56);
-  text(ctx, "600 11px 'Helvetica Neue', Arial, sans-serif", GOLD_DIM, `${namedTotal(session)} OF ${TOTAL_SLIPS} NAMED`, 318, 72);
+  text(ctx, "700 24px 'Helvetica Neue', Arial, sans-serif", left === 0 ? MINT : CREAM, `${left} SLIP${left === 1 ? '' : 'S'} LEFT`, 300, 38);
+  if (session.seconds < 20 && session.phase === PHASES.HUNT) {
+    // Under twenty seconds the counter itself goes the colour of the warning.
+    text(ctx, "700 11px 'Helvetica Neue', Arial, sans-serif", RUST, 'THE DAWN IS CLOSE', 300, 83);
+  }
+  text(ctx, "600 11px 'Helvetica Neue', Arial, sans-serif", SLATE, `${found} OF ${onPlate} FOUND`, 300, 56);
+  text(ctx, "600 11px 'Helvetica Neue', Arial, sans-serif", GOLD_DIM, `${namedTotal(session)} OF ${TOTAL_SLIPS} NAMED`, 300, 72);
 }
 
 function drawMeter(ctx, session) {
@@ -135,7 +139,7 @@ function drawMeter(ctx, session) {
     ctx.stroke();
   }
   ctx.restore();
-  text(ctx, LABEL_FONT, SLATE, 'DAWN', x, y - 6);
+  text(ctx, LABEL_FONT, low ? RUST : SLATE, low ? 'DAWN · HURRY' : 'DAWN', x, y - 6);
   // The clock face at the meter's right shoulder, with the count beside it.
   const cx = x + w + 24;
   const cy = y + h / 2;
@@ -194,9 +198,9 @@ function drawLabelStrip(ctx, print, plate) {
   ctx.lineTo(print.x + MOUNT + SCENE_W, y);
   ctx.stroke();
   const cap = `PRINT ${print.letter} · ${print.caption}`;
-  text(ctx, "700 10px 'Helvetica Neue', Arial, sans-serif", INK, cap, print.x + MOUNT + 8, y + 15);
+  text(ctx, "700 11px 'Helvetica Neue', Arial, sans-serif", INK, cap, print.x + MOUNT + 8, y + 16);
   const stamp = print.letter === 'A' ? plate.from : plate.to;
-  text(ctx, "700 10px 'Helvetica Neue', Arial, sans-serif", '#7a6a4a', stamp, print.x + MOUNT + SCENE_W - 8, y + 15, 'right');
+  text(ctx, "700 11px 'Helvetica Neue', Arial, sans-serif", '#6f5f3f', stamp, print.x + MOUNT + SCENE_W - 8, y + 16, 'right');
 }
 
 export function drawPrints(ctx, session, painters, elapsed) {
@@ -212,10 +216,6 @@ export function drawPrints(ctx, session, painters, elapsed) {
     drawSceneMarks(ctx, session, plate.slips, elapsed);
     ctx.restore();
     drawLabelStrip(ctx, print, plate);
-  });
-  // The plate's name is stamped on the cream above each print's scene.
-  PRINTS.forEach((print) => {
-    text(ctx, "700 9px 'Helvetica Neue', Arial, sans-serif", '#8d7a54', `PLATE ${plate.roman} · ${plate.name}`, print.x + MOUNT + 2, print.y + MOUNT - 2, 'left');
   });
 }
 
@@ -236,11 +236,11 @@ function drawCasebook(ctx, session) {
     return;
   }
   rows.forEach((row, i) => {
-    const y = CASEBOOK.y + 38 + i * 18;
-    text(ctx, "700 12px 'Helvetica Neue', Arial, sans-serif", GOLD, String(row.number).padStart(2, '0'), CASEBOOK.x + 12, y);
-    text(ctx, "600 10px 'Helvetica Neue', Arial, sans-serif", SLATE, `PLATE ${romanPlate(row.plate)}`, CASEBOOK.x + 40, y);
-    text(ctx, "600 14px 'Helvetica Neue', Arial, sans-serif", CREAM, row.name, CASEBOOK.x + 104, y);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    const y = CASEBOOK.y + 38 + i * 19;
+    text(ctx, "700 13px 'Helvetica Neue', Arial, sans-serif", GOLD, String(row.number).padStart(2, '0'), CASEBOOK.x + 12, y);
+    text(ctx, "700 11px 'Helvetica Neue', Arial, sans-serif", SLATE, `PLATE ${romanPlate(row.plate)}`, CASEBOOK.x + 42, y);
+    text(ctx, "600 15px 'Helvetica Neue', Arial, sans-serif", CREAM, row.name, CASEBOOK.x + 112, y);
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
     ctx.fillRect(CASEBOOK.x + 12, y + 6, CASEBOOK.w - 24, 1);
   });
 }

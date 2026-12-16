@@ -24,7 +24,7 @@ export const TOOLS = [
   { id: 'blink', x: 1064, y: 674, w: 154, h: 38, label: 'BLINK [B]' },
 ];
 
-export const LADDER = { x: 486, y: 22, each: 104, gap: 6, h: 40 };
+export const LADDER = { x: 500, y: 22, each: 100, gap: 6, h: 40 };
 export const CASEBOOK = { x: 24, y: 664, w: 852 };
 export const LEGEND_Y = 788;
 

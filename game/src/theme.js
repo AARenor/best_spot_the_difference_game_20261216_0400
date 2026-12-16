@@ -24,7 +24,7 @@ export const LABEL_SMALL = "700 10px 'Helvetica Neue', Arial, sans-serif";
 export const BODY_FONT = "600 14px 'Helvetica Neue', Arial, sans-serif";
 export const SMALL_FONT = "600 11px 'Helvetica Neue', Arial, sans-serif";
 export const NUM_FONT = "700 24px 'Helvetica Neue', Arial, sans-serif";
-export const BADGE_FONT = "700 12px 'Helvetica Neue', Arial, sans-serif";
+export const BADGE_FONT = "700 14px 'Helvetica Neue', Arial, sans-serif";
 
 export function setFont(ctx, font) {
   ctx.font = font;

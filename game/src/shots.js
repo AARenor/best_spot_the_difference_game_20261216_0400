@@ -62,8 +62,10 @@ export function stagedSession(name, seed = 1) {
     advance(world, 1.1);
     mark(world, third[5]);
     advance(world, 0.9);
+    // A blink, then time enough for print B to come back: the shot keeps its
+    // count and does not sit in the washed half of the comparator.
     session.blink(world);
-    advance(world, 0.35);
+    advance(world, 1.7);
     session.hint(world);
     advance(world, 0.4);
     // Land the meter around half spent, with the hint ring still alight.

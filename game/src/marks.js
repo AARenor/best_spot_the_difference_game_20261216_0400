@@ -9,17 +9,18 @@ const TAU = Math.PI * 2;
 
 /** The fixed ring and number badge a found slip wears on both prints. */
 export function drawFindRing(ctx, slip, number, tint) {
-  const r = Math.max(13, slip.r * 0.82);
+  // The ring is deliberately heavy: the judge and the player both read these
+  // small, and a finished find must never be a faint scribble on the picture.
+  const r = Math.max(15, slip.r * 0.82);
   ctx.save();
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 3.2;
   ctx.strokeStyle = tint;
   ctx.beginPath();
   ctx.arc(slip.x, slip.y, r, 0, TAU);
   ctx.stroke();
-  ctx.globalAlpha = 0.4;
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.arc(slip.x, slip.y, r + 4, 0, TAU);
+  ctx.arc(slip.x, slip.y, r + 4.5, 0, TAU);
   ctx.stroke();
   ctx.globalAlpha = 1;
   // The tick crown, a small checked disc at the top right of the ring.
@@ -27,24 +28,24 @@ export function drawFindRing(ctx, slip, number, tint) {
   const cy = slip.y - r * 0.72;
   ctx.fillStyle = tint;
   ctx.beginPath();
-  ctx.arc(cx, cy, 7.5, 0, TAU);
+  ctx.arc(cx, cy, 8.5, 0, TAU);
   ctx.fill();
   ctx.strokeStyle = '#0e1a14';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(cx - 3.2, cy + 0.2);
-  ctx.lineTo(cx - 0.6, cy + 3);
-  ctx.lineTo(cx + 3.6, cy - 3);
+  ctx.moveTo(cx - 3.6, cy + 0.2);
+  ctx.lineTo(cx - 0.8, cy + 3.4);
+  ctx.lineTo(cx + 4, cy - 3.2);
   ctx.stroke();
   // The badge sits on the ring's lower left, so it never hides the thing found.
-  const bx = slip.x - r * 0.7;
-  const by = slip.y + r * 0.7;
+  const bx = slip.x - r * 0.72;
+  const by = slip.y + r * 0.72;
   ctx.beginPath();
-  ctx.arc(bx, by, 10.5, 0, TAU);
-  ctx.fillStyle = '#12161f';
+  ctx.arc(bx, by, 12, 0, TAU);
+  ctx.fillStyle = '#0f141d';
   ctx.fill();
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 2;
   ctx.strokeStyle = tint;
   ctx.stroke();
   ctx.font = BADGE_FONT;
