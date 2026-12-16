@@ -1,96 +1,98 @@
-// The rules of the watch: oil, marks, hints, the three prints. No canvas here, so it can be tested whole.
+// hunt.js — the rules of a watch, with no canvas in sight. Oil is the clock.
 
-import { PRINTS, HINTS, MISS_COST, HINT_COST } from './content.js';
-import { dealNight, kindsHiding, nearestMiddle } from './puzzle.js';
+import { PRINTS, HINTS, MISS_COST, HINT_COST, RING_SECONDS } from './content.js';
+import { dealNight } from './puzzle.js';
 
 export const SCREEN = { PLAY: 'play', OVER: 'over', PROVED: 'proved' };
 
-// A click is forgiven this far outside the shown box: a print is small, a hand is not.
-export const FORGIVE = 22;
-// How long a hint rings its slip.
-export const RING_MS = 15000;
+/** How far outside a slip's shown box a click still counts as on it. */
+const FORGIVE = 22;
+
+function centreOf(rect) {
+  return [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2];
+}
+
+/** The box a slip occupies across both prints: its home box and its drawn box. */
+export function slipBox(slip) {
+  const [hx, hy, hw, hh] = slip.home;
+  const [dx, dy, dw, dh] = slip.rect;
+  const x = Math.min(hx, dx);
+  const y = Math.min(hy, dy);
+  const w = Math.max(hx + hw, dx + dw) - x;
+  const h = Math.max(hy + hh, dy + dh) - y;
+  return [x, y, w, h];
+}
+
+function inside(rect, ax, ay, pad) {
+  return ax >= rect[0] - pad && ax <= rect[0] + rect[2] + pad && ay >= rect[1] - pad && ay <= rect[1] + rect[3] + pad;
+}
 
 export class Night {
-  constructor(seed) {
-    this.seed = seed === undefined ? 1 : seed;
+  constructor(seed = 1) {
+    this.seed = (Number(seed) >>> 0) || 1;
     this.restart();
   }
 
-  // A fresh night from the same seed: nothing found, the first print's oil in the lamp.
-  restart(seed) {
-    if (seed !== undefined) this.seed = seed;
+  restart() {
     this.deal = dealNight(this.seed);
     this.print = 0;
-    this.oil = PRINTS[0].seconds;
-    this.clock = 0;
-    this.marked = 0;
-    this.misses = 0;
-    this.streak = 0;
-    this.hints = HINTS;
+    this.foundByPrint = this.deal.prints.map(() => []);
     this.screen = SCREEN.PLAY;
+    this.oil = PRINTS[0].seconds;
+    this.max = PRINTS[0].seconds;
+    this.misses = 0;
+    this.hints = HINTS;
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.marked = 0;
+    this.rings = [];
+    this.marks = [];
+    this.proof = [];
+    this.numbers = {};
+    this.line = PRINTS[0].bell;
     this.paused = false;
     this.muted = false;
-    this.hint = { id: null, until: 0 };
-    this.flash = { ax: 0, ay: 0, until: 0 };
-    this.book = [];
-    this.line = 'The first bell. Two prints of one harbour dawn are laid out: find what moved between them.';
-    this.foundByPrint = this.deal.prints.map(() => new Set());
-    this.foundOrder = this.deal.prints.map(() => []);
+    this.elapsed = 0;
+    this.sinceMark = 0;
+    this.carry = 0;
+    this.printClears = PRINTS.map(() => false);
     return this;
   }
 
   get current() {
-    return this.deal.prints[this.print].slips;
+    return this.deal.prints[this.print];
   }
 
   get found() {
     return this.foundByPrint[this.print];
   }
 
-  get printName() {
-    return this.deal.prints[this.print].name;
-  }
-
-  get seconds() {
-    return this.deal.prints[this.print].seconds;
-  }
-
-  get totalMarked() {
-    return this.marked;
-  }
-
-  get slipsTotal() {
-    return this.deal.prints.reduce((n, p) => n + p.slips.length, 0);
-  }
-
-  remaining(slips) {
-    const list = slips || this.current;
-    return list.filter((slip) => !this.found.has(slip.id));
-  }
-
-  kinds() {
-    return kindsHiding(this.current, this.found);
-  }
-
-  // Ids a hint is ringing right now.
   get ringed() {
-    if (this.hint.id === null || this.clock > this.hint.until) return [];
-    if (this.found.has(this.hint.id)) return [];
-    return [this.hint.id];
+    return this.rings.map((r) => r.id);
   }
 
-  // Whose box the tip of a click lands in, forgiving a little outside the printed edge.
-  pick(ax, ay) {
+  remaining(slips = this.current) {
+    const found = this.found;
+    return slips.filter((s) => !found.includes(s.id));
+  }
+
+  get oilFraction() {
+    return this.max > 0 ? Math.max(0, Math.min(1, this.oil / this.max)) : 0;
+  }
+
+  get hiding() {
+    return this.remaining().length;
+  }
+
+  /** The slip whose shown box holds this point, or the nearest one forgivingly holding it. */
+  nearestSlip(ax, ay, pad) {
     let best = null;
     let bestD = Infinity;
     for (const slip of this.current) {
-      if (this.found.has(slip.id)) continue;
-      const [x, y, w, h] = slip.rect;
-      if (ax < x - FORGIVE || ax > x + w + FORGIVE) continue;
-      if (ay < y - FORGIVE || ay > y + h + FORGIVE) continue;
-      const dx = ax - (x + w / 2);
-      const dy = ay - (y + h / 2);
-      const d = dx * dx + dy * dy;
+      const box = slipBox(slip);
+      if (!inside(box, ax, ay, pad)) continue;
+      const [cx, cy] = centreOf(box);
+      const d = (cx - ax) ** 2 + (cy - ay) ** 2;
       if (d < bestD) {
         bestD = d;
         best = slip;
@@ -99,129 +101,128 @@ export class Night {
     return best;
   }
 
-  // A slip already marked in this print: clicking it again is forgiven, not punished.
-  landOnFound(ax, ay) {
-    for (const slip of this.current) {
-      if (!this.found.has(slip.id)) continue;
-      const [x, y, w, h] = slip.rect;
-      if (ax >= x - FORGIVE && ax <= x + w + FORGIVE && ay >= y - FORGIVE && ay <= y + h + FORGIVE) return true;
+  /** A click at art units. Returns 'found', 'miss' or 'again'. */
+  markAt(ax, ay) {
+    if (this.screen !== SCREEN.PLAY || this.paused) return 'again';
+    const hit = this.nearestSlip(ax, ay, 0) || this.nearestSlip(ax, ay, FORGIVE);
+    if (hit) {
+      if (this.found.includes(hit.id)) return 'again';
+      return this.claim(hit);
     }
-    return false;
-  }
-
-  // A click on either print, at art coordinates. `side` only steers the flash message.
-  markAt(ax, ay, side) {
-    if (this.screen !== SCREEN.PLAY) return 'again';
-    if (this.paused) return 'again';
-    const slip = this.pick(ax, ay);
-    if (slip !== null) {
-      this.claim(slip);
-      return 'found';
-    }
-    if (this.landOnFound(ax, ay)) {
-      this.line = 'That slip is already marked: the gold box marks it in both prints.';
-      return 'again';
-    }
+    this.marks.push({ x: ax, y: ay, left: 0.55, kind: 'miss' });
+    this.penalise(MISS_COST);
     this.misses += 1;
     this.streak = 0;
-    this.flash = { ax, ay, until: this.clock + 620, side };
-    this.penalise();
-    const where = side === 0 ? 'the first print' : side === 1 ? 'the second print' : 'the quay';
-    this.line = `Nothing changed there in ${where}: the lamp gives up ${MISS_COST} seconds of oil.`;
+    this.line = `a bare patch of quay · ${MISS_COST} seconds of oil gone`;
     return 'miss';
   }
 
-  // Book a slip as found, wherever the mark came from.
-  claim(slip) {
-    if (this.found.has(slip.id)) return 'again';
-    this.found.add(slip.id);
-    this.foundOrder[this.print].push(slip.id);
+  /** Claim a slip: it becomes found in this print, or the print is cleared. */
+  claim(slipOrId) {
+    if (this.screen !== SCREEN.PLAY) return 'again';
+    const id = typeof slipOrId === 'string' ? slipOrId : slipOrId.id;
+    const slip = this.current.find((s) => s.id === id);
+    if (!slip || this.found.includes(id)) return 'again';
+    this.found.push(id);
     this.marked += 1;
+    this.numbers[id] = this.marked;
     this.streak += 1;
-    this.lastFind = slip;
-    this.book.unshift({ slip, n: this.marked, streak: this.streak });
-    if (this.book.length > 3) this.book.length = 3;
-    this.line = `${slip.kindWord} · ${slip.story}`;
-    if (this.found.size === this.current.length) {
-      this.line = `${this.printName} proved, all ${this.current.length} slips marked.`;
-    }
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.sinceMark = 0;
+    this.rings = this.rings.filter((r) => r.id !== id);
+    this.proof.unshift({ ...slip, number: this.marked, streak: this.streak });
+    if (this.proof.length > 6) this.proof.length = 6;
+    this.marks.push({
+      x: slip.rect[0] + slip.rect[2] / 2,
+      y: slip.rect[1] + slip.rect[3] / 2,
+      left: 0.7,
+      kind: 'found',
+    });
+    this.line = slip.story;
+    if (this.remaining().length === 0) this.clearPrint();
     return 'found';
   }
 
-  // A wrong click costs seconds of oil, and may put the lamp out.
+  /** Take seconds off the oil; zero ends the watch. */
   penalise(seconds) {
-    const cost = seconds === undefined ? MISS_COST : seconds;
-    this.oil = Math.max(0, this.oil - cost);
+    this.oil = Math.max(0, this.oil - seconds);
     if (this.oil <= 0) this.burnOut();
     return this.oil;
   }
 
-  // This print is cleared: carry a quarter of what is left into the next bell.
-  clearPrint() {
-    if (this.print >= this.deal.prints.length - 1) {
-      this.screen = SCREEN.PROVED;
-      this.line = `All three prints proved. ${this.marked} slips marked, ${this.misses} wrong clicks.`;
-      return null;
-    }
-    const carry = Math.floor(this.oil / 4);
-    this.print += 1;
-    this.oil = this.deal.prints[this.print].seconds + carry;
-    this.hint = { id: null, until: 0 };
-    this.lastFind = null;
-    this.line = `${this.printName}. ${this.current.length} slips hiding, ${Math.round(this.oil)} seconds of oil.`;
-    return this.print;
-  }
-
-  // A ringed slip and a shorter wick: three per night.
-  useHint() {
-    if (this.screen !== SCREEN.PLAY || this.paused) return null;
-    if (this.hints <= 0) {
-      this.line = 'No hints left tonight: the wick is bare.';
-      return null;
-    }
-    const slip = nearestMiddle(this.remaining(), new Set());
-    if (slip === null) return null;
-    this.hints -= 1;
-    this.hint = { id: slip.id, until: this.clock + RING_MS };
-    this.oil = Math.max(0.5, this.oil - HINT_COST);
-    this.line = `A hint rings ${slip.tag.toLowerCase()}, and shortens the wick by ${HINT_COST} seconds.`;
-    return slip;
-  }
-
-  // The lamp is out: the night ends here.
   burnOut() {
     this.oil = 0;
-    if (this.screen === SCREEN.PLAY) {
-      this.screen = SCREEN.OVER;
-      this.line = `The lamp is out during ${this.printName}, with ${this.remaining().length} slips still hiding.`;
-    }
+    this.screen = SCREEN.OVER;
+    this.paused = false;
+    this.line = 'the oil is out and the harbour goes dark';
+    return SCREEN.OVER;
   }
 
-  // The clock is the oil. Milliseconds in, seconds of wick gone.
+  /** Clear the whole print: bank a quarter of the oil as the next print's carry. */
+  clearPrint() {
+    this.printClears[this.print] = true;
+    const carry = Math.floor(this.oil / 4);
+    this.carry = carry;
+    if (this.print >= PRINTS.length - 1) {
+      this.screen = SCREEN.PROVED;
+      this.line = `all three prints proved with ${Math.round(this.oil)} seconds of oil to spare`;
+      return { carry, proved: true };
+    }
+    this.print += 1;
+    this.oil = PRINTS[this.print].seconds + carry;
+    this.max = this.oil;
+    this.line = `${PRINTS[this.print].bell} · ${carry} seconds carried over`;
+    return { carry, proved: false };
+  }
+
+  /** Spend HINT_COST seconds and ring the unfound slip nearest the middle of the art. */
+  useHint() {
+    if (this.screen !== SCREEN.PLAY || this.paused) return null;
+    if (this.hints <= 0) return null;
+    const open = this.remaining();
+    if (!open.length) return null;
+    let best = open[0];
+    let bestD = Infinity;
+    for (const slip of open) {
+      const [cx, cy] = centreOf(slipBox(slip));
+      const d = (cx - 450) ** 2 + (cy - 330) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = slip;
+      }
+    }
+    this.hints -= 1;
+    this.penalise(HINT_COST);
+    this.rings = this.rings.filter((r) => r.id !== best.id);
+    this.rings.push({ id: best.id, left: RING_SECONDS });
+    this.line = `a blue ring: ${best.kindWord.toLowerCase()} still hiding`;
+    return best;
+  }
+
+  /** Advance the clock. */
   tick(ms) {
-    if (this.screen !== SCREEN.PLAY || this.paused) return this.oil;
-    const step = Math.max(0, ms) / 1000;
-    this.clock += Math.max(0, ms);
-    this.oil -= step;
+    if (this.screen !== SCREEN.PLAY || this.paused) return this.screen;
+    const seconds = Math.max(0, ms) / 1000;
+    this.elapsed += ms;
+    this.sinceMark += ms;
+    this.oil -= seconds;
+    for (const ring of this.rings) ring.left -= seconds;
+    this.rings = this.rings.filter((r) => r.left > 0);
+    for (const mark of this.marks) mark.left -= seconds;
+    this.marks = this.marks.filter((m) => m.left > 0);
     if (this.oil <= 0) this.burnOut();
-    return this.oil;
+    return this.screen;
   }
 
   verdict() {
-    const proved = this.screen === SCREEN.PROVED;
-    return {
-      screen: this.screen,
-      marked: this.marked,
-      misses: this.misses,
-      hints: this.hints,
-      oil: Math.max(0, this.oil),
-      total: this.slipsTotal,
-      proved,
-      line: proved
-        ? `All ${this.slipsTotal} slips found in three prints.`
-        : this.screen === SCREEN.OVER
-          ? `Out of oil after ${this.marked} of ${this.slipsTotal} slips.`
-          : `Still watching ${this.printName.toLowerCase()}.`,
-    };
+    if (this.screen === SCREEN.PROVED) return 'proved';
+    if (this.screen === SCREEN.OVER) return 'over';
+    return 'play';
+  }
+
+  get slipsTotal() {
+    return this.deal.prints.reduce((n, list) => n + list.length, 0);
   }
 }
+
+export { PRINTS };

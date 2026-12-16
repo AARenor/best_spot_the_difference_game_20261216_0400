@@ -1,963 +1,851 @@
-// The harbour at first light, drawn once in art units and printed twice.
-// Every changeable object carries its own painter; a painter draws in its second palette when `alt` is true.
-
-import { hashId } from './rng.js';
+// scene.js — the harbour market at first light, drawn once by hand, printed twice.
+// Every changeable object paints inside a box, so a resized or shifted print still reads.
 
 export const ART = { w: 900, h: 660 };
 
-const MID = { x: ART.w / 2, y: ART.h / 2 };
-const MOVE_X = 34;
-const MOVE_Y = 24;
-export const BIG = 1.42;
-export const SMALL = 0.66;
+const TAU = Math.PI * 2;
 
-// One palette for the first print, one for the recoloured second.
-const INK = {
-  moon: ['#fdf3d2', '#f7c9c4'],
-  moonGlow: ['rgba(253,243,210,0.30)', 'rgba(247,201,196,0.32)'],
-  gull: ['#2c3350', '#6b4a58'],
-  tower: ['#f0e6d8', '#e9dcc4'],
-  towerBand: ['#b8443f', '#2f6f6a'],
-  lamp: ['#ffd98a', '#bfe6ff'],
-  sail: ['#f6e9d4', '#e8bb86'],
-  hull: ['#3c4a63', '#4f6b4a'],
-  quay: ['#8e8377', '#7d7a70'],
-  awning: ['#c0503f', '#2e7f7a'],
-  awningAlt: ['#f3e2c8', '#f4e7c9'],
-  flag: ['#d9584b', '#3f8f86'],
-  wicker: ['#c39a5f', '#8f7a4a'],
-  wood: ['#8a6544', '#5d6b78'],
-  fish: ['#c9d6dd', '#e79aa0'],
-  cat: ['#3a3238', '#c2823f'],
-  leaf: ['#4f7a52', '#6f8f3f'],
-  pot: ['#a75c43', '#4d6f8f'],
-};
-
-function pick(alt, key) {
-  const pair = INK[key];
-  return alt ? pair[1] : pair[0];
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  const rr = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+function roundedRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.lineTo(x + w - rr, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
-  ctx.lineTo(x + w, y + h - rr);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-  ctx.lineTo(x + rr, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
-  ctx.lineTo(x, y + rr);
-  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
 }
 
-// ---------------------------------------------------------------- the backdrop
+/** A stable coin toss for an object's id, so a resize is always the same size. */
+function hashOf(id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) % 9973;
+  return h;
+}
 
-// A fixed sky of stars, so the sky is the same ink in both prints.
+function bigger(id) {
+  return hashOf(id) % 2 === 0;
+}
+
+// ------------------------------------------------------------------ painters
+
+function paintMoon(ctx, o, alt) {
+  const cx = o.x + o.w / 2;
+  const cy = o.y + o.h / 2;
+  const r = o.w * 0.34;
+  const glow = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, o.w * 0.75);
+  glow.addColorStop(0, alt ? 'rgba(120, 226, 236, 0.5)' : 'rgba(255, 244, 214, 0.42)');
+  glow.addColorStop(1, 'rgba(255, 240, 200, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, o.w * 0.75, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = alt ? '#8ee9f2' : '#fdf3d2';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU, false);
+  ctx.arc(cx + r * 0.5, cy - r * 0.22, r * 0.93, 0, TAU, true);
+  ctx.fill();
+}
+
+function paintGull(ctx, o, alt) {
+  ctx.strokeStyle = alt ? '#ffd9a0' : '#f6fbff';
+  ctx.lineWidth = Math.max(2.5, o.h * 0.24);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(o.x, o.y + o.h * 0.72);
+  ctx.quadraticCurveTo(o.x + o.w * 0.24, o.y + o.h * 0.02, o.x + o.w * 0.5, o.y + o.h * 0.6);
+  ctx.quadraticCurveTo(o.x + o.w * 0.76, o.y + o.h * 0.02, o.x + o.w, o.y + o.h * 0.72);
+  ctx.stroke();
+}
+
+function paintLighthouse(ctx, o, alt) {
+  const baseY = o.y + o.h;
+  const cx = o.x + o.w / 2;
+  ctx.fillStyle = alt ? '#2b4d63' : '#3a3b52';
+  ctx.beginPath();
+  ctx.ellipse(cx, baseY - o.h * 0.04, o.w * 0.5, o.h * 0.075, 0, 0, TAU);
+  ctx.fill();
+  const towerW = o.w * 0.56;
+  const topY = o.y + o.h * 0.2;
+  const body = alt ? '#f0e0c4' : '#fbf3e2';
+  const band = alt ? '#c2574b' : '#d64a3f';
+  ctx.beginPath();
+  ctx.moveTo(cx - towerW / 2, baseY - o.h * 0.06);
+  ctx.lineTo(cx - towerW * 0.33, topY);
+  ctx.lineTo(cx + towerW * 0.33, topY);
+  ctx.lineTo(cx + towerW / 2, baseY - o.h * 0.06);
+  ctx.closePath();
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = band;
+  for (let i = 0; i < 3; i += 1) {
+    ctx.fillRect(o.x, topY + (o.h * 0.18) * (i + 0.6) + i * o.h * 0.07, o.w, o.h * 0.055);
+  }
+  ctx.restore();
+  ctx.fillStyle = alt ? '#16303d' : '#22283a';
+  ctx.fillRect(cx - towerW * 0.44, topY - o.h * 0.075, towerW * 0.88, o.h * 0.075);
+  const lampGlow = ctx.createRadialGradient(cx, topY - o.h * 0.13, 1, cx, topY - o.h * 0.13, o.w * 0.42);
+  lampGlow.addColorStop(0, alt ? 'rgba(150, 240, 250, 0.95)' : 'rgba(255, 232, 150, 0.95)');
+  lampGlow.addColorStop(1, 'rgba(255, 226, 140, 0)');
+  ctx.fillStyle = lampGlow;
+  ctx.beginPath();
+  ctx.arc(cx, topY - o.h * 0.13, o.w * 0.42, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = alt ? '#bff6ff' : '#ffe9a8';
+  ctx.beginPath();
+  ctx.arc(cx, topY - o.h * 0.13, o.w * 0.09, 0, TAU);
+  ctx.fill();
+}
+
+function paintSailingBoat(ctx, o, alt) {
+  const hullTop = o.y + o.h * 0.74;
+  const mastX = o.x + o.w * 0.46;
+  const sail = alt ? '#f3b48a' : '#fdf8ec';
+  const sail2 = alt ? '#d9755a' : '#f0d9ac';
+  ctx.strokeStyle = alt ? '#5a3626' : '#4a3b2a';
+  ctx.lineWidth = Math.max(2, o.w * 0.022);
+  ctx.beginPath();
+  ctx.moveTo(mastX, o.y + o.h * 0.06);
+  ctx.lineTo(mastX, hullTop);
+  ctx.stroke();
+  ctx.fillStyle = sail;
+  ctx.beginPath();
+  ctx.moveTo(mastX + o.w * 0.03, o.y + o.h * 0.08);
+  ctx.lineTo(mastX + o.w * 0.03, hullTop - o.h * 0.07);
+  ctx.quadraticCurveTo(mastX + o.w * 0.36, hullTop - o.h * 0.24, mastX + o.w * 0.4, hullTop - o.h * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = sail2;
+  ctx.beginPath();
+  ctx.moveTo(mastX - o.w * 0.03, o.y + o.h * 0.24);
+  ctx.lineTo(mastX - o.w * 0.03, hullTop - o.h * 0.06);
+  ctx.lineTo(mastX - o.w * 0.3, hullTop - o.h * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = alt ? '#8d4a3a' : '#2f4a63';
+  ctx.beginPath();
+  ctx.moveTo(o.x, hullTop);
+  ctx.lineTo(o.x + o.w, hullTop);
+  ctx.quadraticCurveTo(o.x + o.w * 0.78, o.y + o.h, o.x + o.w * 0.5, o.y + o.h);
+  ctx.quadraticCurveTo(o.x + o.w * 0.2, o.y + o.h, o.x, hullTop);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = alt ? '#f0c9a0' : '#cfe0ea';
+  ctx.fillRect(o.x + o.w * 0.06, hullTop + o.h * 0.045, o.w * 0.88, Math.max(2, o.h * 0.035));
+}
+
+function paintSkiff(ctx, o, alt) {
+  const deck = o.y + o.h * 0.34;
+  ctx.fillStyle = alt ? '#3f7d5f' : '#c9772f';
+  ctx.beginPath();
+  ctx.moveTo(o.x, deck);
+  ctx.lineTo(o.x + o.w, deck);
+  ctx.quadraticCurveTo(o.x + o.w * 0.74, o.y + o.h, o.x + o.w * 0.44, o.y + o.h * 0.94);
+  ctx.quadraticCurveTo(o.x + o.w * 0.12, o.y + o.h * 0.9, o.x, deck);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = alt ? '#8fd0aa' : '#f0b96b';
+  ctx.fillRect(o.x + o.w * 0.08, deck, o.w * 0.84, Math.max(2.5, o.h * 0.09));
+  ctx.strokeStyle = alt ? '#23513c' : '#8a4a1c';
+  ctx.lineWidth = Math.max(2, o.h * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.2, deck + o.h * 0.1);
+  ctx.lineTo(o.x + o.w * 1.06, o.y + o.h * 0.03);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.34, o.y + o.h * 0.06);
+  ctx.lineTo(o.x + o.w * 0.06, o.y + o.h * 0.1);
+  ctx.stroke();
+}
+
+function paintBunting(ctx, o, alt) {
+  ctx.strokeStyle = alt ? '#5c6f8a' : '#4b3f36';
+  ctx.lineWidth = Math.max(1.6, o.h * 0.05);
+  ctx.beginPath();
+  ctx.moveTo(o.x, o.y + o.h * 0.1);
+  ctx.quadraticCurveTo(o.x + o.w * 0.5, o.y + o.h * 0.52, o.x + o.w, o.y + o.h * 0.1);
+  ctx.stroke();
+  const flags = alt ? ['#7fd4c1', '#f2e7a2', '#9fb4e8', '#f4b8c8'] : ['#e2553f', '#f6c860', '#3f88c5', '#f2f0e4'];
+  const count = 7;
+  for (let i = 0; i < count; i += 1) {
+    const t = (i + 0.5) / count;
+    const px = o.x + o.w * t;
+    const sag = Math.sin(Math.PI * t);
+    const py = o.y + o.h * (0.1 + 0.42 * sag * 0.9);
+    const fw = o.w * 0.075;
+    const fh = o.h * (0.42 + 0.16 * sag);
+    ctx.fillStyle = flags[i % flags.length];
+    ctx.beginPath();
+    ctx.moveTo(px - fw, py);
+    ctx.lineTo(px + fw, py);
+    ctx.lineTo(px, py + fh);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function paintAwning(ctx, o, alt) {
+  const stripeA = alt ? '#2f8f88' : '#c8452f';
+  const stripeB = alt ? '#e8f4ec' : '#f6ecd6';
+  ctx.beginPath();
+  ctx.moveTo(o.x, o.y + o.h * 0.62);
+  ctx.quadraticCurveTo(o.x + o.w / 2, o.y - o.h * 0.1, o.x + o.w, o.y + o.h * 0.62);
+  ctx.lineTo(o.x + o.w, o.y + o.h * 0.86);
+  ctx.lineTo(o.x, o.y + o.h * 0.86);
+  ctx.closePath();
+  ctx.fillStyle = stripeB;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  const stripes = 6;
+  for (let i = 0; i < stripes; i += 1) {
+    if (i % 2) continue;
+    ctx.fillStyle = stripeA;
+    ctx.fillRect(o.x + (o.w / stripes) * i, o.y - o.h * 0.2, o.w / stripes, o.h * 1.3);
+  }
+  ctx.restore();
+  const scallops = 6;
+  for (let i = 0; i < scallops; i += 1) {
+    const sx = o.x + (o.w / scallops) * i;
+    ctx.fillStyle = i % 2 ? stripeB : stripeA;
+    ctx.beginPath();
+    ctx.arc(sx + o.w / scallops / 2, o.y + o.h * 0.86, o.w / scallops / 2, 0, Math.PI);
+    ctx.fill();
+  }
+  ctx.strokeStyle = alt ? 'rgba(10, 40, 38, 0.5)' : 'rgba(60, 24, 14, 0.45)';
+  ctx.lineWidth = Math.max(1.4, o.h * 0.03);
+  ctx.beginPath();
+  ctx.moveTo(o.x, o.y + o.h * 0.62);
+  ctx.quadraticCurveTo(o.x + o.w / 2, o.y - o.h * 0.1, o.x + o.w, o.y + o.h * 0.62);
+  ctx.stroke();
+}
+
+function paintLantern(ctx, o, alt) {
+  const cx = o.x + o.w / 2;
+  const glowColor = alt ? 'rgba(140, 220, 255, 0.55)' : 'rgba(255, 200, 110, 0.55)';
+  const glow = ctx.createRadialGradient(cx, o.y + o.h * 0.6, 2, cx, o.y + o.h * 0.6, o.w * 0.95);
+  glow.addColorStop(0, glowColor);
+  glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, o.y + o.h * 0.6, o.w * 0.95, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = alt ? '#2a4a55' : '#3a2c24';
+  ctx.lineWidth = Math.max(1.8, o.w * 0.07);
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.06, o.y + o.h * 0.06);
+  ctx.lineTo(o.x + o.w * 0.9, o.y + o.h * 0.06);
+  ctx.lineTo(cx, o.y + o.h * 0.24);
+  ctx.stroke();
+  ctx.fillStyle = alt ? '#3f7f8f' : '#4a3626';
+  roundedRect(ctx, cx - o.w * 0.3, o.y + o.h * 0.22, o.w * 0.6, o.h * 0.62, o.w * 0.12);
+  ctx.fill();
+  ctx.fillStyle = alt ? '#b9f0ff' : '#ffe3a2';
+  roundedRect(ctx, cx - o.w * 0.2, o.y + o.h * 0.32, o.w * 0.4, o.h * 0.42, o.w * 0.08);
+  ctx.fill();
+  ctx.fillStyle = alt ? '#7fc6e0' : '#ffbe63';
+  roundedRect(ctx, cx - o.w * 0.12, o.y + o.h * 0.84, o.w * 0.24, o.h * 0.12, o.w * 0.05);
+  ctx.fill();
+}
+
+function paintFishTray(ctx, o, alt) {
+  ctx.fillStyle = alt ? '#2c4c58' : '#3f3a3f';
+  ctx.beginPath();
+  ctx.ellipse(o.x + o.w / 2, o.y + o.h * 0.62, o.w * 0.5, o.h * 0.34, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = alt ? '#9fd9e6' : '#d7e6ee';
+  ctx.beginPath();
+  ctx.ellipse(o.x + o.w / 2, o.y + o.h * 0.55, o.w * 0.43, o.h * 0.25, 0, 0, TAU);
+  ctx.fill();
+  const fish = alt ? ['#f2a25c', '#d9563f', '#efd07a'] : ['#8fb8d8', '#5a86ad', '#c3d8e8'];
+  for (let i = 0; i < 3; i += 1) {
+    const fx = o.x + o.w * (0.26 + i * 0.24);
+    const fy = o.y + o.h * (0.44 + (i % 2) * 0.1);
+    const fl = o.w * 0.19;
+    const fh = o.h * 0.16;
+    ctx.fillStyle = fish[i];
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, fl, fh, -0.15, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(fx + fl * 0.85, fy);
+    ctx.lineTo(fx + fl * 1.6, fy - fh);
+    ctx.lineTo(fx + fl * 1.6, fy + fh);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = alt ? '#20282e' : '#12242e';
+    ctx.beginPath();
+    ctx.arc(fx - fl * 0.5, fy - fh * 0.2, Math.max(1.2, fh * 0.18), 0, TAU);
+    ctx.fill();
+  }
+}
+
+function paintBasket(ctx, o, alt) {
+  const body = alt ? '#8a5f36' : '#c99a5b';
+  const dark = alt ? '#5d3d20' : '#9a6c34';
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.1, o.y + o.h * 0.34);
+  ctx.lineTo(o.x + o.w * 0.9, o.y + o.h * 0.34);
+  ctx.lineTo(o.x + o.w * 0.76, o.y + o.h);
+  ctx.lineTo(o.x + o.w * 0.24, o.y + o.h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = Math.max(1.4, o.w * 0.035);
+  for (let i = 1; i < 4; i += 1) {
+    const yy = o.y + o.h * (0.34 + i * 0.16);
+    ctx.beginPath();
+    ctx.moveTo(o.x + o.w * (0.1 + i * 0.02), yy);
+    ctx.lineTo(o.x + o.w * (0.9 - i * 0.02), yy);
+    ctx.stroke();
+  }
+  const fruit = alt ? ['#f0c14b', '#e07a3c', '#f5e6a0'] : ['#c84b3a', '#e08b3a', '#8fae52'];
+  for (let i = 0; i < 3; i += 1) {
+    ctx.fillStyle = fruit[i];
+    ctx.beginPath();
+    ctx.arc(o.x + o.w * (0.3 + i * 0.2), o.y + o.h * 0.24, o.w * 0.13, 0, TAU);
+    ctx.fill();
+  }
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = Math.max(1.8, o.w * 0.05);
+  ctx.beginPath();
+  ctx.arc(o.x + o.w * 0.5, o.y + o.h * 0.3, o.w * 0.33, Math.PI * 1.1, Math.PI * 1.9);
+  ctx.stroke();
+}
+
+function paintSignboard(ctx, o, alt) {
+  const board = alt ? '#24414f' : '#3a2b22';
+  const edge = alt ? '#8fd3e0' : '#e8cf9a';
+  ctx.strokeStyle = alt ? '#7d8f96' : '#6a5540';
+  ctx.lineWidth = Math.max(2, o.w * 0.028);
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.32, o.y);
+  ctx.lineTo(o.x + o.w * 0.32, o.y + o.h * 0.2);
+  ctx.moveTo(o.x + o.w * 0.68, o.y);
+  ctx.lineTo(o.x + o.w * 0.68, o.y + o.h * 0.2);
+  ctx.stroke();
+  ctx.fillStyle = board;
+  roundedRect(ctx, o.x + o.w * 0.06, o.y + o.h * 0.18, o.w * 0.88, o.h * 0.72, o.w * 0.08);
+  ctx.fill();
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = Math.max(2, o.w * 0.035);
+  roundedRect(ctx, o.x + o.w * 0.12, o.y + o.h * 0.24, o.w * 0.76, o.h * 0.6, o.w * 0.06);
+  ctx.stroke();
+  ctx.fillStyle = edge;
+  ctx.beginPath();
+  ctx.ellipse(o.x + o.w * 0.5, o.y + o.h * 0.5, o.w * 0.24, o.h * 0.1, -0.2, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.7, o.y + o.h * 0.5);
+  ctx.lineTo(o.x + o.w * 0.82, o.y + o.h * 0.4);
+  ctx.lineTo(o.x + o.w * 0.82, o.y + o.h * 0.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(o.x + o.w * 0.34, o.y + o.h * 0.48, o.w * 0.035, 0, TAU);
+  ctx.fillStyle = board;
+  ctx.fill();
+  ctx.fillStyle = edge;
+  ctx.fillRect(o.x + o.w * 0.3, o.y + o.h * 0.78, o.w * 0.4, Math.max(2, o.h * 0.02));
+}
+
+function paintCrates(ctx, o, alt) {
+  const wood = alt ? '#6b4a7a' : '#b9873f';
+  const edge = alt ? '#a98fbe' : '#e2b978';
+  const slots = 3;
+  ctx.fillStyle = wood;
+  roundedRect(ctx, o.x, o.y + o.h * 0.08, o.w * 0.56, o.h * 0.9, o.w * 0.04);
+  ctx.fill();
+  roundedRect(ctx, o.x + o.w * 0.52, o.y + o.h * 0.4, o.w * 0.46, o.h * 0.58, o.w * 0.04);
+  ctx.fill();
+  ctx.fillStyle = edge;
+  for (let i = 0; i < slots; i += 1) {
+    ctx.fillRect(o.x + o.w * 0.04, o.y + o.h * (0.2 + i * 0.22), o.w * 0.48, Math.max(2, o.h * 0.045));
+  }
+  ctx.fillRect(o.x + o.w * 0.56, o.y + o.h * (0.54 + 0.18), o.w * 0.38, Math.max(2, o.h * 0.04));
+  ctx.fillRect(o.x, o.y + o.h * 0.08, Math.max(2, o.w * 0.05), o.h * 0.9);
+}
+
+function paintBarrel(ctx, o, alt) {
+  const body = alt ? '#3f6f8a' : '#8a5a34';
+  const hoop = alt ? '#d8e6ee' : '#c9a05c';
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.14, o.y + o.h * 0.06);
+  ctx.quadraticCurveTo(o.x - o.w * 0.02, o.y + o.h * 0.5, o.x + o.w * 0.14, o.y + o.h * 0.94);
+  ctx.lineTo(o.x + o.w * 0.86, o.y + o.h * 0.94);
+  ctx.quadraticCurveTo(o.x + o.w * 1.02, o.y + o.h * 0.5, o.x + o.w * 0.86, o.y + o.h * 0.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = alt ? '#7fb0c8' : '#b4804f';
+  ctx.beginPath();
+  ctx.ellipse(o.x + o.w * 0.5, o.y + o.h * 0.08, o.w * 0.36, o.h * 0.1, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = hoop;
+  ctx.lineWidth = Math.max(2, o.h * 0.06);
+  for (let i = 0; i < 3; i += 1) {
+    const yy = o.y + o.h * (0.2 + i * 0.3);
+    ctx.beginPath();
+    ctx.moveTo(o.x + o.w * 0.06, yy);
+    ctx.quadraticCurveTo(o.x + o.w * 0.5, yy + o.h * 0.05, o.x + o.w * 0.94, yy);
+    ctx.stroke();
+  }
+}
+
+function paintCat(ctx, o, alt) {
+  const fur = alt ? '#f0f0f0' : '#1d1a22';
+  const eye = alt ? '#2b3a8a' : '#9ce07a';
+  const bodyX = o.x + o.w * 0.44;
+  const baseY = o.y + o.h;
+  ctx.fillStyle = fur;
+  ctx.beginPath();
+  ctx.ellipse(bodyX, baseY - o.h * 0.26, o.w * 0.27, o.h * 0.3, 0, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(bodyX - o.w * 0.02, o.y + o.h * 0.24, o.w * 0.19, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(bodyX - o.w * 0.2, o.y + o.h * 0.16);
+  ctx.lineTo(bodyX - o.w * 0.16, o.y - o.h * 0.02);
+  ctx.lineTo(bodyX - o.w * 0.02, o.y + o.h * 0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(bodyX + o.w * 0.16, o.y + o.h * 0.16);
+  ctx.lineTo(bodyX + o.w * 0.2, o.y - o.h * 0.02);
+  ctx.lineTo(bodyX + o.w * 0.04, o.y + o.h * 0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = fur;
+  ctx.lineWidth = Math.max(3, o.w * 0.09);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.66, baseY - o.h * 0.16);
+  ctx.quadraticCurveTo(o.x + o.w * 0.98, baseY - o.h * 0.1, o.x + o.w * 0.88, baseY - o.h * 0.62);
+  ctx.stroke();
+  ctx.fillStyle = eye;
+  ctx.beginPath();
+  ctx.arc(bodyX - o.w * 0.09, o.y + o.h * 0.22, Math.max(1.4, o.w * 0.025), 0, TAU);
+  ctx.arc(bodyX + o.w * 0.05, o.y + o.h * 0.22, Math.max(1.4, o.w * 0.025), 0, TAU);
+  ctx.fill();
+}
+
+function paintPlantPot(ctx, o, alt) {
+  ctx.fillStyle = alt ? '#3d6b57' : '#a8552f';
+  ctx.beginPath();
+  ctx.moveTo(o.x + o.w * 0.1, o.y + o.h * 0.56);
+  ctx.lineTo(o.x + o.w * 0.9, o.y + o.h * 0.56);
+  ctx.lineTo(o.x + o.w * 0.76, o.y + o.h);
+  ctx.lineTo(o.x + o.w * 0.24, o.y + o.h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = alt ? '#79b394' : '#cf7b4d';
+  ctx.fillRect(o.x + o.w * 0.06, o.y + o.h * 0.48, o.w * 0.88, Math.max(3, o.h * 0.12));
+  const leaf = alt ? '#c8efb0' : '#2f6b3a';
+  ctx.strokeStyle = leaf;
+  ctx.lineWidth = Math.max(2.2, o.w * 0.07);
+  ctx.lineCap = 'round';
+  const fronds = 5;
+  for (let i = 0; i < fronds; i += 1) {
+    const t = i / (fronds - 1);
+    const tipX = o.x + o.w * (0.1 + t * 0.8);
+    const tipY = o.y + o.h * (0.04 + Math.abs(t - 0.5) * 0.18);
+    ctx.beginPath();
+    ctx.moveTo(o.x + o.w * 0.5, o.y + o.h * 0.56);
+    ctx.quadraticCurveTo(o.x + o.w * (0.5 + (t - 0.5) * 0.5), o.y + o.h * 0.3, tipX, tipY);
+    ctx.stroke();
+  }
+}
+
+// ------------------------------------------------------------------ objects
+
+export const OBJECTS = [
+  {
+    id: 'moon',
+    rect: [388, 48, 72, 72],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The moon was in the print when the bell struck and is not in the second.', 'MOON GONE'],
+      moved: ['The moon slid a hand towards the middle of the sky.', 'MOON HIGHER'],
+      colour: ['The moon was struck in cold silver and then in green glass.', 'MOON REWASHED'],
+      size: ['The moon was printed large and then small.', 'MOON SMALLER'],
+    },
+    draw: paintMoon,
+  },
+  {
+    id: 'gull',
+    rect: [286, 76, 62, 32],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['A gull hung over the market in the first print and then flew.', 'GULL FLOWN'],
+      moved: ['The gull dropped a wing and drifted towards the stalls.', 'GULL DRIFTED'],
+      colour: ['The gull was white, then warm sand.', 'GULL TONED'],
+      size: ['The gull was a small bird, then a wide one.', 'GULL WIDER'],
+    },
+    draw: paintGull,
+  },
+  {
+    id: 'lighthouse',
+    rect: [748, 96, 78, 200],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The lighthouse stood on the point in the first print and is absent from the second.', 'BEACON GONE'],
+      moved: ['The lighthouse crept towards the middle of the frame.', 'BEACON SHIFTED'],
+      colour: ['The lighthouse was warm stone, then sea green.', 'BEACON RECOLOURED'],
+      size: ['The lighthouse was drawn taller in the second print.', 'BEACON TALLER'],
+    },
+    draw: paintLighthouse,
+  },
+  {
+    id: 'boat',
+    rect: [548, 214, 132, 120],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The sailing boat crossed the harbour once only.', 'BOAT GONE'],
+      moved: ['The sailing boat came closer in, towards the quay.', 'BOAT BORNE IN'],
+      colour: ['The sails were bleached canvas, then copper.', 'SAILS COLOURED'],
+      size: ['The boat was printed larger on the second stone.', 'BOAT ENLARGED'],
+    },
+    draw: paintSailingBoat,
+  },
+  {
+    id: 'skiff',
+    rect: [712, 318, 128, 62],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The skiff was tied up when the bell struck and is loose in the second print.', 'SKIFF GONE'],
+      moved: ['The skiff pulled in towards the market steps.', 'SKIFF NUDGED'],
+      colour: ['The skiff was tarred orange, then green.', 'SKIFF PAINTED'],
+      size: ['The skiff was printed narrow, then wide.', 'SKIFF BROADER'],
+    },
+    draw: paintSkiff,
+  },
+  {
+    id: 'bunting',
+    rect: [326, 140, 250, 56],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The bunting was strung in the first print and taken down in the second.', 'BUNTING GONE'],
+      moved: ['The bunting sagged a little lower and drifted in.', 'BUNTING SAGGED'],
+      colour: ['The flags were red and gold, then green and blue.', 'FLAGS RESEWN'],
+      size: ['The flags were printed longer the second time.', 'FLAGS LONGER'],
+    },
+    draw: paintBunting,
+  },
+  {
+    id: 'awning-left',
+    rect: [78, 372, 232, 78],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The left stall was under its awning, then bare.', 'LEFT AWNING GONE'],
+      moved: ['The left awning slid in towards the middle of the quay.', 'LEFT AWNING SHIFTED'],
+      colour: ['The left awning was red, then teal.', 'LEFT AWNING RECOLOURED'],
+      size: ['The left awning was printed wider the second time.', 'LEFT AWNING WIDER'],
+    },
+    draw: paintAwning,
+  },
+  {
+    id: 'awning-right',
+    rect: [588, 372, 232, 78],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The right stall lost its awning between the prints.', 'RIGHT AWNING GONE'],
+      moved: ['The right awning pulled in towards the market.', 'RIGHT AWNING SHIFTED'],
+      colour: ['The right awning was red, then teal.', 'RIGHT AWNING RECOLOURED'],
+      size: ['The right awning was printed narrower.', 'RIGHT AWNING NARROWER'],
+    },
+    draw: paintAwning,
+  },
+  {
+    id: 'lantern-left',
+    rect: [30, 366, 48, 72],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The left lantern was lit in the first print and out in the second.', 'LEFT LANTERN OUT'],
+      moved: ['The left lantern swung in towards the stall.', 'LEFT LANTERN SWUNG'],
+      colour: ['The left lantern burned amber, then blue.', 'LEFT LANTERN BLUE'],
+      size: ['The left lantern was printed large, then small.', 'LEFT LANTERN SMALL'],
+    },
+    draw: paintLantern,
+  },
+  {
+    id: 'lantern-right',
+    rect: [820, 366, 48, 72],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The right lantern hung over the fish stall and then was gone.', 'RIGHT LANTERN OUT'],
+      moved: ['The right lantern swung in towards the quay.', 'RIGHT LANTERN SWUNG'],
+      colour: ['The right lantern burned amber, then blue.', 'RIGHT LANTERN BLUE'],
+      size: ['The right lantern was printed larger the second time.', 'RIGHT LANTERN LARGER'],
+    },
+    draw: paintLantern,
+  },
+  {
+    id: 'fish-tray',
+    rect: [176, 486, 136, 58],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The tray of fish was on the counter, then sold.', 'FISH SOLD'],
+      moved: ['The fish tray was pushed towards the middle of the counter.', 'TRAY PUSHED'],
+      colour: ['The fish were silver, then bright as coin.', 'FISH GLINTED'],
+      size: ['The tray was printed smaller the second time.', 'TRAY SHRUNK'],
+    },
+    draw: paintFishTray,
+  },
+  {
+    id: 'basket',
+    rect: [88, 556, 66, 60],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['A basket of fruit stood on the stones and then was carried off.', 'BASKET CARRIED'],
+      moved: ['The basket was set down nearer the middle of the quay.', 'BASKET MOVED'],
+      colour: ['The fruit were red, then yellow.', 'FRUIT SWAPPED'],
+      size: ['The basket was printed broad, then small.', 'BASKET SMALL'],
+    },
+    draw: paintBasket,
+  },
+  {
+    id: 'signboard',
+    rect: [402, 300, 96, 158],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The market sign hung in the first print and was taken in.', 'SIGN GONE'],
+      moved: ['The sign swung towards the middle of the harbour.', 'SIGN SWUNG'],
+      colour: ['The sign was stained dark wood, then painted blue.', 'SIGN REPAINTED'],
+      size: ['The sign was printed larger the second time.', 'SIGN WIDER'],
+    },
+    draw: paintSignboard,
+  },
+  {
+    id: 'crates',
+    rect: [704, 552, 116, 78],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['Two crates were stacked on the right quay, then loaded.', 'CRATES LOADED'],
+      moved: ['The crates were dragged in towards the middle of the quay.', 'CRATES DRAGGED'],
+      colour: ['The crates were pale wood, then plum.', 'CRATES STAINED'],
+      size: ['The crates were printed smaller the second time.', 'CRATES SHRUNK'],
+    },
+    draw: paintCrates,
+  },
+  {
+    id: 'barrel',
+    rect: [452, 560, 74, 80],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The barrel was rolled away between the prints.', 'BARREL ROLLED'],
+      moved: ['The barrel shifted in towards the middle of the quay.', 'BARREL MOVED'],
+      colour: ['The barrel was brown oak, then blue.', 'BARREL DYED'],
+      size: ['The barrel was printed taller the second time.', 'BARREL TALLER'],
+    },
+    draw: paintBarrel,
+  },
+  {
+    id: 'cat',
+    rect: [356, 566, 80, 52],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The harbour cat sat on the quay, then went for the fish.', 'CAT WENT'],
+      moved: ['The cat padded in towards the middle of the quay.', 'CAT PADDED'],
+      colour: ['The cat was black, then white.', 'CAT TURNED'],
+      size: ['The cat was printed large, then small.', 'CAT SMALL'],
+    },
+    draw: paintCat,
+  },
+  {
+    id: 'plant-pot',
+    rect: [840, 470, 58, 66],
+    kinds: ['gone', 'moved', 'colour', 'size'],
+    lines: {
+      gone: ['The pot of green stood by the right stall and then was moved indoors.', 'POT TAKEN IN'],
+      moved: ['The pot was shifted in towards the stall.', 'POT SHIFTED'],
+      colour: ['The pot was terracotta, then glazed green.', 'POT REGLAZED'],
+      size: ['The pot was printed larger the second time.', 'POT WIDER'],
+    },
+    draw: paintPlantPot,
+  },
+];
+
+const BY_ID = new Map(OBJECTS.map((o) => [o.id, o]));
+
+export function objectById(id) {
+  return BY_ID.get(id) || null;
+}
+
+/** Where an object is actually printed for a given kind of change. */
+export function drawnBox(rect, kind, id) {
+  const [x, y, w, h] = rect;
+  if (kind === 'moved') {
+    const cx = x + w / 2;
+    const dir = cx < ART.w / 2 ? 1 : -1;
+    const nx = Math.max(0, Math.min(ART.w - w, x + dir * 34));
+    const ny = Math.max(0, Math.min(ART.h - h, y - 24));
+    return [nx, ny, w, h];
+  }
+  if (kind === 'size') {
+    const f = bigger(id) ? 1.42 : 0.66;
+    const nw = w * f;
+    const nh = h * f;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const nx = Math.max(0, Math.min(ART.w - nw, cx - nw / 2));
+    const ny = Math.max(0, Math.min(ART.h - nh, cy - nh / 2));
+    return [nx, ny, nw, nh];
+  }
+  return [x, y, w, h];
+}
+
+// ------------------------------------------------------------------ background
+
 const STARS = (() => {
   const out = [];
-  let h = 0x2545f491;
-  for (let i = 0; i < 78; i += 1) {
-    h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0;
-    const x = (h % 4000) / 4000 * ART.w;
-    h = (Math.imul(h ^ (h >>> 13), 3266489917) + 0x85ebca6b) >>> 0;
-    const y = (h % 1000) / 1000 * 250;
-    h = (Math.imul(h ^ (h >>> 16), 668265263) + 0x27d4eb2f) >>> 0;
-    const r = 0.7 + (h % 100) / 100 * 1.5;
-    const alpha = 0.35 + ((h >>> 8) % 100) / 100 * 0.55;
-    out.push([x, y, r, alpha]);
+  for (let i = 0; i < 74; i += 1) {
+    const x = (i * 149.3 + 31) % ART.w;
+    const y = 10 + ((i * 61.7) % 236);
+    const r = 0.7 + ((i * 7) % 11) / 7;
+    out.push([x, y, r, i % 5 === 0]);
   }
   return out;
 })();
 
-const HORIZON = 300;
-const QUAY = 436;
+const JOINTS = (() => {
+  const out = [];
+  for (let i = 0; i < 9; i += 1) {
+    out.push(i * 108 - 24);
+  }
+  return out;
+})();
 
 function paintSky(ctx) {
-  const sky = ctx.createLinearGradient(0, 0, 0, HORIZON + 30);
-  sky.addColorStop(0, '#141c38');
-  sky.addColorStop(0.36, '#2b3762');
-  sky.addColorStop(0.66, '#7a5f7d');
-  sky.addColorStop(0.86, '#d99a7c');
-  sky.addColorStop(1, '#f6c894');
+  const sky = ctx.createLinearGradient(0, 0, 0, 340);
+  sky.addColorStop(0, '#101a2e');
+  sky.addColorStop(0.42, '#22355a');
+  sky.addColorStop(0.74, '#5a4a63');
+  sky.addColorStop(1, '#c07b58');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, ART.w, HORIZON + 30);
-
-  for (const [x, y, r, a] of STARS) {
-    ctx.fillStyle = `rgba(255,248,226,${a * (1 - y / 280)})`;
+  ctx.fillRect(0, 0, ART.w, 340);
+  for (const [x, y, r, bright] of STARS) {
+    ctx.fillStyle = bright ? 'rgba(255, 244, 214, 0.95)' : 'rgba(226, 238, 255, 0.6)';
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(x, y, r, 0, TAU);
     ctx.fill();
   }
-
-  // A pale band of dawn light along the horizon, and the haze that hangs on it.
-  const glow = ctx.createLinearGradient(0, HORIZON - 90, 0, HORIZON + 24);
-  glow.addColorStop(0, 'rgba(255,214,160,0)');
-  glow.addColorStop(1, 'rgba(255,222,176,0.55)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, HORIZON - 90, ART.w, 114);
+  const dawn = ctx.createRadialGradient(742, 300, 10, 742, 300, 320);
+  dawn.addColorStop(0, 'rgba(255, 176, 106, 0.5)');
+  dawn.addColorStop(1, 'rgba(255, 176, 106, 0)');
+  ctx.fillStyle = dawn;
+  ctx.fillRect(0, 120, ART.w, 240);
 }
 
 function paintSea(ctx) {
-  const sea = ctx.createLinearGradient(0, HORIZON, 0, QUAY + 6);
-  sea.addColorStop(0, '#3d5a74');
-  sea.addColorStop(0.35, '#33536e');
-  sea.addColorStop(1, '#26455f');
+  const sea = ctx.createLinearGradient(0, 330, 0, 452);
+  sea.addColorStop(0, '#40566d');
+  sea.addColorStop(0.45, '#2d455c');
+  sea.addColorStop(1, '#22384c');
   ctx.fillStyle = sea;
-  ctx.fillRect(0, HORIZON, ART.w, QUAY - HORIZON + 8);
-
-  // Wave streaks get shorter and denser toward the quay.
-  for (let i = 0; i < 26; i += 1) {
-    const t = i / 26;
-    const y = HORIZON + 8 + t * (QUAY - HORIZON - 6);
-    const width = 14 + t * 46;
-    const x = ((i * 137) % 840) - 30;
-    ctx.strokeStyle = `rgba(226,238,246,${0.10 + t * 0.20})`;
-    ctx.lineWidth = 1 + t * 1.6;
+  ctx.fillRect(0, 330, ART.w, 122);
+  for (let i = 0; i < 22; i += 1) {
+    const y = 340 + ((i * 37) % 104);
+    const x = (i * 173) % 820;
+    const len = 46 + ((i * 29) % 90);
+    ctx.strokeStyle = i % 4 === 0 ? 'rgba(255, 205, 148, 0.5)' : 'rgba(186, 214, 236, 0.34)';
+    ctx.lineWidth = i % 3 === 0 ? 2.6 : 1.6;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + width / 2, y - 2 - t * 2, x + width, y);
-    ctx.stroke();
-  }
-  // The moon's broken path on the water.
-  for (let i = 0; i < 12; i += 1) {
-    const y = HORIZON + 6 + i * 11;
-    const w = 30 - i * 1.4;
-    ctx.strokeStyle = `rgba(255,232,190,${0.20 - i * 0.012})`;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(130 - w / 2, y);
-    ctx.lineTo(130 + w / 2, y);
+    ctx.quadraticCurveTo(x + len * 0.4, y - 3, x + len, y);
     ctx.stroke();
   }
 }
 
 function paintQuay(ctx) {
-  const stone = ctx.createLinearGradient(0, QUAY - 6, 0, ART.h);
-  stone.addColorStop(0, '#9d9184');
-  stone.addColorStop(0.5, '#877c70');
-  stone.addColorStop(1, '#6d6559');
+  const stone = ctx.createLinearGradient(0, 440, 0, ART.h);
+  stone.addColorStop(0, '#6a5e55');
+  stone.addColorStop(0.5, '#4e453f');
+  stone.addColorStop(1, '#332e2b');
   ctx.fillStyle = stone;
-  ctx.fillRect(0, QUAY - 6, ART.w, ART.h - QUAY + 6);
-
-  // The coping stone along the water's edge.
-  ctx.fillStyle = '#a89b8c';
-  ctx.fillRect(0, QUAY - 6, ART.w, 12);
-  ctx.strokeStyle = 'rgba(48,42,36,0.45)';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(0, QUAY + 6);
-  ctx.lineTo(ART.w, QUAY + 6);
-  ctx.stroke();
-
-  // Courses of stone with staggered joints, drawn as lines rather than blocks.
-  for (let row = 0; row < 6; row += 1) {
-    const y = QUAY + 26 + row * 34;
-    ctx.strokeStyle = 'rgba(52,46,40,0.24)';
-    ctx.lineWidth = 1.4;
+  ctx.fillRect(0, 440, ART.w, ART.h - 440);
+  ctx.fillStyle = '#847466';
+  ctx.fillRect(0, 440, ART.w, 9);
+  ctx.strokeStyle = 'rgba(24, 20, 18, 0.55)';
+  ctx.lineWidth = 2;
+  for (const x of JOINTS) {
+    ctx.beginPath();
+    ctx.moveTo(x, 449);
+    ctx.lineTo(x - 26, ART.h);
+    ctx.stroke();
+  }
+  for (let row = 0; row < 4; row += 1) {
+    const y = 470 + row * 52;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(ART.w, y);
+    ctx.lineTo(ART.w, y - 6);
     ctx.stroke();
-    const offset = (row % 2) * 46;
-    for (let x = offset; x < ART.w; x += 92) {
-      ctx.strokeStyle = 'rgba(52,46,40,0.20)';
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y + 34);
-      ctx.stroke();
-    }
   }
-
-  // Wet shadow under the coping, and a scatter of dark grit.
-  ctx.fillStyle = 'rgba(30,26,22,0.16)';
-  ctx.fillRect(0, QUAY + 6, ART.w, 10);
+  ctx.fillStyle = 'rgba(255, 226, 190, 0.07)';
+  ctx.fillRect(0, 449, ART.w, 3);
 }
 
-// The two market stalls stand behind the changeable awnings.
+function paintStall(ctx, x0, width, open) {
+  const counterY = 458;
+  ctx.fillStyle = open ? '#5b4029' : '#4a4438';
+  ctx.fillRect(x0 + 14, counterY, width - 28, 16);
+  ctx.fillStyle = open ? '#7d5837' : '#5d5648';
+  ctx.fillRect(x0 + 14, counterY + 58, width - 28, 24);
+  ctx.fillStyle = 'rgba(20, 14, 10, 0.5)';
+  ctx.fillRect(x0 + 14, counterY + 16, width - 28, 42);
+  ctx.fillStyle = '#3a2a1c';
+  ctx.fillRect(x0 + 22, counterY + 16, 12, 66);
+  ctx.fillRect(x0 + width - 34, counterY + 16, 12, 66);
+  ctx.fillStyle = '#8a6a44';
+  ctx.fillRect(x0 + 22, counterY + 16, 4, 66);
+  ctx.fillRect(x0 + width - 34, counterY + 16, 4, 66);
+}
+
 function paintStalls(ctx) {
-  const booth = (x, w, boardColour) => {
-    // Back board and counter.
-    ctx.fillStyle = 'rgba(58,44,34,0.30)';
-    ctx.fillRect(x + 8, 448, w - 16, 106);
-    ctx.fillStyle = boardColour;
-    ctx.fillRect(x + 14, 452, w - 28, 96);
-    ctx.fillStyle = 'rgba(255,240,214,0.10)';
-    for (let i = 0; i < 7; i += 1) {
-      ctx.fillRect(x + 22, 460 + i * 12, w - 44, 4);
-    }
-    // Posts.
-    ctx.fillStyle = '#513b2b';
-    ctx.fillRect(x + 4, 386, 12, 150);
-    ctx.fillRect(x + w - 16, 386, 12, 150);
-    // Counter plank with an edge highlight.
-    ctx.fillStyle = '#7b5b3f';
-    ctx.fillRect(x - 4, 542, w + 8, 16);
-    ctx.fillStyle = 'rgba(255,236,206,0.22)';
-    ctx.fillRect(x - 4, 542, w + 8, 4);
-  };
-  booth(96, 236, '#5c4230');
-  booth(584, 224, '#5a4133');
-
-  // A lantern hook over each stall, and a hanging rope between the posts.
-  ctx.strokeStyle = 'rgba(40,32,26,0.55)';
-  ctx.lineWidth = 2;
+  paintStall(ctx, 78, 232, true);
+  paintStall(ctx, 588, 232, true);
+  ctx.fillStyle = 'rgba(12, 10, 10, 0.35)';
   ctx.beginPath();
-  ctx.moveTo(106, 400);
-  ctx.quadraticCurveTo(300, 430, 560, 404);
-  ctx.stroke();
+  ctx.ellipse(194, 548, 108, 12, 0, 0, TAU);
+  ctx.ellipse(704, 548, 108, 12, 0, 0, TAU);
+  ctx.fill();
 }
 
-function paintBackdrop(ctx) {
+/** The scene's fixed furniture: sky, sea, quay and the stalls' frames. */
+export function paintGround(ctx) {
   paintSky(ctx);
   paintSea(ctx);
   paintQuay(ctx);
   paintStalls(ctx);
 }
 
-// ---------------------------------------------------------------- the objects
-
-const KIND_STORY = {
-  gone: (noun, d) => `${noun} is in the first print and simply absent from the second: ${d}.`,
-  moved: (noun, d) => `${noun} has crept toward the middle of the print, ${d}.`,
-  colour: (noun, d) => `${noun} is printed in a second palette, ${d}.`,
-  size: (noun, d) => `${noun} is drawn at a different size, ${d}.`,
-};
-
-// Build the four story/tag pairs for an object, from a noun and one phrase per kind.
-function linesFor(noun, detail) {
-  const out = {};
-  for (const kind of Object.keys(detail)) {
-    const phrase = detail[kind];
-    if (!phrase) continue;
-    out[kind] = [KIND_STORY[kind](noun, phrase), `${kind === 'gone' ? 'GONE' : kind === 'moved' ? 'MOVED' : kind === 'colour' ? 'COLOUR' : 'SIZE'} · ${noun}`];
-  }
-  return out;
-}
-
-// A soft halo, used by moon, lamps and lanterns.
-function glowAt(ctx, x, y, r, colour) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, colour);
-  g.addColorStop(1, 'rgba(255,214,150,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-export const OBJECTS = [
-  {
-    id: 'moon',
-    rect: [96, 132, 74, 74],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the moon', {
-      gone: 'its glow is gone with it, so only the stars are left in that corner',
-      moved: "a hand's width to the right and nearer the mastheads",
-      colour: 'pale rose instead of warm cream',
-      size: 'a small coin instead of a lamp',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      const cy = o.y + o.h / 2;
-      const r = Math.min(o.w, o.h) / 2;
-      glowAt(ctx, cx, cy, r * 1.9, pick(alt, 'moonGlow'));
-      ctx.fillStyle = pick(alt, 'moon');
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.82, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = alt ? 'rgba(180,120,130,0.28)' : 'rgba(196,168,118,0.26)';
-      ctx.beginPath();
-      ctx.arc(cx - r * 0.22, cy - r * 0.14, r * 0.20, 0, Math.PI * 2);
-      ctx.arc(cx + r * 0.26, cy + r * 0.18, r * 0.14, 0, Math.PI * 2);
-      ctx.arc(cx + r * 0.02, cy + r * 0.38, r * 0.10, 0, Math.PI * 2);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'gull',
-    rect: [306, 60, 104, 46],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the gull', {
-      gone: 'the sky over the second mast is empty',
-      moved: 'nearer the bunting, still gliding',
-      colour: 'a rusty brown bird where the first print has it slate',
-      size: 'a wide-winged gull instead of a speck',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      const cy = o.y + o.h / 2;
-      const w = o.w;
-      const h = o.h;
-      // A dark bird with a pale breast: enough mass that a shift of a few dozen units reads.
-      ctx.fillStyle = pick(alt, 'gull');
-      ctx.beginPath();
-      ctx.moveTo(cx - w / 2, cy + h * 0.10);
-      ctx.quadraticCurveTo(cx - w * 0.30, cy - h * 0.46, cx - w * 0.06, cy + h * 0.02);
-      ctx.quadraticCurveTo(cx + w * 0.30, cy - h * 0.48, cx + w / 2, cy + h * 0.08);
-      ctx.quadraticCurveTo(cx + w * 0.26, cy + h * 0.22, cx + w * 0.04, cy + h * 0.14);
-      ctx.quadraticCurveTo(cx - w * 0.24, cy + h * 0.24, cx - w / 2, cy + h * 0.10);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'gull');
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + h * 0.22, w * 0.10, h * 0.30, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = alt ? '#f0d6ae' : '#e8eef4';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + h * 0.20, w * 0.055, h * 0.20, 0, 0, Math.PI * 2);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'lighthouse',
-    rect: [788, 84, 64, 196],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the lighthouse', {
-      gone: 'the point is bare and no beam crosses the water',
-      moved: 'off its rock, closer to the market',
-      colour: 'its bands run green instead of red',
-      size: "a short squat tower beside the first print's tall one",
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      const base = o.y + o.h;
-      const tw = o.w * 0.52;
-      const top = o.y + o.h * 0.16;
-      // Rock and tower.
-      ctx.fillStyle = '#4a4640';
-      ctx.beginPath();
-      ctx.ellipse(cx, base - 4, o.w * 0.62, o.h * 0.045, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'tower');
-      ctx.beginPath();
-      ctx.moveTo(cx - tw / 2, top);
-      ctx.lineTo(cx + tw / 2, top);
-      ctx.lineTo(cx + tw * 0.74, base - 6);
-      ctx.lineTo(cx - tw * 0.74, base - 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'towerBand');
-      for (let i = 0; i < 3; i += 1) {
-        const y = top + (base - top) * (0.24 + i * 0.24);
-        const t = 0.24 + i * 0.24;
-        const w2 = tw + (tw * 0.48) * t;
-        ctx.fillRect(cx - w2 / 2, y, w2, o.h * 0.052);
-      }
-      // Lamp room and beam.
-      const lampY = top - o.h * 0.045;
-      ctx.fillStyle = pick(alt, 'lamp');
-      ctx.fillRect(cx - tw * 0.34, lampY, tw * 0.68, o.h * 0.07);
-      glowAt(ctx, cx, lampY + o.h * 0.03, o.w * 0.62, 'rgba(255,224,160,0.40)');
-      ctx.fillStyle = pick(alt, 'tower');
-      ctx.beginPath();
-      ctx.moveTo(cx - tw * 0.42, lampY);
-      ctx.lineTo(cx + tw * 0.42, lampY);
-      ctx.lineTo(cx, lampY - o.h * 0.075);
-      ctx.closePath();
-      ctx.fill();
-    },
-  },
-  {
-    id: 'sailingboat',
-    rect: [196, 236, 132, 120],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the sailing boat', {
-      gone: 'no sail shows above the quay edge on that side',
-      moved: 'further out, nearer the middle of the bay',
-      colour: 'ochre sails where the first print has cream',
-      size: 'a bigger cutter with a taller mast',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      const waterY = o.y + o.h * 0.82;
-      const mastTop = o.y + o.h * 0.06;
-      ctx.strokeStyle = '#2f2a26';
-      ctx.lineWidth = Math.max(1.6, o.w * 0.018);
-      ctx.beginPath();
-      ctx.moveTo(cx, mastTop);
-      ctx.lineTo(cx, waterY - o.h * 0.10);
-      ctx.stroke();
-      ctx.fillStyle = pick(alt, 'sail');
-      ctx.beginPath();
-      ctx.moveTo(cx - 1, mastTop + o.h * 0.04);
-      ctx.quadraticCurveTo(cx - o.w * 0.34, o.y + o.h * 0.40, cx - 2, waterY - o.h * 0.14);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = alt ? '#f0d6ae' : '#e8dcc6';
-      ctx.beginPath();
-      ctx.moveTo(cx + 2, mastTop + o.h * 0.14);
-      ctx.quadraticCurveTo(cx + o.w * 0.24, o.y + o.h * 0.48, cx + 2, waterY - o.h * 0.14);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'hull');
-      ctx.beginPath();
-      ctx.moveTo(cx - o.w * 0.40, waterY - o.h * 0.10);
-      ctx.lineTo(cx + o.w * 0.40, waterY - o.h * 0.10);
-      ctx.quadraticCurveTo(cx + o.w * 0.22, waterY + o.h * 0.02, cx, waterY + o.h * 0.02);
-      ctx.quadraticCurveTo(cx - o.w * 0.26, waterY + o.h * 0.02, cx - o.w * 0.40, waterY - o.h * 0.10);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'skiff',
-    rect: [520, 300, 152, 62],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the skiff', {
-      gone: 'the water in front of the right stall is empty',
-      moved: 'nearer the quay steps',
-      colour: 'a green hull where the first print has blue',
-      size: 'a larger rowing boat, almost to the quay',
-    }),
-    draw(ctx, o, alt) {
-      const y = o.y + o.h * 0.55;
-      // A bright hull against dark water, and its own shadow beneath: the boat reads at a glance.
-      ctx.fillStyle = 'rgba(8,16,26,0.34)';
-      ctx.beginPath();
-      ctx.ellipse(o.x + o.w * 0.5, y + o.h * 0.24, o.w * 0.40, o.h * 0.10, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'hull');
-      ctx.beginPath();
-      ctx.moveTo(o.x + o.w * 0.06, y - o.h * 0.16);
-      ctx.lineTo(o.x + o.w * 0.94, y - o.h * 0.16);
-      ctx.quadraticCurveTo(o.x + o.w * 0.72, y + o.h * 0.30, o.x + o.w * 0.5, y + o.h * 0.30);
-      ctx.quadraticCurveTo(o.x + o.w * 0.24, y + o.h * 0.30, o.x + o.w * 0.06, y - o.h * 0.16);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,238,206,0.72)';
-      ctx.fillRect(o.x + o.w * 0.16, y - o.h * 0.13, o.w * 0.68, Math.max(2, o.h * 0.07));
-      // Two oars shipped across the gunwale.
-      ctx.strokeStyle = '#6b4f36';
-      ctx.lineWidth = Math.max(1.6, o.h * 0.05);
-      ctx.beginPath();
-      ctx.moveTo(o.x + o.w * 0.30, y - o.h * 0.10);
-      ctx.lineTo(o.x + o.w * 0.62, y - o.h * 0.34);
-      ctx.moveTo(o.x + o.w * 0.48, y - o.h * 0.10);
-      ctx.lineTo(o.x + o.w * 0.80, y - o.h * 0.30);
-      ctx.stroke();
-    },
-  },
-  {
-    id: 'bunting',
-    rect: [452, 58, 276, 52],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the bunting', {
-      gone: 'no string of flags crosses the sky between the masts',
-      moved: 'lower over the water, nearer the middle',
-      colour: 'teal flags where the first print has red',
-      size: 'a longer, lower-hanging string',
-    }),
-    draw(ctx, o, alt) {
-      const top = o.y + o.h * 0.18;
-      const sag = o.h * 0.46;
-      ctx.strokeStyle = 'rgba(44,36,30,0.75)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(o.x, top);
-      ctx.quadraticCurveTo(o.x + o.w / 2, top + sag * 2, o.x + o.w, top);
-      ctx.stroke();
-      const flags = 9;
-      for (let i = 0; i < flags; i += 1) {
-        const t = (i + 0.5) / flags;
-        const fx = o.x + o.w * t;
-        const fy = top + sag * 2 * (2 * t * (1 - t));
-        // Alternating colours in the first print; the second print swaps both, so the whole string reads.
-        ctx.fillStyle = i % 2 === 0
-          ? pick(alt, 'flag')
-          : alt ? '#2b4d63' : pick(alt, 'awningAlt');
-        ctx.beginPath();
-        ctx.moveTo(fx - o.h * 0.19, fy);
-        ctx.lineTo(fx + o.h * 0.19, fy);
-        ctx.lineTo(fx, fy + o.h * 0.44);
-        ctx.closePath();
-        ctx.fill();
-      }
-    },
-  },
-  {
-    id: 'awningleft',
-    rect: [78, 372, 232, 78],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the left awning', {
-      gone: 'the left stall stands under an open frame',
-      moved: 'pulled back from the quay edge',
-      colour: 'teal and cream instead of red and cream',
-      size: 'a deeper canopy, nearly to the counter',
-    }),
-    draw(ctx, o, alt) {
-      // Five broad stripes: a shift of ~34 art units moves the banding by most of a stripe, so a
-      // MOVED canopy reads at a glance instead of sliding invisibly over its own pattern.
-      const stripes = 5;
-      const sw = o.w / stripes;
-      for (let i = 0; i < stripes; i += 1) {
-        ctx.fillStyle = i % 2 === 0 ? pick(alt, 'awning') : pick(alt, 'awningAlt');
-        ctx.fillRect(o.x + i * sw, o.y + o.h * 0.10, sw + 0.6, o.h * 0.62);
-      }
-      // The scalloped hem.
-      for (let i = 0; i < stripes; i += 1) {
-        ctx.fillStyle = i % 2 === 0 ? pick(alt, 'awning') : pick(alt, 'awningAlt');
-        ctx.beginPath();
-        ctx.arc(o.x + i * sw + sw / 2, o.y + o.h * 0.72, sw / 2, 0, Math.PI);
-        ctx.fill();
-      }
-      // Ridge pole and a little shadow beneath.
-      ctx.fillStyle = '#3f3229';
-      ctx.fillRect(o.x - 3, o.y + o.h * 0.06, o.w + 6, o.h * 0.07);
-      ctx.fillStyle = 'rgba(24,18,14,0.18)';
-      ctx.fillRect(o.x, o.y + o.h * 0.80, o.w, o.h * 0.16);
-      // A hanging plaque off the front edge: an asymmetric landmark, so a shift of the canopy reads.
-      ctx.fillStyle = '#2a211a';
-      ctx.fillRect(o.x + o.w * 0.17, o.y + o.h * 0.74, 2.4, o.h * 0.10);
-      ctx.fillStyle = alt ? '#2f6f6a' : '#8d3f34';
-      roundRect(ctx, o.x + o.w * 0.08, o.y + o.h * 0.82, o.w * 0.22, o.h * 0.14, 3);
-      ctx.fill();
-      ctx.fillStyle = alt ? '#f4e7c9' : '#f6d9a2';
-      ctx.fillRect(o.x + o.w * 0.11, o.y + o.h * 0.87, o.w * 0.16, o.h * 0.025);
-      ctx.fillRect(o.x + o.w * 0.11, o.y + o.h * 0.91, o.w * 0.10, o.h * 0.025);
-    },
-  },
-  {
-    id: 'awningright',
-    rect: [566, 372, 232, 78],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the right awning', {
-      gone: 'the right stall is left bare in the second print',
-      moved: 'dragged toward the middle of the market',
-      colour: 'the stripes swap to teal on the right stall',
-      size: 'a narrow pelmet where the first print has a deep one',
-    }),
-    draw(ctx, o, alt) {
-      // Same canopy, mirrored stripes so the two stalls do not read as one.
-      const stripes = 6;
-      const sw = o.w / stripes;
-      for (let i = 0; i < stripes; i += 1) {
-        ctx.fillStyle = i % 2 === 1 ? pick(alt, 'awning') : pick(alt, 'awningAlt');
-        ctx.fillRect(o.x + i * sw, o.y + o.h * 0.10, sw + 0.6, o.h * 0.62);
-      }
-      for (let i = 0; i < stripes; i += 1) {
-        ctx.fillStyle = i % 2 === 1 ? pick(alt, 'awning') : pick(alt, 'awningAlt');
-        ctx.beginPath();
-        ctx.arc(o.x + i * sw + sw / 2, o.y + o.h * 0.72, sw / 2, 0, Math.PI);
-        ctx.fill();
-      }
-      ctx.fillStyle = '#3f3229';
-      ctx.fillRect(o.x - 3, o.y + o.h * 0.06, o.w + 6, o.h * 0.07);
-      ctx.fillStyle = 'rgba(24,18,14,0.18)';
-      ctx.fillRect(o.x, o.y + o.h * 0.80, o.w, o.h * 0.16);
-      // A hanging plaque off the other end, so the two canopies are told apart at a glance.
-      ctx.fillStyle = '#2a211a';
-      ctx.fillRect(o.x + o.w * 0.79, o.y + o.h * 0.74, 2.4, o.h * 0.10);
-      ctx.fillStyle = alt ? '#2f6f6a' : '#8d3f34';
-      roundRect(ctx, o.x + o.w * 0.70, o.y + o.h * 0.82, o.w * 0.22, o.h * 0.14, 3);
-      ctx.fill();
-      ctx.fillStyle = alt ? '#f4e7c9' : '#f6d9a2';
-      ctx.fillRect(o.x + o.w * 0.73, o.y + o.h * 0.87, o.w * 0.16, o.h * 0.025);
-      ctx.fillRect(o.x + o.w * 0.73, o.y + o.h * 0.91, o.w * 0.10, o.h * 0.025);
-    },
-  },
-  {
-    id: 'lanternleft',
-    rect: [92, 468, 44, 72],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the left lantern', {
-      gone: 'the left hook hangs empty and the stall loses its glow',
-      moved: 'swung nearer the middle of the booth',
-      colour: 'a cool blue glass instead of amber',
-      size: 'a small lamp where the first print hangs a big one',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      ctx.strokeStyle = 'rgba(40,32,26,0.8)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(cx, o.y);
-      ctx.lineTo(cx, o.y + o.h * 0.22);
-      ctx.stroke();
-      const gy = o.y + o.h * 0.22;
-      glowAt(ctx, cx, gy + o.h * 0.34, o.w * 0.9, alt ? 'rgba(180,220,255,0.34)' : 'rgba(255,206,120,0.42)');
-      ctx.fillStyle = '#3c3028';
-      roundRect(ctx, cx - o.w * 0.34, gy, o.w * 0.68, o.h * 0.09, 3);
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'lamp');
-      roundRect(ctx, cx - o.w * 0.28, gy + o.h * 0.09, o.w * 0.56, o.h * 0.44, o.w * 0.2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(60,48,40,0.75)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(cx, gy + o.h * 0.09);
-      ctx.lineTo(cx, gy + o.h * 0.53);
-      ctx.stroke();
-      ctx.fillStyle = '#3c3028';
-      roundRect(ctx, cx - o.w * 0.32, gy + o.h * 0.53, o.w * 0.64, o.h * 0.08, 3);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'lanternright',
-    rect: [744, 468, 44, 72],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the right lantern', {
-      gone: 'the right post is dark in the second print',
-      moved: 'shifted toward the middle of the stall front',
-      colour: 'blue glass hangs where the first print has amber',
-      size: 'a broad lamp, nearly the width of the post',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      ctx.strokeStyle = 'rgba(40,32,26,0.8)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(cx, o.y);
-      ctx.lineTo(cx, o.y + o.h * 0.20);
-      ctx.stroke();
-      const gy = o.y + o.h * 0.20;
-      glowAt(ctx, cx, gy + o.h * 0.36, o.w, alt ? 'rgba(180,220,255,0.34)' : 'rgba(255,206,120,0.42)');
-      ctx.fillStyle = '#3c3028';
-      ctx.beginPath();
-      ctx.moveTo(cx - o.w * 0.36, gy + o.h * 0.06);
-      ctx.lineTo(cx + o.w * 0.36, gy + o.h * 0.06);
-      ctx.lineTo(cx + o.w * 0.26, gy);
-      ctx.lineTo(cx - o.w * 0.26, gy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'lamp');
-      ctx.beginPath();
-      ctx.moveTo(cx - o.w * 0.30, gy + o.h * 0.08);
-      ctx.lineTo(cx + o.w * 0.30, gy + o.h * 0.08);
-      ctx.lineTo(cx + o.w * 0.22, gy + o.h * 0.54);
-      ctx.lineTo(cx - o.w * 0.22, gy + o.h * 0.54);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(60,48,40,0.7)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(cx - o.w * 0.30, gy + o.h * 0.08);
-      ctx.lineTo(cx + o.w * 0.30, gy + o.h * 0.08);
-      ctx.stroke();
-      ctx.fillStyle = '#3c3028';
-      ctx.fillRect(cx - o.w * 0.26, gy + o.h * 0.54, o.w * 0.52, o.h * 0.07);
-    },
-  },
-  {
-    id: 'fishtray',
-    rect: [150, 556, 168, 62],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the fish tray', {
-      gone: 'the left counter is wiped clean',
-      moved: 'slid along the counter toward the middle',
-      colour: 'pink fish where the first print has silver',
-      size: 'a long tray of fish instead of a small one',
-    }),
-    draw(ctx, o, alt) {
-      ctx.fillStyle = '#4a5560';
-      roundRect(ctx, o.x, o.y + o.h * 0.34, o.w, o.h * 0.60, 6);
-      ctx.fill();
-      ctx.fillStyle = '#6f7d88';
-      roundRect(ctx, o.x + o.w * 0.03, o.y + o.h * 0.38, o.w * 0.94, o.h * 0.40, 5);
-      ctx.fill();
-      ctx.fillStyle = pick(alt, 'fish');
-      for (let i = 0; i < 4; i += 1) {
-        const cx = o.x + o.w * (0.18 + i * 0.21);
-        const cy = o.y + o.h * (0.56 + (i % 2) * 0.08);
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, o.w * 0.085, o.h * 0.11, i % 2 === 0 ? -0.25 : 0.25, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(cx + o.w * 0.075, cy);
-        ctx.lineTo(cx + o.w * 0.13, cy - o.h * 0.07);
-        ctx.lineTo(cx + o.w * 0.13, cy + o.h * 0.07);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.fillStyle = 'rgba(20,24,28,0.35)';
-      ctx.fillRect(o.x + o.w * 0.04, o.y + o.h * 0.40, o.w * 0.92, 2);
-    },
-  },
-  {
-    id: 'basket',
-    rect: [344, 560, 84, 66],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the basket', {
-      gone: 'the middle of the quay is bare',
-      moved: 'set down nearer the right stall',
-      colour: 'dark wicker where the first print has pale',
-      size: 'a taller creel, filled to the rim',
-    }),
-    draw(ctx, o, alt) {
-      const rx = o.x + o.w * 0.5;
-      ctx.fillStyle = pick(alt, 'wicker');
-      ctx.beginPath();
-      ctx.moveTo(o.x + o.w * 0.12, o.y + o.h * 0.30);
-      ctx.lineTo(o.x + o.w * 0.88, o.y + o.h * 0.30);
-      ctx.lineTo(o.x + o.w * 0.74, o.y + o.h * 0.94);
-      ctx.lineTo(o.x + o.w * 0.26, o.y + o.h * 0.94);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(52,38,24,0.35)';
-      ctx.lineWidth = 1.4;
-      for (let i = 1; i < 4; i += 1) {
-        const y = o.y + o.h * (0.30 + i * 0.16);
-        ctx.beginPath();
-        ctx.moveTo(o.x + o.w * (0.14 + i * 0.02), y);
-        ctx.lineTo(o.x + o.w * (0.86 - i * 0.02), y);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = pick(alt, 'wicker');
-      ctx.lineWidth = Math.max(2.4, o.w * 0.055);
-      ctx.beginPath();
-      ctx.arc(rx, o.y + o.h * 0.32, o.w * 0.32, Math.PI * 1.12, Math.PI * 1.88);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(28,22,18,0.30)';
-      ctx.beginPath();
-      ctx.ellipse(rx, o.y + o.h * 0.31, o.w * 0.38, o.h * 0.06, 0, 0, Math.PI * 2);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'signboard',
-    rect: [452, 470, 108, 74],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the signboard', {
-      gone: 'no board faces the water on the middle post',
-      moved: 'swung toward the right stall',
-      colour: 'a blue board with pale letters',
-      size: 'a wide board across the post',
-    }),
-    draw(ctx, o, alt) {
-      ctx.fillStyle = '#4a3527';
-      ctx.fillRect(o.x + o.w * 0.46, o.y + o.h * 0.40, o.w * 0.08, o.h * 0.60);
-      ctx.fillStyle = alt ? '#2f5d7a' : '#8d5a2f';
-      roundRect(ctx, o.x, o.y + o.h * 0.08, o.w, o.h * 0.48, 5);
-      ctx.fill();
-      ctx.strokeStyle = alt ? '#e8e2cf' : '#f2e3c4';
-      ctx.lineWidth = 2;
-      roundRect(ctx, o.x + o.w * 0.05, o.y + o.h * 0.14, o.w * 0.90, o.h * 0.36, 3);
-      ctx.stroke();
-      ctx.fillStyle = alt ? '#f4efdd' : '#f6ecd2';
-      ctx.font = `600 ${Math.round(o.h * 0.24)}px Georgia, "Times New Roman", serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('FISH', o.x + o.w / 2, o.y + o.h * 0.32);
-    },
-  },
-  {
-    id: 'crates',
-    rect: [470, 566, 150, 74],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the crates', {
-      gone: 'the right hand of the quay is bare stone',
-      moved: 'stacked nearer the barrel',
-      colour: 'blue-grey slats where the first print has warm wood',
-      size: 'a small single box instead of a stack',
-    }),
-    draw(ctx, o, alt) {
-      const box = (x, y, w, h) => {
-        ctx.fillStyle = pick(alt, 'wood');
-        roundRect(ctx, x, y, w, h, 3);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(38,28,20,0.42)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + 1, y + h * 0.28, w - 2, h * 0.22);
-        ctx.strokeRect(x + 1, y + h * 0.64, w - 2, h * 0.22);
-      };
-      box(o.x + o.w * 0.04, o.y + o.h * 0.44, o.w * 0.52, o.h * 0.52);
-      box(o.x + o.w * 0.56, o.y + o.h * 0.52, o.w * 0.44, o.h * 0.44);
-      box(o.x + o.w * 0.16, o.y + o.h * 0.04, o.w * 0.44, o.h * 0.42);
-    },
-  },
-  {
-    id: 'barrel',
-    rect: [636, 560, 78, 84],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the barrel', {
-      gone: 'the right corner holds nothing but shadow',
-      moved: 'rolled toward the lantern post',
-      colour: 'a dark barrel where the first print has a pale one',
-      size: 'a small keg beside the crates',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      ctx.fillStyle = pick(alt, 'wood');
-      ctx.beginPath();
-      ctx.moveTo(cx - o.w * 0.34, o.y + o.h * 0.10);
-      ctx.quadraticCurveTo(cx - o.w * 0.56, o.y + o.h * 0.5, cx - o.w * 0.34, o.y + o.h * 0.92);
-      ctx.lineTo(cx + o.w * 0.34, o.y + o.h * 0.92);
-      ctx.quadraticCurveTo(cx + o.w * 0.56, o.y + o.h * 0.5, cx + o.w * 0.34, o.y + o.h * 0.10);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(30,24,18,0.35)';
-      for (let i = 1; i < 4; i += 1) {
-        ctx.fillRect(cx - o.w * 0.33 + i * o.w * 0.17, o.y + o.h * 0.14, 1.6, o.h * 0.74);
-      }
-      ctx.strokeStyle = '#3b3630';
-      ctx.lineWidth = Math.max(3, o.h * 0.05);
-      for (const t of [0.22, 0.5, 0.78]) {
-        ctx.beginPath();
-        ctx.moveTo(cx - o.w * (0.44 - Math.abs(t - 0.5) * 0.2), o.y + o.h * t);
-        ctx.lineTo(cx + o.w * (0.44 - Math.abs(t - 0.5) * 0.2), o.y + o.h * t);
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(255,236,204,0.18)';
-      ctx.beginPath();
-      ctx.ellipse(cx, o.y + o.h * 0.10, o.w * 0.34, o.h * 0.07, 0, 0, Math.PI * 2);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'cat',
-    rect: [300, 486, 74, 58],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the cat', {
-      gone: 'the quay edge is empty and the tail has gone with it',
-      moved: 'sitting further along the counter',
-      colour: 'a ginger cat where the first print has a black one',
-      size: 'a small cat, tail curled tight',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w * 0.42;
-      const base = o.y + o.h * 0.94;
-      ctx.fillStyle = pick(alt, 'cat');
-      // Body.
-      ctx.beginPath();
-      ctx.ellipse(cx, base - o.h * 0.22, o.w * 0.20, o.h * 0.26, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Head.
-      ctx.beginPath();
-      ctx.arc(cx, base - o.h * 0.58, o.w * 0.145, 0, Math.PI * 2);
-      ctx.fill();
-      // Ears.
-      ctx.beginPath();
-      ctx.moveTo(cx - o.w * 0.14, base - o.h * 0.66);
-      ctx.lineTo(cx - o.w * 0.08, base - o.h * 0.92);
-      ctx.lineTo(cx - o.w * 0.01, base - o.h * 0.70);
-      ctx.closePath();
-      ctx.moveTo(cx + o.w * 0.14, base - o.h * 0.66);
-      ctx.lineTo(cx + o.w * 0.08, base - o.h * 0.92);
-      ctx.lineTo(cx + o.w * 0.01, base - o.h * 0.70);
-      ctx.closePath();
-      ctx.fill();
-      // Tail.
-      ctx.strokeStyle = pick(alt, 'cat');
-      ctx.lineWidth = Math.max(2.4, o.w * 0.055);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx + o.w * 0.16, base - o.h * 0.10);
-      ctx.quadraticCurveTo(cx + o.w * 0.52, base - o.h * 0.06, cx + o.w * 0.44, base - o.h * 0.46);
-      ctx.stroke();
-      // Eyes, visible because the cat faces us.
-      ctx.fillStyle = alt ? '#3a2a18' : '#e8d27a';
-      ctx.beginPath();
-      ctx.arc(cx - o.w * 0.05, base - o.h * 0.60, 1.7, 0, Math.PI * 2);
-      ctx.arc(cx + o.w * 0.05, base - o.h * 0.60, 1.7, 0, Math.PI * 2);
-      ctx.fill();
-    },
-  },
-  {
-    id: 'plantpot',
-    rect: [40, 574, 62, 64],
-    kinds: ['gone', 'moved', 'colour', 'size'],
-    lines: linesFor('the plant pot', {
-      gone: 'the left corner of the quay holds no pot',
-      moved: 'brought nearer the left lantern',
-      colour: 'a blue pot with greener leaves',
-      size: 'a wide pot, brim to the coping',
-    }),
-    draw(ctx, o, alt) {
-      const cx = o.x + o.w / 2;
-      // Leaves first, so the pot sits over their stems.
-      ctx.strokeStyle = pick(alt, 'leaf');
-      ctx.fillStyle = pick(alt, 'leaf');
-      for (let i = 0; i < 5; i += 1) {
-        const lean = (i - 2) * 0.28;
-        const h = o.h * (0.62 - Math.abs(i - 2) * 0.08);
-        ctx.beginPath();
-        ctx.ellipse(cx + lean * o.w * 0.42, o.y + o.h * 0.42 - h * 0.18, o.w * 0.09, h * 0.42, lean, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = pick(alt, 'pot');
-      ctx.beginPath();
-      ctx.moveTo(o.x + o.w * 0.22, o.y + o.h * 0.54);
-      ctx.lineTo(o.x + o.w * 0.78, o.y + o.h * 0.54);
-      ctx.lineTo(o.x + o.w * 0.68, o.y + o.h * 0.96);
-      ctx.lineTo(o.x + o.w * 0.32, o.y + o.h * 0.96);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,240,214,0.20)';
-      ctx.fillRect(o.x + o.w * 0.20, o.y + o.h * 0.50, o.w * 0.60, o.h * 0.08);
-    },
-  },
-];
-
-export const OBJECT_BY_ID = new Map(OBJECTS.map((o) => [o.id, o]));
-
-// A size-kind change picks one of two scales from the id alone, so a print agrees with itself.
-export function sizeFactor(id) {
-  return hashId(id) % 2 === 0 ? BIG : SMALL;
-}
-
-function clampInside(x, y, w, h) {
-  const nx = Math.max(0, Math.min(ART.w - w, x));
-  const ny = Math.max(0, Math.min(ART.h - h, y));
-  return [nx, ny, w, h];
-}
-
-// Where an object is actually printed for a given kind.
-export function drawnBox(rect, kind, id) {
-  const [x, y, w, h] = rect;
-  if (kind === 'moved') {
-    const cx = x + w / 2;
-    const toward = cx < MID.x ? 1 : cx > MID.x ? -1 : 0;
-    return clampInside(x + toward * MOVE_X, y - MOVE_Y, w, h);
-  }
-  if (kind === 'size') {
-    const s = sizeFactor(id);
-    const nw = w * s;
-    const nh = h * s;
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-    return clampInside(cx - nw / 2, cy - nh / 2, nw, nh);
-  }
-  return [x, y, w, h];
-}
-
-// The union of where a slip is inked in either print: the gold box marks this in both panels.
-export function unionBox(rect, kind, id) {
-  const shown = drawnBox(rect, kind, id);
-  const x = Math.min(rect[0], shown[0]);
-  const y = Math.min(rect[1], shown[1]);
-  const x2 = Math.max(rect[0] + rect[2], shown[0] + shown[2]);
-  const y2 = Math.max(rect[1] + rect[3], shown[1] + shown[3]);
-  return [x, y, x2 - x, y2 - y];
-}
-
-// Paint one object, applying the transform its kind asks for.
-export function paintObject(ctx, object, kind) {
-  if (kind === 'gone') return;
-  const rect = object.rect;
-  const shown = drawnBox(rect, kind, object.id);
-  ctx.save();
-  if (kind === 'size') {
-    const s = sizeFactor(object.id);
-    const rc = [rect[0] + rect[2] / 2, rect[1] + rect[3] / 2];
-    const nc = [rc[0] - (rect[2] * s) / 2, rc[1] - (rect[3] * s) / 2];
-    // Scale about the rect's centre, then slide the ink into its clamped box.
-    ctx.translate(shown[0] - nc[0], shown[1] - nc[1]);
-    ctx.translate(rc[0], rc[1]);
-    ctx.scale(s, s);
-    ctx.translate(-rc[0], -rc[1]);
-  } else if (kind === 'moved') {
-    ctx.translate(shown[0] - rect[0], shown[1] - rect[1]);
-  }
-  object.draw(ctx, { x: rect[0], y: rect[1], w: rect[2], h: rect[3] }, kind === 'colour');
-  ctx.restore();
-}
-
-// Paint the whole print. `deltas` maps an object id to the kind it changed by.
+/**
+ * Paint the whole harbour. `deltas` maps an object id to the kind of change printed in this
+ * panel; a 'gone' id is not drawn at all.
+ */
 export function drawScene(ctx, deltas) {
-  paintBackdrop(ctx);
+  const change = deltas || {};
+  paintGround(ctx);
   for (const object of OBJECTS) {
-    const kind = deltas ? deltas[object.id] : undefined;
-    paintObject(ctx, object, kind);
+    const kind = change[object.id];
+    if (kind === 'gone') continue;
+    const box = drawnBox(object.rect, kind === 'colour' ? 'colour' : kind, object.id);
+    const shown = { x: box[0], y: box[1], w: box[2], h: box[3], id: object.id };
+    ctx.save();
+    object.draw(ctx, shown, kind === 'colour');
+    ctx.restore();
   }
+  // A little foreground haze so the prints feel like stone impressions.
+  const haze = ctx.createLinearGradient(0, ART.h - 120, 0, ART.h);
+  haze.addColorStop(0, 'rgba(20, 16, 18, 0)');
+  haze.addColorStop(1, 'rgba(20, 16, 18, 0.32)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, ART.h - 120, ART.w, 120);
 }
