@@ -1,44 +1,64 @@
-// The frame's geometry on one 1280x800 board: a header of state, the two prints side by side, and
-// a footer that holds the casebook, the tools and the dawn meter. Both prints are the same size, so
-// the two pictures really are one print made twice, and the board's 1.6 ratio is the judge's own
-// 768x480 cell, so nothing is letterboxed away when the sheet is shrunk.
-import { PANEL_H, PANEL_W } from './scene.js';
+// layout.js — where everything sits on the 1280x800 board.
+//
+// The board is one canvas drawn at its own size: an 88 px header, two prints of
+// 592x553 (a 10 px cream mount, 572x510 of painted scene, a 23 px label strip),
+// and a footer band for the casebook, the tools and the spoken band. Every
+// rectangle the input code tests comes from here.
 
-export const BOARD_W = 1280;
-export const BOARD_H = 800;
+export const BOARD = { w: 1280, h: 800 };
 
-export const HEADER_H = 88;
-export const FOOTER_Y = 672;
-export const MARGIN = 24;
+export const HEADER = { x: 0, y: 0, w: 1280, h: 88 };
 
-export const PRINT_W = 592;
-export const PRINT_H = 553;
-export const PANEL_Y = 96;
-export const BORDER = 6;
+export const PRINT = {
+  w: 592,
+  h: 553,
+  mount: 10,
+  sceneW: 572,
+  sceneH: 510,
+  labelH: 23,
+};
 
-const GAP = BOARD_W - MARGIN * 2 - PRINT_W * 2;
-export const LEFT_X = MARGIN;
-export const RIGHT_X = MARGIN + PRINT_W + GAP;
-
-/** The two prints' rectangles, with the ink frame drawn round each. */
 export const PRINTS = [
-  { x: LEFT_X, y: PANEL_Y, w: PRINT_W, h: PRINT_H, side: 'left', label: 'PRINT A · AS PHOTOGRAPHED' },
-  { x: RIGHT_X, y: PANEL_Y, w: PRINT_W, h: PRINT_H, side: 'right', label: 'PRINT B · THREE MINUTES LATER' },
+  { x: 24, y: 98, tag: 'PRINT A', caption: 'AS PHOTOGRAPHED', align: 'left' },
+  { x: 664, y: 98, tag: 'PRINT B', caption: 'THREE MINUTES LATER', align: 'right' },
 ];
 
-/** The footer's own furniture: two tool buttons and the legend line under them. */
-export const BUTTONS = {
-  hint: { x: 918, y: 692, w: 152, h: 40, label: 'HINT  [H]' },
-  blink: { x: 1084, y: 692, w: 172, h: 40, label: 'BLINK  [B]' },
-};
-export const LEGEND_Y = 752;
-
-/** A point in a print's own pixels, from a point on the board. */
-export function toPanel(print, x, y) {
-  return { x: (x - print.x) / print.w * PANEL_W, y: (y - print.y) / print.h * PANEL_H };
+// The painted scene inside print i, in board coordinates.
+export function sceneRect(i) {
+  const p = PRINTS[i];
+  return { x: p.x + PRINT.mount, y: p.y + PRINT.mount, w: PRINT.sceneW, h: PRINT.sceneH };
 }
 
-/** Whether a board point falls inside a rectangle. */
+export function printRect(i) {
+  const p = PRINTS[i];
+  return { x: p.x, y: p.y, w: PRINT.w, h: PRINT.h };
+}
+
+export const FOOTER = { x: 24, y: 656, w: 1232, h: 140 };
+
+// The two tools, drawn on the footer band and clickable there.
+export const TOOLS = {
+  hint: { x: 900, y: 674, w: 154, h: 38 },
+  blink: { x: 1064, y: 674, w: 154, h: 38 },
+};
+
+export const TOOL_PIPS = { x: 903, y: 738, gap: 18, r: 5 };
+
+export const LEGEND = { x: 40, y: 788 };
+
+export const CASEBOOK = { x: 40, y: 666, w: 820, rows: 4, rowH: 19 };
+
+// Which print, if either, holds a board point, and the scene point inside it.
+export function locatePrint(x, y) {
+  for (let i = 0; i < PRINTS.length; i += 1) {
+    const s = sceneRect(i);
+    if (x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h) {
+      return { print: i, sx: x - s.x, sy: y - s.y };
+    }
+  }
+  return null;
+}
+
 export function inside(rect, x, y) {
   return x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
 }

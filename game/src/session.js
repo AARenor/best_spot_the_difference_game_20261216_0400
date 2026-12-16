@@ -1,227 +1,293 @@
-// The rules of the hunt, in one place: which plate is up, which slips are found, what a click on a
-// print is worth, how the dawn meter drains and how the casebook reads. The drawing code and the
-// screenshot stager both move the game only through these functions, so the stills are the rules.
-import { PLATES, slipKey } from './content.js';
+// session.js — the rules of the casebook: the clock, the clicks, the tools.
+//
+// No DOM lives here, so the same rules run under a plain node test. A session
+// owns the numbers the frame prints (clock, score, streak, slips left, named
+// total, hints, blinks, casebook) and queues small events for main.js to turn
+// into sound and sparks. Coordinates are scene coordinates: 0..572 across the
+// painted print and 0..510 down it.
+
+import { PLATES, SLIP_TOTAL, findSlip } from './content.js';
 
 export const START_SECONDS = 120;
 export const PLATE_BONUS_SECONDS = 20;
 export const MISS_PENALTY = 4;
 export const HINT_COST = 8;
+export const HINT_LIMIT = 3;
+export const HINT_SECONDS = 5;
 export const BLINK_COST = 2;
-export const HINTS_GIVEN = 3;
-export const SLIP_POINTS = 100;
-export const STREAK_STEP = 25;
+export const BLINK_SECONDS = 1.4;
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PLATE_CLEAR = 'plateClear';
-export const SCREEN_WON = 'won';
-export const SCREEN_LOST = 'lost';
+// Slip numbers run 1..23 across the plates in plate order, so a mark on plate II
+// keeps its number for the whole run and the casebook can name it.
+const NUMBERS = (() => {
+  const out = [];
+  let n = 1;
+  for (const plate of PLATES) {
+    const row = [];
+    for (let i = 0; i < plate.slips.length; i += 1) row.push(n++);
+    out.push(row);
+  }
+  return out;
+})();
+
+export function slipNumber(plate, index) {
+  return NUMBERS[plate][index];
+}
 
 export function createSession() {
-  return {
-    screen: SCREEN_TITLE,
-    paused: false,
-    plateIndex: 0,
-    found: new Map(),
-    marks: [],
-    totalFound: 0,
-    totalSlips: PLATES.reduce((sum, plate) => sum + plate.slips.length, 0),
+  const S = {
+    phase: 'title', // title | hunt | cleared | won | lost
+    plate: 0,
+    clock: START_SECONDS,
+    elapsed: 0,
     score: 0,
     streak: 0,
     bestStreak: 0,
-    secondsLeft: START_SECONDS,
-    secondsAtStart: START_SECONDS,
-    hints: HINTS_GIVEN,
-    hint: null,
-    hintUntil: 0,
-    blinks: 0,
-    misses: 0,
-    now: 0,
-    toast: '',
-    toastUntil: 0,
-    pop: null,
-    lastGain: 0,
+    named: 0,
+    found: PLATES.map(() => []),
+    foundAt: PLATES.map(() => []),
+    casebook: [],
+    hintsLeft: HINT_LIMIT,
+    hintsUsed: 0,
+    blinkUsed: 0,
+    hint: null, // { slip, plate, until }
     blinkUntil: -1,
-    hover: null,
-    pointer: null,
-    clearedIn: [],
+    heldAt: 0,
+    events: [],
+    lastMiss: null,
+    lastFind: null,
+    startedAt: 0,
   };
-}
 
-export function plateOf(session) {
-  return PLATES[session.plateIndex];
-}
+  const emit = (event) => {
+    S.events.push(event);
+    if (S.events.length > 40) S.events.shift();
+  };
 
-export function startRun(session, now = 0) {
-  session.screen = SCREEN_PLAY;
-  session.paused = false;
-  session.plateIndex = 0;
-  session.found = new Map();
-  session.marks = [];
-  session.totalFound = 0;
-  session.score = 0;
-  session.streak = 0;
-  session.bestStreak = 0;
-  session.secondsLeft = START_SECONDS;
-  session.hints = HINTS_GIVEN;
-  session.blinks = 0;
-  session.misses = 0;
-  session.clearedIn = [];
-  session.now = now;
-  session.hint = null;
-  session.pop = null;
-  say(session, 'PLATE I OPEN · FIVE SLIPS TO FIND', now, 2.6);
-}
+  const unfound = (plate = S.plate) => {
+    const row = S.found[plate];
+    return PLATES[plate].slips
+      .map((slip, i) => ({ slip, i }))
+      .filter(({ i }) => !row.includes(i));
+  };
 
-export function say(session, message, now, seconds = 2.2) {
-  session.toast = message;
-  session.toastUntil = now + seconds;
-}
+  const S_ = {
+    state: S,
 
-/** Slips found on the plate now up, in the order they were found. */
-export function foundOnPlate(session, plate = plateOf(session)) {
-  return plate.slips.filter((slip) => session.found.has(slipKey(plate, slip)));
-}
+    start() {
+      S.phase = 'hunt';
+      S.plate = 0;
+      S.clock = START_SECONDS;
+      S.elapsed = 0;
+      S.score = 0;
+      S.streak = 0;
+      S.bestStreak = 0;
+      S.named = 0;
+      S.found = PLATES.map(() => []);
+      S.foundAt = PLATES.map(() => []);
+      S.casebook = [];
+      S.hintsLeft = HINT_LIMIT;
+      S.hintsUsed = 0;
+      S.blinkUsed = 0;
+      S.hint = null;
+      S.blinkUntil = -1;
+      S.events.length = 0;
+      S.lastMiss = null;
+      S.lastFind = null;
+      emit({ type: 'start' });
+      return S;
+    },
 
-export function leftOnPlate(session, plate = plateOf(session)) {
-  return plate.slips.length - foundOnPlate(session, plate).length;
-}
+    // A click inside the painted scene: plate is the plate the player sees.
+    tap(plate, x, y) {
+      if (S.phase !== 'hunt') return { hit: false, why: 'not-hunting' };
+      if (plate !== S.plate) return { hit: false, why: 'other-plate' };
+      const index = findSlip(plate, x, y);
+      if (index === -1) {
+        S.clock -= MISS_PENALTY;
+        S.streak = 0;
+        S.lastMiss = { plate, x, y, at: S.elapsed };
+        emit({ type: 'miss', plate, x, y });
+        if (S.clock <= 0) S_.dawn();
+        return { hit: false, why: 'nothing', index: -1 };
+      }
+      if (S.found[plate].includes(index)) {
+        return { hit: false, why: 'already', index };
+      }
+      const slip = PLATES[plate].slips[index];
+      const gain = 100 + 25 * S.streak;
+      S.found[plate].push(index);
+      S.foundAt[plate].push(S.elapsed);
+      S.streak += 1;
+      S.bestStreak = Math.max(S.bestStreak, S.streak);
+      S.score += gain;
+      S.named += 1;
+      S.lastFind = { plate, x: slip.x, y: slip.y, at: S.elapsed };
+      const entry = {
+        number: NUMBERS[plate][index],
+        name: slip.name,
+        plate: PLATES[plate].numeral,
+        plateIndex: plate,
+        gain,
+        streak: S.streak,
+      };
+      S.casebook.push(entry);
+      if (S.casebook.length > 6) S.casebook.shift();
+      emit({ type: 'find', plate, x: slip.x, y: slip.y, slip, index, entry });
+      if (S.hint && S.hint.plate === plate && S.hint.slip === index) S.hint = null;
+      if (S.found[plate].length === PLATES[plate].slips.length) {
+        S.hint = null;
+        if (plate === PLATES.length - 1) {
+          S.phase = 'won';
+          emit({ type: 'win' });
+        } else {
+          S.phase = 'cleared';
+          S.clock += PLATE_BONUS_SECONDS;
+          emit({ type: 'plate', plateIndex: plate });
+        }
+      }
+      return { hit: true, index, gain, streak: S.streak, entry };
+    },
 
-/** How much of the dawn meter is left, 0 to 1, for the bar and for the sky's own drain. */
-export function dawnLeft(session) {
-  return Math.max(0, Math.min(1, session.secondsLeft / session.secondsAtStart));
-}
+    // N moves the cleared card on to the next plate.
+    next() {
+      if (S.phase === 'cleared' && S.plate < PLATES.length - 1) {
+        S.plate += 1;
+        S.hint = null;
+        S.blinkUntil = -1;
+        S.phase = 'hunt';
+        emit({ type: 'next', plate: S.plate });
+        return true;
+      }
+      return false;
+    },
 
-/**
- * Advance the clock by `dt` seconds. The dawn meter runs only while a plate is up and the plates are
- * not held; the title, a pause and the two endings stand still, so a still frame is stable however
- * long it is left open. A pause covers the prints too, so it never buys a look at the pictures.
- */
-export function tick(session, dt) {
-  if (session.screen !== SCREEN_PLAY || session.paused) return;
-  session.secondsLeft = Math.max(0, session.secondsLeft - dt);
-  if (session.secondsLeft <= 0) {
-    session.screen = SCREEN_LOST;
-    session.hint = null;
-    say(session, 'THE DAWN CAME FIRST', session.now, 999);
-  }
-}
+    hold() {
+      if (S.phase === 'hunt') {
+        S.phase = 'held';
+        S.heldAt = S.elapsed;
+        emit({ type: 'hold' });
+        return true;
+      }
+      if (S.phase === 'held') {
+        S.phase = 'hunt';
+        emit({ type: 'resume' });
+        return true;
+      }
+      return false;
+    },
 
-/** The nearest unfound slip to a point on the plate, if the point lands on one. */
-export function slipAt(session, plate, x, y) {
-  let best = null;
-  let bestDistance = Infinity;
-  for (const slip of plate.slips) {
-    if (session.found.has(slipKey(plate, slip))) continue;
-    const distance = Math.hypot(x - slip.x, (y - slip.y) * 1.05);
-    if (distance < slip.r && distance < bestDistance) {
-      best = slip;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
+    hintNow() {
+      if (S.phase !== 'hunt') return { ok: false, why: 'not-hunting' };
+      if (S.hintsLeft <= 0) return { ok: false, why: 'spent' };
+      const open = unfound();
+      if (!open.length) return { ok: false, why: 'none-left' };
+      S.hintsLeft -= 1;
+      S.hintsUsed += 1;
+      S.clock -= HINT_COST;
+      const pick = open[0];
+      S.hint = { slip: pick.i, plate: S.plate, until: S.elapsed + HINT_SECONDS };
+      emit({ type: 'hint', plate: S.plate, x: pick.slip.x, y: pick.slip.y, index: pick.i });
+      if (S.clock <= 0) S_.dawn();
+      return { ok: true, index: pick.i };
+    },
 
-/**
- * A click or tap on a print at (x, y) in the plate's own pixels. Returns 'found', 'miss' or 'idle'.
- * A find rings the slip on both prints, pays points with the streak, and clears the plate when its
- * last slip falls; a miss costs seconds off the dawn meter and breaks the streak.
- */
-export function clickPlate(session, x, y) {
-  if (session.screen !== SCREEN_PLAY || session.paused) return 'idle';
-  const plate = plateOf(session);
-  const slip = slipAt(session, plate, x, y);
-  if (slip === null) {
-    session.misses += 1;
-    session.streak = 0;
-    session.secondsLeft = Math.max(0, session.secondsLeft - MISS_PENALTY);
-    session.pop = { x, y, kind: 'miss', at: session.now };
-    say(session, `NOTHING THERE · ${MISS_PENALTY} SECONDS OFF`, session.now, 1.8);
-    if (session.secondsLeft <= 0) {
-      session.screen = SCREEN_LOST;
-      session.hint = null;
-    }
-    return 'miss';
-  }
-  session.found.set(slipKey(plate, slip), session.now);
-  session.totalFound += 1;
-  session.streak += 1;
-  session.bestStreak = Math.max(session.bestStreak, session.streak);
-  const gain = SLIP_POINTS + STREAK_STEP * (session.streak - 1);
-  session.score += gain;
-  session.lastGain = gain;
-  session.marks.push({ slip, plate: plate.number, order: session.totalFound, at: session.now, side: 'both' });
-  session.pop = { x: slip.x, y: slip.y, kind: 'find', at: session.now };
-  if (session.hint !== null && session.hint.change === slip.change) session.hint = null;
-  say(session, `FOUND · ${slip.name} · +${gain}`, session.now, 2.4);
-  if (leftOnPlate(session, plate) === 0) {
-    session.clearedIn.push(plate.number);
-    if (session.plateIndex === PLATES.length - 1) {
-      session.screen = SCREEN_WON;
-      session.score += Math.round(session.secondsLeft) * 10;
-      say(session, 'ALL THREE PLATES CLEARED', session.now, 999);
-    } else {
-      session.screen = SCREEN_PLATE_CLEAR;
-      session.secondsLeft += PLATE_BONUS_SECONDS;
-      session.secondsAtStart = Math.max(session.secondsAtStart, session.secondsLeft);
-      say(session, `PLATE ${roman(plate.number)} CLEARED · +${PLATE_BONUS_SECONDS} SECONDS OF DAWN`, session.now, 999);
-    }
-  }
-  return 'found';
-}
+    blinkNow() {
+      if (S.phase !== 'hunt') return { ok: false, why: 'not-hunting' };
+      S.blinkUsed += 1;
+      S.clock -= BLINK_COST;
+      S.blinkUntil = S.elapsed + BLINK_SECONDS;
+      emit({ type: 'blink' });
+      if (S.clock <= 0) S_.dawn();
+      return { ok: true };
+    },
 
-/** Open the next plate after a clear. */
-export function nextPlate(session) {
-  if (session.screen !== SCREEN_PLATE_CLEAR) return;
-  session.plateIndex = Math.min(PLATES.length - 1, session.plateIndex + 1);
-  session.screen = SCREEN_PLAY;
-  session.hint = null;
-  const plate = plateOf(session);
-  say(session, `PLATE ${roman(plate.number)} OPEN · ${plate.slips.length} SLIPS TO FIND`, session.now, 2.6);
-}
+    dawn() {
+      if (S.phase === 'won' || S.phase === 'lost') return;
+      S.clock = 0;
+      S.phase = 'lost';
+      S.hint = null;
+      S.blinkUntil = -1;
+      emit({ type: 'dawn' });
+    },
 
-/** A hint rings the nearest unfound slip on both prints for a few seconds, and costs seconds. */
-export function takeHint(session) {
-  if (session.screen !== SCREEN_PLAY || session.paused || session.hints <= 0) {
-    if (session.screen === SCREEN_PLAY && !session.paused) say(session, 'NO HINTS LEFT', session.now, 1.6);
-    return false;
-  }
-  const plate = plateOf(session);
-  const left = plate.slips.filter((slip) => !session.found.has(slipKey(plate, slip)));
-  if (left.length === 0) return false;
-  const nearest = left[0];
-  session.hints -= 1;
-  session.hint = { change: nearest.change, x: nearest.x, y: nearest.y, r: nearest.r };
-  session.hintUntil = session.now + 5;
-  session.secondsLeft = Math.max(0, session.secondsLeft - HINT_COST);
-  session.streak = 0;
-  say(session, `HINT · A RING NARROWS THE PLATE · ${HINT_COST} SECONDS OFF`, session.now, 2.4);
-  if (session.secondsLeft <= 0) session.screen = SCREEN_LOST;
-  return true;
-}
+    // The run clock: elapsed always moves so marks and pulses can animate, but
+    // the meter only drains while the hunt is running. A hold also stretches the
+    // hint ring and the blink film, so a pause never eats a tool's seconds.
+    tick(dt) {
+      if (!(dt > 0)) return;
+      S.elapsed += dt;
+      if (S.phase === 'hunt') {
+        S.clock -= dt;
+        if (S.hint && S.elapsed >= S.hint.until) S.hint = null;
+        if (S.blinkUntil > -1 && S.elapsed >= S.blinkUntil) S.blinkUntil = -1;
+        if (S.clock <= 0) S_.dawn();
+      } else if (S.phase === 'held') {
+        if (S.hint) S.hint.until += dt;
+        if (S.blinkUntil > -1) S.blinkUntil += dt;
+      }
+    },
 
-/** The blink comparator: burn seconds to flip the two prints; the eye catches what moved. */
-export function takeBlink(session) {
-  if (session.screen !== SCREEN_PLAY || session.paused) return false;
-  session.blinks += 1;
-  session.blinkUntil = session.now + 1.4;
-  session.secondsLeft = Math.max(0, session.secondsLeft - BLINK_COST);
-  say(session, `COMPARATOR · THE PRINTS FLICKER · ${BLINK_COST} SECONDS OFF`, session.now, 2.2);
-  if (session.secondsLeft <= 0) session.screen = SCREEN_LOST;
-  return true;
-}
+    blinking() {
+      return S.phase === 'hunt' && S.blinkUntil > -1 && S.elapsed < S.blinkUntil;
+    },
 
-/** Whether the hint ring is still alight. */
-export function hintAlight(session) {
-  return session.hint !== null && session.now < session.hintUntil;
-}
+    hintSlip() {
+      if (!S.hint || S.phase !== 'hunt') return null;
+      if (S.hint.plate !== S.plate) return null;
+      if (S.elapsed >= S.hint.until) return null;
+      return S.hint;
+    },
 
-export function roman(n) {
-  return ['0', 'I', 'II', 'III', 'IV'][n] ?? String(n);
-}
+    slipsLeft() {
+      return PLATES[S.plate].slips.length - S.found[S.plate].length;
+    },
 
-export function clockText(seconds) {
-  const whole = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    openOn(plate) {
+      return PLATES[plate].slips.length - S.found[plate].length;
+    },
+
+    // The stager and the tests set a state directly; the frame never calls these.
+    place(plate, index, when = -20) {
+      if (S.found[plate].includes(index)) return false;
+      S.found[plate].push(index);
+      S.foundAt[plate].push(when);
+      S.named += 1;
+      return true;
+    },
+
+    setClock(value) {
+      S.clock = value;
+    },
+
+    setPlate(index) {
+      S.plate = index;
+      S.phase = 'hunt';
+    },
+
+    snapshot() {
+      return {
+        phase: S.phase,
+        plate: S.plate,
+        plateNumeral: PLATES[S.plate].numeral,
+        clock: Math.max(0, Math.round(S.clock * 10) / 10),
+        elapsed: Math.round(S.elapsed * 10) / 10,
+        score: S.score,
+        streak: S.streak,
+        bestStreak: S.bestStreak,
+        named: S.named,
+        namedTotal: SLIP_TOTAL,
+        slipsLeft: S_.slipsLeft(),
+        foundPerPlate: S.found.map((row) => row.length),
+        plateSlips: PLATES.map((p) => p.slips.length),
+        hintsLeft: S.hintsLeft,
+        hintsUsed: S.hintsUsed,
+        blinkUsed: S.blinkUsed,
+        hint: S.hint ? { slip: S.hint.slip, plate: S.hint.plate } : null,
+        casebook: S.casebook.map((e) => ({ number: e.number, name: e.name, plate: e.plate })),
+      };
+    },
+  };
+
+  return S_;
 }

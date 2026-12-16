@@ -1,537 +1,603 @@
-// The harbour, painted flat: a postcard of the same quay at dusk, drawn wholly from code into a
-// 600x560 panel. paintHarbour(ctx, changed) paints the print; `changed` is the set of slip ids the
-// right-hand plate has been altered on, so the two panels are one painting with a few things moved.
+// scene.js — the harbour painter: one function per object, one palette per plate.
 //
-// The scene is read from the back forward: sky bands and stars, the far shore (warehouse, house,
-// clock tower, lighthouse), the water with two boats and buoys, then the quay in front of us with
-// the stall, the lamp, the cat and the freight.
-import { GLOW, INK, LAMP, PAPER, STONE, WOOD, box, disc, line, poly, shape, text } from './theme.js';
+// Every shape is flat poster colour with a dark ink edge. `changed` is the set
+// of branches the right-hand print takes; an absent key is the photographed
+// print. Both prints are painted from the same functions with the same seed, so
+// the only differences are the ones the branches make.
 
-export const PANEL_W = 600;
-export const PANEL_H = 560;
+import { INK, LETTERS } from './theme.js';
+import { makeRng, between } from './rng.js';
 
-/** Whether a slip id is one of the changes this plate carries. */
-function has(changed, id) {
-  return changed !== null && changed.has(id);
+export const SCENE = { w: 572, h: 510 };
+const HORIZON = 252;
+const WATER_BOTTOM = 372;
+const QUAY = 372;
+
+function ink(ctx, w = 2) {
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = w;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 }
 
-function paintSky(ctx, sky) {
-  for (let i = 0; i < sky.length; i += 1) {
-    ctx.fillStyle = sky[i];
-    ctx.fillRect(0, i * 25, PANEL_W, 26);
-  }
-  // A warm band of last light right above the far shore, so the horizon reads at a glance.
-  ctx.fillStyle = 'rgba(246, 178, 63, 0.35)';
-  ctx.fillRect(0, 138, PANEL_W, 14);
-  // The sun's own afterglow sitting on the horizon line: the brightest strip in the print.
-  ctx.fillStyle = 'rgba(255, 226, 140, 0.55)';
-  ctx.fillRect(0, 148, PANEL_W, 6);
-}
-
-function paintStars(ctx, changed) {
-  const stars = [[120, 28, 7], [210, 52, 6], [330, 34, 8], [88, 62, 5.5], [296, 88, 6.5], [392, 26, 5.5], [30, 44, 6]];
-  for (const [x, y, r] of stars) {
-    if (has(changed, 'star-gone') && x === 330) continue;
-    // Four-point sparkles, big enough that one going out is a fair thing to spot.
-    ctx.beginPath();
-    ctx.moveTo(x, y - r);
-    ctx.quadraticCurveTo(x + r * 0.22, y - r * 0.22, x + r, y);
-    ctx.quadraticCurveTo(x + r * 0.22, y + r * 0.22, x, y + r);
-    ctx.quadraticCurveTo(x - r * 0.22, y + r * 0.22, x - r, y);
-    ctx.quadraticCurveTo(x - r * 0.22, y - r * 0.22, x, y - r);
-    ctx.closePath();
-    ctx.fillStyle = PAPER;
+function poly(ctx, pts, fill, weight = 2) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
     ctx.fill();
   }
-  // The moon, low and full over the water, with a thin ring of haze round it on some plates.
-  if (!has(changed, 'moon-ring')) disc(ctx, 455, 58, 33, 'rgba(255, 244, 208, 0.32)', null, 0);
-  disc(ctx, 455, 58, 22, '#fff4d0', INK, 2);
-  disc(ctx, 448, 52, 4, '#e8dbb2', null, 0);
-  disc(ctx, 462, 66, 3, '#e8dbb2', null, 0);
-}
-
-function paintGulls(ctx, changed) {
-  const turned = has(changed, 'gull-turn');
-  // Two gulls over the water, in cream so they read against every plate's sky; the near one beats
-  // its wings down on the second print, so its V inverts and the change reads at a glance instead
-  // of hiding in a symmetric arc. A third, larger bird crosses low on the last plate.
-  const gulls = [[200, 70, turned ? 1 : -1, 1], [238, 86, -1, 1]];
-  if (has(changed, 'gull-count')) gulls.push([300, 42, 1, 1.7]);
-  for (const [x, y, lift, size] of gulls) {
-    const span = 15 * size;
-    ctx.beginPath();
-    ctx.moveTo(x - span, y + lift * 6 * size);
-    ctx.quadraticCurveTo(x - span / 2, y + lift * -2 * size, x, y);
-    ctx.quadraticCurveTo(x + span / 2, y + lift * -2 * size, x + span, y + lift * 6 * size);
-    ctx.lineWidth = 5 * size;
-    ctx.strokeStyle = '#2a1c3d';
-    ctx.stroke();
-    ctx.lineWidth = 2.6 * size;
-    ctx.strokeStyle = '#f2ead6';
+  if (weight > 0) {
+    ink(ctx, weight);
     ctx.stroke();
   }
 }
 
-function paintCloud(ctx, changed) {
-  // A long low cloud bank over the left of the sky, there or not.
-  if (has(changed, 'cloud-band')) return;
-  ctx.save();
-  ctx.fillStyle = 'rgba(247, 236, 214, 0.46)';
+function box(ctx, x, y, w, h, fill, weight = 2) {
   ctx.beginPath();
-  ctx.moveTo(62, 128);
-  ctx.quadraticCurveTo(96, 100, 132, 120);
-  ctx.quadraticCurveTo(166, 96, 196, 122);
-  ctx.quadraticCurveTo(176, 140, 132, 138);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(247, 236, 214, 0.3)';
-  ctx.beginPath();
-  ctx.moveTo(108, 150);
-  ctx.quadraticCurveTo(146, 134, 184, 148);
-  ctx.quadraticCurveTo(148, 160, 108, 150);
-  ctx.fill();
-  ctx.restore();
-}
-
-function paintHills(ctx) {
-  poly(ctx, [[0, 152], [0, 116], [62, 96], [128, 122], [186, 100], [244, 126], [300, 152]], '#3d2a63', null, 0);
-  poly(ctx, [[300, 152], [360, 132], [420, 148], [470, 140], [520, 152]], '#33224f', null, 0);
-}
-
-function paintVillage(ctx, changed) {
-  // The warehouse: gable roof, a chimney with smoke, two lit windows and a loading door.
-  box(ctx, 12, 140, 138, 66, STONE[0], INK, 2.5);
-  poly(ctx, [[8, 140], [81, 106], [154, 140]], STONE[3], INK, 2.5);
-  box(ctx, 26, 96, 14, 46, WOOD[3], INK, 2.5);
-  if (!has(changed, 'chimney-smoke')) {
-    ctx.beginPath();
-    ctx.moveTo(33, 94);
-    ctx.bezierCurveTo(20, 80, 52, 74, 36, 58);
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = 'rgba(247, 236, 214, 0.5)';
-    ctx.lineCap = 'round';
+  ctx.rect(x, y, w, h);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (weight > 0) {
+    ink(ctx, weight);
     ctx.stroke();
   }
-  box(ctx, 34, 158, 22, 26, LAMP, INK, 2);
-  box(ctx, 104, 158, 22, 26, LAMP, INK, 2);
-  box(ctx, 64, 172, 26, 34, has(changed, 'door-open') ? '#e2a45c' : WOOD[0], INK, 2.5);
-  line(ctx, 12, 148, 150, 148, STONE[3], 3);
+}
 
-  // The house next door, with one upper window that a neighbour has put out.
-  box(ctx, 158, 150, 72, 56, STONE[2], INK, 2.5);
-  box(ctx, 154, 138, 80, 14, STONE[3], INK, 2.5);
-  box(ctx, 170, 160, 20, 24, has(changed, 'house-window') ? '#3a2364' : LAMP, INK, 2);
-  box(ctx, 198, 160, 20, 24, LAMP, INK, 2);
-  box(ctx, 180, 186, 24, 20, WOOD[3], INK, 2);
+function disc(ctx, x, y, r, fill, weight = 2) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (weight > 0) {
+    ink(ctx, weight);
+    ctx.stroke();
+  }
+}
 
-  // The clock tower: the harbour's one piece of civic pride.
-  box(ctx, 238, 100, 56, 106, WOOD[1], INK, 2.5);
-  poly(ctx, [[232, 100], [266, 74], [300, 100]], '#5e2a6e', INK, 2.5);
-  line(ctx, 266, 74, 266, 64, INK, 3);
-  disc(ctx, 266, 142, 24, '#fdf6e3', INK, 3.4);
+function line(ctx, x1, y1, x2, y2, color = INK, w = 2) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+function paintSky(ctx, pal, changed, rng) {
+  const grad = ctx.createLinearGradient(0, 0, 0, HORIZON);
+  for (let i = 0; i < pal.sky.length; i += 1) {
+    grad.addColorStop(i / (pal.sky.length - 1), pal.sky[i]);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, SCENE.w, HORIZON);
+
+  // Starry field, thin near the horizon and thick overhead.
+  for (let i = 0; i < 64; i += 1) {
+    const x = between(rng, 4, SCENE.w - 4);
+    const y = between(rng, 6, 158);
+    if (Math.hypot(x - 462, y - 62) < 40) continue;
+    const r = between(rng, 0.7, 1.9);
+    ctx.globalAlpha = between(rng, 0.35, 0.95);
+    disc(ctx, x, y, r, pal.star, 0);
+    if (r > 1.5) {
+      line(ctx, x - r * 3, y, x + r * 3, y, pal.star, 1);
+      line(ctx, x, y - r * 3, x, y + r * 3, pal.star, 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Long cloud bars, lit underneath.
+  const bars = [
+    [30, 92, 210, 15],
+    [250, 112, 260, 12],
+    [120, 152, 300, 10],
+    [430, 148, 170, 9],
+  ];
+  for (const [x, y, w, h] of bars) {
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y, w / 2, h, 0, 0, Math.PI * 2);
+    ctx.fillStyle = pal.cloud;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(x + w / 2, y + h * 0.55, w / 2.3, h * 0.42, 0, 0, Math.PI * 2);
+    ctx.fillStyle = pal.cloudLit;
+    ctx.globalAlpha = 0.7;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function paintMoon(ctx, pal, changed) {
+  const haloGone = changed.has('haloGone');
+  if (!haloGone) {
+    const halo = ctx.createRadialGradient(462, 62, 12, 462, 62, 56);
+    halo.addColorStop(0, pal.haze);
+    halo.addColorStop(0.55, 'rgba(255,255,255,0.08)');
+    halo.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(462, 62, 56, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  disc(ctx, 462, 62, 22, pal.moon, 2.5);
+  ctx.beginPath();
+  ctx.arc(456, 57, 5, 0, Math.PI * 2);
+  ctx.fillStyle = pal.moonShade;
+  ctx.globalAlpha = 0.55;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(469, 69, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(467, 52, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function paintFarLand(ctx, pal) {
+  poly(
+    ctx,
+    [
+      [0, 236],
+      [40, 232],
+      [120, 234],
+      [210, 231],
+      [300, 234],
+      [380, 232],
+      [470, 235],
+      [540, 233],
+      [572, 236],
+      [572, HORIZON + 4],
+      [0, HORIZON + 4],
+    ],
+    pal.land,
+    2.5,
+  );
+}
+
+function paintWarehouse(ctx, pal, changed) {
+  box(ctx, 26, 192, 106, 60, pal.stone);
+  poly(ctx, [[20, 193], [79, 168], [138, 193]], pal.stoneLit);
+  // Chimney and its smoke.
+  box(ctx, 94, 148, 14, 24, pal.stoneDark);
+  box(ctx, 91, 143, 20, 7, pal.stoneLit);
+  if (!changed.has('smokeGone')) {
+    const puffs = [
+      [106, 136, 9],
+      [115, 122, 12],
+      [128, 106, 15],
+      [145, 92, 17],
+    ];
+    for (const [x, y, r] of puffs) {
+      ctx.globalAlpha = 0.5;
+      disc(ctx, x, y, r, pal.cream, 0);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Three windows along the wall, the middle one lit by the same lamp as the rest.
+  for (let i = 0; i < 3; i += 1) {
+    const x = 36 + i * 24;
+    const dark = i === 1 && changed.has('windowDark');
+    box(ctx, x, 203, 17, 19, dark ? pal.stoneDark : pal.window, 1.8);
+    line(ctx, x + 8.5, 203, x + 8.5, 222, INK, 1.4);
+    line(ctx, x, 212, x + 17, 212, INK, 1.4);
+  }
+  box(ctx, 112, 226, 15, 26, pal.woodDark, 1.8);
+  line(ctx, 119, 226, 119, 252, INK, 1.2);
+}
+
+function paintHouse(ctx, pal, changed) {
+  box(ctx, 142, 216, 68, 36, pal.landLit);
+  poly(ctx, [[136, 217], [176, 190], [216, 217]], pal.red);
+  box(ctx, 186, 196, 9, 14, pal.stoneDark, 1.6);
+  // A pennant on the ridge post: its point swings to the other side.
+  line(ctx, 176, 190, 176, 164, INK, 1.8);
+  const turned = changed.has('flagTurned');
+  poly(ctx, turned ? [[176, 166], [176, 178], [197, 172]] : [[176, 166], [155, 172], [176, 178]], pal.gold, 1.6);
+  const dark = changed.has('houseWindowDark');
+  box(ctx, 164, 222, 19, 19, dark ? pal.stoneDark : pal.window, 1.8);
+  line(ctx, 173.5, 222, 173.5, 241, INK, 1.4);
+  line(ctx, 164, 231, 183, 231, INK, 1.4);
+  box(ctx, 190, 234, 12, 18, pal.woodDark, 1.6);
+}
+
+function paintClockTower(ctx, pal, changed) {
+  box(ctx, 220, 176, 42, 76, pal.stone);
+  box(ctx, 215, 168, 52, 10, pal.stoneLit);
+  poly(ctx, [[215, 168], [241, 152], [267, 168]], pal.stoneDark);
+  line(ctx, 241, 152, 241, 140, INK, 2);
+  disc(ctx, 241, 140, 2.4, pal.gold, 1.4);
+  // The clock face, hand-set to a different hour on the later print.
+  disc(ctx, 241, 196, 17, pal.cream, 2.2);
+  disc(ctx, 241, 196, 2, INK, 0);
+  const turned = changed.has('clockTurned');
+  const hour = turned ? 4.2 : 10.1;
+  const minute = turned ? 7.4 : 2.2;
+  line(ctx, 241, 196, 241 + Math.cos(hour * 0.5236 - 1.5708) * 9.5, 196 + Math.sin(hour * 0.5236 - 1.5708) * 9.5, INK, 5);
+  line(ctx, 241, 196, 241 + Math.cos(minute * 0.5236 - 1.5708) * 15, 196 + Math.sin(minute * 0.5236 - 1.5708) * 15, INK, 3.4);
   for (let i = 0; i < 12; i += 1) {
     const a = (i / 12) * Math.PI * 2;
-    line(ctx, 266 + Math.cos(a) * 18, 142 + Math.sin(a) * 18, 266 + Math.cos(a) * 21, 142 + Math.sin(a) * 21, INK, 1.6);
+    disc(ctx, 241 + Math.cos(a) * 14, 196 + Math.sin(a) * 14, i % 3 === 0 ? 1.4 : 0.9, INK, 0);
   }
-  line(ctx, 266, 142, 266, 134, INK, 4);
-  const minute = has(changed, 'clock-hand') ? -0.95 : 0;
-  line(ctx, 266, 142, 266 + Math.sin(minute) * 19, 142 - Math.cos(minute) * 19, '#b8353a', 4.6);
-  disc(ctx, 266, 142, 3.4, INK, null, 0);
-  box(ctx, 256, 176, 20, 30, WOOD[3], INK, 2);
-
-  // A third house, red-roofed, then the mole the lighthouse stands on.
-  box(ctx, 300, 152, 74, 54, '#cf8b52', INK, 2.5);
-  poly(ctx, [[296, 152], [337, 124], [378, 152]], '#8c4526', INK, 2.5);
-  box(ctx, 312, 162, 20, 22, LAMP, INK, 2);
-  box(ctx, 344, 162, 20, 22, '#3a2364', INK, 2);
-  box(ctx, 330, 186, 22, 20, WOOD[3], INK, 2);
-
-  box(ctx, 388, 190, 212, 16, STONE[3], INK, 2.5);
-  for (let x = 396; x < 596; x += 24) line(ctx, x, 190, x, 206, STONE[1], 2);
-  disc(ctx, 402, 184, 3, LAMP, null, 0);
-  disc(ctx, 470, 184, 3, LAMP, null, 0);
-
-  // The lighthouse, its lamp room either awake or put out.
-  poly(ctx, [[478, 208], [494, 190], [520, 186], [552, 192], [564, 208]], WOOD[3], INK, 2.5);
-  poly(ctx, [[500, 196], [514, 104], [538, 104], [552, 196]], PAPER, INK, 2.5);
-  poly(ctx, [[508, 154], [543, 154], [545, 168], [506, 168]], '#e8443f', INK, 1.6);
-  poly(ctx, [[512, 126], [540, 126], [542, 138], [510, 138]], '#e8443f', INK, 1.6);
-  box(ctx, 508, 96, 36, 9, INK, null, 0);
-  const lit = !has(changed, 'lighthouse-lamp');
-  box(ctx, 514, 74, 24, 23, lit ? LAMP : '#2b2050', INK, 2.5);
-  poly(ctx, [[510, 74], [526, 58], [542, 74]], '#b8353a', INK, 2.5);
-  if (lit) {
-    const glow = ctx.createRadialGradient(526, 86, 4, 526, 86, 70);
-    glow.addColorStop(0, GLOW);
-    glow.addColorStop(1, 'rgba(255, 209, 102, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(450, 10, 160, 160);
+  const lampDark = changed.has('towerLampOut');
+  box(ctx, 236, 214, 9, 20, lampDark ? pal.stoneDark : pal.window, 1.6);
+  if (!lampDark) {
+    ctx.globalAlpha = 0.3;
+    disc(ctx, 241, 224, 15, pal.glow, 0);
+    ctx.globalAlpha = 1;
   }
 }
 
-function paintWater(ctx, changed, sea) {
-  for (let i = 0; i < sea.length; i += 1) {
-    ctx.fillStyle = sea[i];
-    ctx.fillRect(0, 205 + i * 25, PANEL_W, 26);
+function paintLighthouse(ctx, pal, changed) {
+  poly(ctx, [[478, 252], [524, 252], [512, 172], [490, 172]], pal.cream, 2.4);
+  for (let i = 0; i < 3; i += 1) {
+    const y = 186 + i * 22;
+    poly(ctx, [[483 + i * 2.6, y], [517 - i * 2.6, y], [514 - i * 2.6, y + 9], [486 + i * 2.6, y + 9]], pal.red, 1.2);
   }
-  // Wave ticks, laid out by hand so they never look like noise.
-  ctx.strokeStyle = 'rgba(247, 236, 214, 0.35)';
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  const ticks = [[40, 224], [150, 232], [260, 220], [360, 228], [470, 222], [540, 234], [90, 250], [210, 258], [310, 252], [420, 262], [520, 258], [60, 286], [180, 296], [300, 288], [440, 292], [560, 300], [120, 316], [260, 322], [400, 318], [520, 324]];
-  for (const [x, y] of ticks) {
+  box(ctx, 487, 164, 26, 8, pal.stoneDark, 2);
+  box(ctx, 492, 147, 18, 18, changed.has('beamGone') ? pal.stoneDark : pal.lamp, 2);
+  line(ctx, 501, 147, 501, 165, INK, 1.2);
+  poly(ctx, [[490, 147], [501, 137], [512, 147]], pal.red, 2);
+  if (!changed.has('beamGone')) {
+    ctx.globalAlpha = 0.5;
+    const beam = ctx.createLinearGradient(492, 156, 372, 152);
+    beam.addColorStop(0, pal.lamp);
+    beam.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 18, y);
-    ctx.stroke();
+    ctx.moveTo(492, 152);
+    ctx.lineTo(376, 126);
+    ctx.lineTo(376, 180);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
-  // The moon's broken path on the water.
-  ctx.fillStyle = 'rgba(255, 244, 208, 0.5)';
-  for (let i = 0; i < 5; i += 1) ctx.fillRect(444 + (i % 2) * 8, 214 + i * 22, 20 - i * 2, 5);
-
-  // The far boat under full sail; on the changed plate the cloth is furled down to a bundle.
-  poly(ctx, [[96, 258], [178, 258], [166, 274], [108, 274]], WOOD[3], INK, 2.5);
-  line(ctx, 137, 258, 137, 196, INK, 3.4);
-  if (has(changed, 'sail-furl')) {
-    poly(ctx, [[140, 202], [168, 246], [140, 252]], '#f7ecd6', INK, 2.5);
-  } else {
-    poly(ctx, [[140, 200], [178, 254], [140, 254]], PAPER, INK, 2.5);
-  }
-  line(ctx, 137, 196, 168, 200, INK, 2);
-
-  // The near rowboat, one oar or two.
-  poly(ctx, [[248, 284], [336, 284], [322, 300], [262, 300]], '#a24f2b', INK, 2.5);
-  line(ctx, 258, 292, 236, 310, '#d9b98a', 5);
-  if (!has(changed, 'oar-out')) {
-    line(ctx, 330, 290, 356, 314, '#d9b98a', 5);
-    poly(ctx, [[356, 314], [364, 318], [360, 322], [352, 318]], '#cfc7b2', INK, 1.6);
-  }
-
-  // Buoys: the far one has drifted on the tide.
-  disc(ctx, 402, 240, 8, '#e8443f', INK, 2);
-  poly(ctx, [[398, 233], [406, 233], [402, 226]], '#f2a72e', INK, 2);
-  const drift = has(changed, 'buoy-drift') ? 26 : 0;
-  disc(ctx, 64 + drift, 304, 9, '#22a08c', INK, 2);
-  poly(ctx, [[58 + drift, 296], [70 + drift, 296], [64 + drift, 288]], LAMP, INK, 2);
+  poly(ctx, [[470, 252], [482, 240], [500, 244], [516, 238], [532, 252]], pal.land, 2);
 }
 
-function paintQuay(ctx, changed) {
-  // The stone edge, then the planked deck in front of it.
-  ctx.fillStyle = STONE[0];
-  ctx.fillRect(0, 330, PANEL_W, 40);
-  ctx.strokeStyle = STONE[3];
-  ctx.lineWidth = 2.5;
-  for (let x = 0; x < PANEL_W; x += 46) line(ctx, x, 330, x, 370, STONE[3], 2.5);
-  line(ctx, 0, 348, PANEL_W, 348, STONE[3], 2);
-  ctx.fillStyle = STONE[2];
-  ctx.fillRect(0, 330, PANEL_W, 7);
-
-  ctx.fillStyle = WOOD[1];
-  ctx.fillRect(0, 370, PANEL_W, PANEL_H - 370);
-  ctx.strokeStyle = WOOD[0];
-  ctx.lineWidth = 2.5;
-  for (let y = 398; y < PANEL_H; y += 42) line(ctx, 0, y, PANEL_W, y, WOOD[0], 2.5);
-  ctx.strokeStyle = 'rgba(107, 54, 32, 0.45)';
-  for (let i = 0; i < 14; i += 1) {
-    const x = (i * 97) % PANEL_W;
-    const y = 400 + ((i * 61) % 150);
-    line(ctx, x, y, x + 22, y, 'rgba(107, 54, 32, 0.4)', 2);
-  }
-
-  // Mooring bollard on the left, its rope still over the edge on most nights.
-  box(ctx, 22, 342, 34, 46, '#33224f', INK, 2.5);
-  box(ctx, 16, 334, 46, 12, '#33224f', INK, 2.5);
-  if (!has(changed, 'bollard-rope')) {
-    ctx.beginPath();
-    ctx.moveTo(39, 380);
-    ctx.quadraticCurveTo(16, 402, 6, 430);
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#d9b98a';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(24, 384);
-    ctx.quadraticCurveTo(34, 392, 44, 384);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#c6a271';
-    ctx.stroke();
-  }
-}
-
-function paintStall(ctx, changed) {
-  // The fish stall: two posts, a striped awning, a counter with crates and jars, pennants on the hem.
-  box(ctx, 96, 396, 10, 90, WOOD[0], INK, 2.5);
-  box(ctx, 242, 396, 10, 90, WOOD[0], INK, 2.5);
-  poly(ctx, [[84, 396], [100, 330], [252, 330], [264, 396]], '#f7ecd6', INK, 2.5);
-  const stripes = ['#e8443f', '#f2a72e', '#22a08c', '#f7d34a', '#3f6bc4', '#e0559a'];
-  for (let i = 0; i < 6; i += 1) {
-    const t0 = i / 6;
-    const t1 = (i + 1) / 6;
-    const topX = 100 + 152 * t0;
-    const topY = 330;
-    const botX = 84 + 180 * t0;
-    poly(ctx, [[topX, topY], [100 + 152 * t1, topY], [84 + 180 * t1, 396], [botX, 396]], stripes[i], INK, 1.6);
-  }
-  box(ctx, 88, 486, 180, 16, WOOD[0], INK, 2.5);
-  // Fish laid out on the counter in rows: the stall's whole reason for being.
+function paintWater(ctx, pal, changed, rng) {
+  const bands = [HORIZON, 282, 316, 344, WATER_BOTTOM];
   for (let i = 0; i < 4; i += 1) {
-    const x = 100 + i * 42;
-    shape(ctx, (c) => {
-      c.moveTo(x, 476);
-      c.quadraticCurveTo(x + 16, 462, x + 32, 476);
-      c.quadraticCurveTo(x + 16, 484, x, 476);
-    }, '#bcd7e0', INK, 2);
-    disc(ctx, x + 6, 474, 1.6, INK, null, 0);
+    ctx.fillStyle = pal.water[i];
+    ctx.fillRect(0, bands[i], SCENE.w, bands[i + 1] - bands[i]);
+    line(ctx, 0, bands[i], SCENE.w, bands[i], INK, 1);
   }
-  // Jars of bait behind the fish.
-  box(ctx, 108, 452, 22, 34, 'rgba(247, 236, 214, 0.75)', INK, 2);
-  box(ctx, 136, 458, 18, 28, 'rgba(247, 236, 214, 0.75)', INK, 2);
-  box(ctx, 216, 456, 30, 30, WOOD[2], INK, 2);
-  // Pennants on the awning hem, one of them re-cut in another cloth.
-  const pennants = ['#f7d34a', '#3f6bc4', '#22a08c', '#e0559a', '#f7d34a', '#3f6bc4', '#22a08c'];
-  for (let i = 0; i < 7; i += 1) {
-    const x = 100 + i * 24;
-    const colour = has(changed, 'pennant') && i === 3 ? '#f7d34a' : pennants[i];
-    poly(ctx, [[x, 396], [x + 20, 396], [x + 10, 414]], colour, INK, 1.6);
+  // The moon's broken column.
+  for (let i = 0; i < 16; i += 1) {
+    const y = 260 + i * 6.5;
+    const w = between(rng, 10, 34);
+    ctx.globalAlpha = between(rng, 0.2, 0.6);
+    line(ctx, 462 - w / 2, y, 462 + w / 2, y, pal.ripple, 2);
   }
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 34; i += 1) {
+    const x = between(rng, 8, SCENE.w - 8);
+    const y = between(rng, HORIZON + 8, WATER_BOTTOM - 6);
+    const w = between(rng, 6, 22);
+    ctx.globalAlpha = between(rng, 0.12, 0.4);
+    line(ctx, x - w / 2, y, x + w / 2, y, pal.ripple, 1.6);
+  }
+  ctx.globalAlpha = 1;
 }
 
-function paintNet(ctx, changed) {
-  // A fishing net hung across the stall's open front, with fat cork floats along its hem, one of
-  // which has been swapped for a float of another colour.
-  const left = 152;
-  const right = 214;
-  const top = 414;
-  const bottom = 450;
+function paintSailboat(ctx, pal, changed) {
+  const shift = changed.has('sailMoved') ? 26 : 0;
   ctx.save();
-  for (let x = left; x <= right; x += 10) line(ctx, x, top, x + 6, bottom, 'rgba(247, 236, 214, 0.5)', 2);
-  for (let y = top; y <= bottom; y += 9) line(ctx, left, y, right, y + 4, 'rgba(247, 236, 214, 0.5)', 2);
-  line(ctx, left - 4, top, right + 4, top, '#d9b98a', 3.4);
-  const floats = [[left + 2, '#f2a72e'], [left + 22, '#e8443f'], [left + 42, '#f2a72e'], [left + 60, '#e8443f']];
-  floats.forEach(([x, colour], i) => {
-    const swapped = has(changed, 'net-float') && i === 1;
-    // A cork float: a fat lozenge with a groove, 26 px wide, so its colour is unmistakable.
-    shape(ctx, (c) => {
-      c.moveTo(x - 13, bottom + 10);
-      c.quadraticCurveTo(x - 13, bottom - 4, x, bottom - 4);
-      c.quadraticCurveTo(x + 13, bottom - 4, x + 13, bottom + 10);
-      c.quadraticCurveTo(x + 13, bottom + 24, x, bottom + 24);
-      c.quadraticCurveTo(x - 13, bottom + 24, x - 13, bottom + 10);
-    }, swapped ? '#22a08c' : colour, INK, 2.2);
-    line(ctx, x - 11, bottom + 10, x + 11, bottom + 10, 'rgba(27,16,38,0.45)', 2);
-  });
+  ctx.translate(shift, 0);
+  ctx.globalAlpha = 0.3;
+  ctx.beginPath();
+  ctx.ellipse(138, 344, 30, 5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  poly(ctx, [[108, 328], [168, 328], [160, 342], [114, 342]], pal.hull, 2);
+  line(ctx, 110, 331, 166, 331, pal.cream, 2);
+  line(ctx, 138, 328, 138, 278, INK, 2.4);
+  poly(ctx, [[141, 282], [141, 326], [170, 326]], pal.sail, 2);
+  poly(ctx, [[134, 284], [134, 326], [110, 326]], pal.cream, 2);
+  poly(ctx, [[138, 278], [150, 283], [138, 288]], pal.red, 1.4);
   ctx.restore();
 }
 
-function paintFreight(ctx, changed) {
-  // A crate on the deck, its side either three slats or two.
-  box(ctx, 272, 400, 74, 74, WOOD[2], INK, 3);
-  const slats = has(changed, 'crate-slat') ? [414] : [414, 442];
-  for (const y of slats) box(ctx, 276, y, 66, 14, WOOD[0], INK, 2);
-  poly(ctx, [[272, 400], [309, 386], [346, 400]], WOOD[1], INK, 3);
-  // A second crate, turned, and a barrel beside it.
-  box(ctx, 250, 440, 52, 56, WOOD[1], INK, 3);
-  line(ctx, 250, 468, 302, 468, WOOD[3], 2.5);
-
-  // The barrel at the right-hand end of the quay.
-  shape(ctx, (c) => {
-    c.moveTo(496, 424);
-    c.quadraticCurveTo(486, 460, 496, 496);
-    c.lineTo(556, 496);
-    c.quadraticCurveTo(566, 460, 556, 424);
-    c.closePath();
-  }, '#8a4b2a', INK, 3);
-  const hoops = has(changed, 'barrel-hoop') ? [436, 484] : [436, 460, 484];
-  for (const y of hoops) {
-    ctx.beginPath();
-    ctx.moveTo(488, y);
-    ctx.quadraticCurveTo(526, y + 8, 564, y);
-    ctx.lineWidth = 11;
-    ctx.strokeStyle = '#2b1a12';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(488, y - 2);
-    ctx.quadraticCurveTo(526, y + 6, 564, y - 2);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#8a7a6a';
-    ctx.stroke();
-  }
-  disc(ctx, 526, 424, 28, WOOD[2], INK, 3);
-  disc(ctx, 526, 424, 12, WOOD[3], INK, 2);
-}
-
-function paintLamp(ctx, changed, plateLit) {
-  const lit = plateLit && !has(changed, 'lamp-out');
-  box(ctx, 372, 526, 34, 14, '#33224f', INK, 2.5);
-  box(ctx, 384, 378, 10, 150, '#33224f', INK, 2.5);
-  line(ctx, 389, 392, 366, 372, INK, 4);
-  line(ctx, 389, 392, 412, 372, INK, 4);
-  if (lit) {
-    const glow = ctx.createRadialGradient(389, 366, 6, 389, 366, 120);
-    glow.addColorStop(0, 'rgba(255, 209, 102, 0.46)');
-    glow.addColorStop(1, 'rgba(255, 209, 102, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(270, 250, 240, 240);
-  }
-  box(ctx, 368, 344, 42, 26, lit ? LAMP : '#2b2050', INK, 3);
-  poly(ctx, [[362, 344], [389, 328], [416, 344]], '#33224f', INK, 3);
-  line(ctx, 372, 358, 406, 358, lit ? '#8a5f1d' : '#1a1330', 2);
-}
-
-/** The chalkboard the stall keeps its prices on, and a bucket of the morning's catch beside it. */
-function paintBoard(ctx, changed) {
-  box(ctx, 96, 506, 84, 46, '#1f2b2a', '#0e1413', 3);
-  box(ctx, 92, 502, 92, 6, '#7a5230', INK, 2);
-  text(ctx, 'FISH', 138, 522, { size: 13, weight: '700', color: 'rgba(247,236,214,0.9)', align: 'center', tracking: 0.18 });
-  if (has(changed, 'price-chalk')) {
-    // The stall has sold out and rubbed the price off: a chalk smear, then the new line.
-    ctx.save();
-    ctx.strokeStyle = 'rgba(200, 210, 200, 0.28)';
-    ctx.lineWidth = 9;
-    for (let i = 0; i < 4; i += 1) {
-      ctx.beginPath();
-      ctx.moveTo(102, 532 + i * 5);
-      ctx.quadraticCurveTo(138, 528 + i * 5, 174, 534 + i * 5);
-      ctx.stroke();
-    }
-    ctx.restore();
-    text(ctx, 'SOLD OUT', 138, 545, { size: 21, weight: '700', color: '#f2ead6', align: 'center', tracking: 0.04 });
-  } else {
-    text(ctx, '3 FOR 6', 138, 545, { size: 25, weight: '700', color: LAMP, align: 'center', tracking: 0.02 });
-  }
-  line(ctx, 100, 549, 176, 549, 'rgba(247,236,214,0.35)', 1.6);
-
-  // The bucket, its handle up, with a couple of fish tails over the rim.
-  poly(ctx, [[190, 512], [232, 512], [226, 552], [196, 552]], '#5f7d8c', INK, 2.6);
+function paintRowboat(ctx, pal, changed) {
+  if (changed.has('rowboatGone')) return;
+  ctx.globalAlpha = 0.28;
   ctx.beginPath();
-  ctx.moveTo(192, 512);
-  ctx.quadraticCurveTo(211, 490, 230, 512);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#cfd8dc';
-  ctx.stroke();
-  poly(ctx, [[202, 512], [210, 500], [216, 512]], '#bcd7e0', INK, 1.8);
-  poly(ctx, [[214, 512], [222, 502], [227, 512]], '#a9c8d2', INK, 1.8);
+  ctx.ellipse(355, 358, 26, 4, 0, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  poly(ctx, [[330, 342], [382, 342], [374, 356], [338, 356]], pal.wood, 2);
+  line(ctx, 334, 346, 378, 346, pal.cream, 1.6);
+  line(ctx, 344, 340, 330, 330, INK, 2);
+  line(ctx, 368, 340, 382, 330, INK, 2);
+  disc(ctx, 356, 332, 4.6, pal.land, 2);
+  poly(ctx, [[350, 341], [362, 341], [360, 340], [352, 340]], pal.teal, 1.4);
 }
 
-/** Lobster pots stacked by the bollard: the harbour's own furniture, and a place to hide a change. */
-function paintPots(ctx, changed) {
-  const stack = [
-    [6, 452, '#c9a06a'],
-    [12, 476, '#b98d55'],
-    [4, 500, '#c9a06a'],
+function paintBuoys(ctx, pal, changed) {
+  const rightCork = changed.has('buoyColour') ? pal.teal : pal.red;
+  const marker = (x, y, r, colour, flag) => {
+    poly(ctx, [[x - r * 1.7, y + r * 0.2], [x + r * 1.7, y + r * 0.2], [x + r * 1.1, y + r * 2.6], [x - r * 1.1, y + r * 2.6]], pal.land, 1.6);
+    disc(ctx, x, y, r * 1.25, colour, 2);
+    disc(ctx, x, y - r * 0.2, r * 0.45, pal.cream, 0);
+    line(ctx, x - r * 0.9, y + r * 0.8, x + r * 0.9, y + r * 0.8, pal.cream, 1.6);
+    line(ctx, x, y - r * 1.2, x, y - r * 4, INK, 1.8);
+    if (flag) poly(ctx, [[x, y - r * 4], [x + r * 2.4, y - r * 3.3], [x, y - r * 2.6]], pal.cream, 1.4);
+  };
+  marker(60, 314, 5.2, pal.red, false);
+  marker(246, 324, 4.6, pal.green, false);
+  marker(430, 318, 8, rightCork, false);
+  if (changed.has('buoyAdded')) marker(278, 306, 6.5, pal.gold, true);
+}
+
+function paintQuay(ctx, pal, changed, rng) {
+  // Coping, apron, front wall.
+  box(ctx, 0, QUAY, SCENE.w, 20, pal.stoneLit, 2.4);
+  box(ctx, 0, QUAY + 20, SCENE.w, 40, pal.stone, 1.4);
+  box(ctx, 0, QUAY + 60, SCENE.w, 78, pal.stoneDark, 1.4);
+  line(ctx, 0, QUAY + 60, SCENE.w, QUAY + 60, INK, 2);
+  // Block seams.
+  for (let x = 22; x < SCENE.w; x += 42) {
+    line(ctx, x, QUAY + 2, x, QUAY + 19, INK, 1.2);
+    line(ctx, x + 21, QUAY + 21, x + 21, QUAY + 58, pal.mortar, 1.2);
+  }
+  for (let row = 0; row < 3; row += 1) {
+    const y = QUAY + 62 + row * 21;
+    line(ctx, 0, y, SCENE.w, y, pal.mortar, 1.4);
+    for (let x = (row % 2) * 30 + 14; x < SCENE.w; x += 60) {
+      line(ctx, x, y, x, y + 21, pal.mortar, 1.2);
+    }
+  }
+  // Weed in the joints of the low course.
+  for (let i = 0; i < 14; i += 1) {
+    const x = between(rng, 10, SCENE.w - 10);
+    const y = between(rng, QUAY + 66, QUAY + 100);
+    ctx.globalAlpha = 0.5;
+    line(ctx, x, y, x + between(rng, -4, 4), y + 8, pal.green, 1.6);
+    ctx.globalAlpha = 1;
+  }
+  // Bollards.
+  for (const x of [14, 560]) {
+    poly(ctx, [[x - 9, 368], [x + 9, 368], [x + 7, 380], [x - 7, 380]], pal.stoneDark, 2);
+    disc(ctx, x, 366, 9, pal.stone, 2);
+  }
+}
+
+function paintStall(ctx, pal, changed) {
+  const stripes = 8;
+  const w = 232 / stripes;
+  // Canopy.
+  for (let i = 0; i < stripes; i += 1) {
+    let colour = i % 2 === 0 ? pal.cream : pal.red;
+    if (changed.has('awningStripe') && i === 3) colour = pal.teal;
+    ctx.fillStyle = colour;
+    ctx.fillRect(24 + i * w, 344, w, 46);
+  }
+  ctx.beginPath();
+  for (let i = 0; i < stripes; i += 1) {
+    let colour = i % 2 === 0 ? pal.cream : pal.red;
+    if (changed.has('awningStripe') && i === 3) colour = pal.teal;
+    ctx.beginPath();
+    ctx.arc(24 + i * w + w / 2, 390, w / 2, 0, Math.PI);
+    ctx.fillStyle = colour;
+    ctx.fill();
+  }
+  ink(ctx, 2.2);
+  ctx.strokeRect(24, 344, 232, 46);
+  for (let i = 1; i < stripes; i += 1) line(ctx, 24 + i * w, 344, 24 + i * w, 390, INK, 1.2);
+  line(ctx, 24, 390, 24 + 232, 390, INK, 1.6);
+  // Poles and counter.
+  box(ctx, 34, 390, 5, 92, pal.woodDark, 1.6);
+  box(ctx, 242, 390, 5, 92, pal.woodDark, 1.6);
+  box(ctx, 34, 428, 210, 14, pal.woodLit, 2);
+  box(ctx, 34, 442, 210, 46, pal.wood, 2);
+  for (let x = 56; x < 244; x += 26) line(ctx, x, 443, x, 487, pal.woodDark, 1.4);
+  // Fish on the counter, third one under the awning.
+  const fish = [
+    [76, 422, pal.sail],
+    [114, 418, pal.teal],
+    [152, 424, pal.sail],
   ];
-  stack.forEach(([x, y, tone], i) => {
-    const swapped = has(changed, 'pot-tone') && i === 1;
-    // A pot: a rounded frame with lath slats and a funnel mouth.
-    shape(ctx, (c) => {
-      c.moveTo(x + 4, y);
-      c.quadraticCurveTo(x - 6, y + 20, x + 4, y + 40);
-      c.lineTo(x + 62, y + 40);
-      c.quadraticCurveTo(x + 72, y + 20, x + 62, y);
-      c.closePath();
-    }, swapped ? '#2f8f7a' : tone, INK, 2.6);
-    ctx.strokeStyle = 'rgba(60, 38, 22, 0.55)';
-    ctx.lineWidth = 2;
-    for (let k = 1; k < 4; k += 1) {
-      const yy = y + k * 10;
-      line(ctx, x + 2, yy, x + 64, yy, 'rgba(60, 38, 22, 0.5)', 2);
-    }
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
+  const shown = changed.has('fishShort') ? [fish[0], fish[1]] : fish;
+  for (const [x, y, colour] of shown) {
     ctx.beginPath();
-    ctx.arc(x + 33, y + 18, 8, 0, Math.PI * 2);
+    ctx.ellipse(x, y, 15, 6, 0, 0, Math.PI * 2);
+    ctx.fillStyle = colour;
+    ctx.fill();
+    ink(ctx, 1.8);
     ctx.stroke();
-  });
-}
-
-/** A gull standing on the quay edge, hunched, watching the water; on the last plate it has flown. */
-function paintStandingGull(ctx, changed) {
-  if (has(changed, 'gull-perch')) return;
-  const x = 560;
-  const y = 336;
-  shape(ctx, (c) => {
-    c.ellipse(x, y - 12, 12, 15, 0.15, 0, Math.PI * 2);
-  }, '#f2ead6', INK, 2.2);
-  disc(ctx, x - 1, y - 27, 6.5, '#f7f1e2', INK, 2.2);
-  poly(ctx, [[x - 6, y - 29], [x - 15, y - 26], [x - 6, y - 24]], '#f2a72e', INK, 1.6);
-  disc(ctx, x - 2, y - 28, 1.6, INK, null, 0);
-  line(ctx, x - 4, y + 2, x - 5, y + 10, '#f2a72e', 2.4);
-  line(ctx, x + 4, y + 2, x + 5, y + 10, '#f2a72e', 2.4);
-  poly(ctx, [[x + 4, y - 18], [x + 16, y - 12], [x + 16, y - 6]], '#cfc7b2', INK, 1.8);
-}
-
-function paintCat(ctx, changed) {
-  // The harbour cat, sitting on the stone edge, looking one way or the other.
-  const dir = has(changed, 'cat-head') ? -1 : 1;
-  const x = 460;
-  const y = 338;
-  shape(ctx, (c) => {
-    c.ellipse(x, y - 10, 17, 15, 0, Math.PI, 0);
-    c.closePath();
-  }, '#33224f', INK, 2.5);
-  disc(ctx, x + dir * 12, y - 26, 10, '#33224f', INK, 2.5);
-  poly(ctx, [[x + dir * 6, y - 34], [x + dir * 8, y - 44], [x + dir * 14, y - 33]], '#33224f', INK, 2);
-  poly(ctx, [[x + dir * 15, y - 33], [x + dir * 20, y - 42], [x + dir * 22, y - 30]], '#33224f', INK, 2);
-  disc(ctx, x + dir * 15, y - 27, 2, LAMP, null, 0);
-  ctx.beginPath();
-  ctx.moveTo(x - dir * 14, y - 8);
-  ctx.quadraticCurveTo(x - dir * 30, y - 4, x - dir * 26, y - 20);
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#33224f';
-  ctx.stroke();
-}
-
-function paintDeckProps(ctx, changed) {
-  // A coil of rope and a flower pot at the front of the deck.
-  ctx.beginPath();
-  ctx.ellipse(452, 512, 34, 14, 0, 0, Math.PI * 2);
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = '#d9b98a';
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(452, 512, 18, 7, 0, 0, Math.PI * 2);
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#c6a271';
-  ctx.stroke();
-
-  box(ctx, 298, 494, 32, 34, '#b8613a', INK, 2.5);
-  line(ctx, 296, 494, 332, 494, INK, 3);
-  if (!has(changed, 'flower-gone')) {
-    line(ctx, 314, 494, 314, 472, '#2f7a4a', 3);
-    disc(ctx, 314, 468, 8, '#f7d34a', INK, 2);
-    disc(ctx, 302, 476, 6, '#e0559a', INK, 2);
-    disc(ctx, 326, 476, 6, '#e8443f', INK, 2);
-  } else {
-    line(ctx, 314, 494, 312, 484, '#2f7a4a', 3);
+    poly(ctx, [[x + 13, y], [x + 21, y - 6], [x + 21, y + 6]], colour, 1.6);
+    disc(ctx, x - 8, y - 1.5, 1.5, INK, 0);
+  }
+  // Price card pinned to the counter front: the later print repriced the cod
+  // and a second chalk figure appeared under it.
+  box(ctx, 162, 446, 70, 38, pal.cream, 1.8);
+  ctx.fillStyle = INK;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const priced = changed.has('stallPrice');
+  ctx.font = `600 21px ${LETTERS.mono}`;
+  ctx.fillText(priced ? '6/6' : '4/-', 197, 459);
+  ctx.font = `9px ${LETTERS.mono}`;
+  ctx.fillText(priced ? 'COD · P' : 'COD', 197, 476);
+  // The net of cork floats hung from the canopy's right end.
+  const cut = changed.has('netCut');
+  const bottom = cut ? 414 : 436;
+  ctx.strokeStyle = pal.cream;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i += 1) {
+    line(ctx, 200 + i * 12, 392, 194 + i * 12, bottom, pal.cream, 1);
+    line(ctx, 196, 396 + i * 11, 246, 396 + i * 11, pal.cream, 1);
+  }
+  const floats = cut ? 2 : 6;
+  for (let i = 0; i < floats; i += 1) {
+    const colour = i % 2 === 0 ? pal.red : pal.cream;
+    const x = 194 + i * 9.6;
+    const y = bottom + (i % 2) * 3;
+    disc(ctx, x, y, 5, colour, 1.6);
   }
 }
 
-/** Paint the whole print into `ctx`, whose origin is the panel's top-left and whose scale is 1. */
-export function paintHarbour(ctx, plate, changed) {
-  ctx.save();
-  paintSky(ctx, plate.sky);
-  paintStars(ctx, changed);
-  paintGulls(ctx, changed);
-  paintHills(ctx);
-  paintCloud(ctx, changed);
-  paintVillage(ctx, changed);
-  paintWater(ctx, changed, plate.sea);
-  paintQuay(ctx, changed);
-  paintPots(ctx, changed);
-  paintStall(ctx, changed);
-  paintNet(ctx, changed);
-  paintBoard(ctx, changed);
-  paintFreight(ctx, changed);
-  paintLamp(ctx, changed, plate.lampsLit);
-  paintCat(ctx, changed);
-  paintStandingGull(ctx, changed);
-  paintDeckProps(ctx, changed);
-  // A last dark wash along the bottom, as a print's own edge burn.
-  ctx.fillStyle = 'rgba(27, 16, 38, 0.18)';
-  ctx.fillRect(0, PANEL_H - 26, PANEL_W, 26);
-  ctx.restore();
+function paintChalkboard(ctx, pal, changed) {
+  poly(ctx, [[248, 506], [250, 448], [304, 444], [308, 506]], pal.woodDark, 2);
+  poly(ctx, [[255, 500], [257, 454], [299, 450], [303, 500]], pal.board, 1.6);
+  ctx.fillStyle = pal.cream;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const priced = changed.has('chalkPrice');
+  ctx.font = `600 26px ${LETTERS.mono}`;
+  ctx.fillText(priced ? '5/6' : '2/6', 278, 468);
+  ctx.font = `10px ${LETTERS.mono}`;
+  ctx.fillText(priced ? 'HERRING!' : 'HERRING', 278, 489);
+  line(ctx, 262, 498, 294, 496, pal.cream, 1.2);
 }
 
-/** The scene's own title, painted on a plate only when asked (used by the title screen plate). */
-export function paintPlateMark(ctx, label) {
-  text(ctx, label, 12, PANEL_H - 10, { size: 13, weight: '700', color: 'rgba(27,16,38,0.55)', tracking: 0.08 });
+function paintPots(ctx, pal, changed) {
+  const pots = [
+    [352, 440, pal.wood],
+    [318, 468, pal.woodLit],
+    [352, 472, pal.teal],
+  ];
+  const shown = changed.has('potShort') ? [pots[1], pots[2]] : pots;
+  for (const [x, y, colour] of shown) {
+    poly(ctx, [[x, y + 6], [x + 34, y + 6], [x + 30, y + 30], [x + 4, y + 30]], colour, 2);
+    poly(ctx, [[x + 4, y + 6], [x + 30, y + 6], [x + 26, y], [x + 8, y]], pal.woodDark, 1.6);
+    line(ctx, x + 4, y + 18, x + 30, y + 18, INK, 1);
+    for (let i = 0; i < 3; i += 1) {
+      line(ctx, x + 8 + i * 8, y + 7, x + 6 + i * 8, y + 29, INK, 0.8);
+    }
+    disc(ctx, x + 17, y + 4, 3, INK, 0);
+  }
+}
+
+function paintBarrel(ctx, pal) {
+  poly(ctx, [[398, 456], [438, 456], [434, 502], [402, 502]], pal.wood, 2);
+  for (let x = 404; x < 436; x += 8) line(ctx, x, 458, x - 1, 501, pal.woodDark, 1.2);
+  line(ctx, 399, 470, 437, 470, INK, 2.2);
+  line(ctx, 401, 490, 435, 490, INK, 2.2);
+  ctx.beginPath();
+  ctx.ellipse(418, 456, 20, 6, 0, 0, Math.PI * 2);
+  ctx.fillStyle = pal.woodLit;
+  ctx.fill();
+  ink(ctx, 2);
+  ctx.stroke();
+}
+
+function paintCrates(ctx, pal, changed) {
+  const crate = (x, y, w, h) => {
+    box(ctx, x, y, w, h, pal.woodLit, 2);
+    line(ctx, x + 2, y + 2, x + w - 2, y + h - 2, pal.woodDark, 1.4);
+    line(ctx, x + w - 2, y + 2, x + 2, y + h - 2, pal.woodDark, 1.4);
+  };
+  crate(448, 468, 30, 36);
+  crate(480, 468, 30, 36);
+  crate(448, 436, 30, 30);
+  if (changed.has('crateAdded')) crate(512, 452, 34, 52);
+}
+
+function paintQuayLamp(ctx, pal, changed) {
+  const out = changed.has('lampOut');
+  poly(ctx, [[296, 504], [318, 504], [314, 494], [300, 494]], pal.stoneDark, 2);
+  box(ctx, 303, 316, 6, 178, pal.stoneDark, 1.6);
+  line(ctx, 306, 316, 306, 304, INK, 2.2);
+  if (!out) {
+    const glow = ctx.createRadialGradient(306, 300, 2, 306, 300, 46);
+    glow.addColorStop(0, pal.glow);
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(306, 300, 46, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  box(ctx, 295, 288, 22, 24, out ? pal.stoneDark : pal.lamp, 2.2);
+  poly(ctx, [[292, 288], [306, 279], [320, 288]], pal.stoneDark, 2);
+  line(ctx, 306, 288, 306, 312, INK, 1.2);
+  line(ctx, 295, 300, 317, 300, INK, 1.2);
+}
+
+function paintCat(ctx, pal, changed, x, y) {
+  if (changed.has('catGone')) return;
+  // Sitting silhouette: haunches, chest, head, ears, tail.
+  poly(ctx, [[x - 13, y], [x + 12, y], [x + 9, y - 15], [x + 5, y - 20], [x + 6, y - 27], [x + 2, y - 33], [x - 5, y - 33], [x - 9, y - 27], [x - 8, y - 18], [x - 13, y - 6]], pal.land, 2);
+  poly(ctx, [[x - 5, y - 33], [x - 6, y - 40], [x - 1, y - 34]], pal.land, 1.6);
+  poly(ctx, [[x + 2, y - 33], [x + 5, y - 40], [x + 6, y - 33]], pal.land, 1.6);
+  disc(ctx, x - 2, y - 25, 1.5, pal.lamp, 0);
+  disc(ctx, x + 2.5, y - 25, 1.5, pal.lamp, 0);
+  line(ctx, x + 11, y - 2, x + 19, y - 8, pal.land, 2.6);
+}
+
+function paintGull(ctx, pal, changed) {
+  if (changed.has('gullGone')) return;
+  poly(ctx, [[548, 356], [560, 356], [558, 340], [564, 330], [560, 326], [552, 330], [550, 332], [550, 340]], pal.cream, 1.8);
+  disc(ctx, 558, 326, 4, pal.cream, 1.6);
+  poly(ctx, [[561, 326], [568, 328], [561, 330]], pal.gold, 1.2);
+  disc(ctx, 557, 325, 1, INK, 0);
+  line(ctx, 550, 345, 544, 338, pal.cream, 1.6);
+}
+
+function paintRiggingAndMarks(ctx, pal) {
+  // A mooring line from the right bollard out to a buoy.
+  ctx.beginPath();
+  ctx.moveTo(560, 366);
+  ctx.quadraticCurveTo(500, 344, 430, 318);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+}
+
+function paintGrain(ctx, rng) {
+  ctx.globalAlpha = 0.055;
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 260; i += 1) {
+    ctx.fillRect(between(rng, 0, SCENE.w), between(rng, 0, SCENE.h), 1.4, 1.4);
+  }
+  ctx.globalAlpha = 1;
+  const vig = ctx.createRadialGradient(SCENE.w / 2, SCENE.h / 2, SCENE.h * 0.45, SCENE.w / 2, SCENE.h / 2, SCENE.h * 0.85);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(12,6,16,0.35)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, SCENE.w, SCENE.h);
+}
+
+// Paints one whole plate at scene size and hands back its own canvas. The left
+// print passes an empty set; the right print passes the slip keys it takes.
+export function paintPlate(pal, changed, seed = 1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = SCENE.w;
+  canvas.height = SCENE.h;
+  const ctx = canvas.getContext('2d');
+  const rng = makeRng(0x51e1d + (pal.palette || '').length * 977 + seed * 7919);
+  ctx.save();
+  paintSky(ctx, pal, changed, rng);
+  paintMoon(ctx, pal, changed);
+  paintFarLand(ctx, pal);
+  paintWarehouse(ctx, pal, changed);
+  paintHouse(ctx, pal, changed);
+  paintClockTower(ctx, pal, changed);
+  paintLighthouse(ctx, pal, changed);
+  paintWater(ctx, pal, changed, rng);
+  paintSailboat(ctx, pal, changed);
+  paintRowboat(ctx, pal, changed);
+  paintBuoys(ctx, pal, changed);
+  paintQuay(ctx, pal, changed, rng);
+  paintRiggingAndMarks(ctx, pal);
+  paintCrates(ctx, pal, changed);
+  paintBarrel(ctx, pal);
+  paintPots(ctx, pal, changed);
+  paintStall(ctx, pal, changed);
+  paintChalkboard(ctx, pal, changed);
+  paintCat(ctx, pal, changed, changed.has('catMoved') ? 480 : 418, changed.has('catMoved') ? 436 : 454);
+  paintQuayLamp(ctx, pal, changed);
+  paintGull(ctx, pal, changed);
+  paintGrain(ctx, rng);
+  return canvas;
 }
