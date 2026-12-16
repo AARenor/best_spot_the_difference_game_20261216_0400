@@ -114,6 +114,19 @@ function wall(ctx, pal) {
     ctx.quadraticCurveTo(x + len * 0.5, y + (rng() - 0.5) * 6, x + len, y + (rng() - 0.5) * 4);
     ctx.stroke();
   }
+  // The dado: a darker band of panelling along the foot of the wall, with a moulding at its top. It
+  // gives the plate the horizontal the eye reads a room by, and it never changes between prints.
+  const dadoTop = SHELF_B - 22;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+  ctx.fillRect(0, dadoTop, PLATE.w, TABLE - dadoTop);
+  ctx.fillStyle = 'rgba(255, 244, 214, 0.10)';
+  ctx.fillRect(0, dadoTop, PLATE.w, 3);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 6; i += 1) {
+    const x = (PLATE.w / 6) * i + 20;
+    ctx.strokeRect(x, dadoTop + 12, PLATE.w / 6 - 40, TABLE - dadoTop - 24);
+  }
   // The light the window throws across the wall: one soft diagonal, the same on both prints.
   const beam = ctx.createLinearGradient(20, 30, 340, 400);
   beam.addColorStop(0, pal.haze);
@@ -129,7 +142,7 @@ function wall(ctx, pal) {
   // The beam over the wall, dark against the wall's light band.
   ctx.fillStyle = pal.ink;
   ctx.fillRect(0, 0, PLATE.w, 13);
-  ctx.fillStyle = pal.beam;
+  ctx.fillStyle = pal.cast.wood;
   ctx.fillRect(0, 4, PLATE.w, 6);
 }
 
@@ -265,19 +278,20 @@ export function drawPlate(ctx, printIndex, slips) {
   type(ctx, `${PRINTS[printIndex].name}`, 14, PLATE.h - 10, 11, pal.plank, { weight: 400, font: 'Georgia, serif' });
 }
 
-/** The paper edge around a print: a mat, an ink rule and a soft drop shadow under the sheet. */
-export function drawPapier(ctx, x, y, w, h) {
+/** The paper edge around a print: a mat of `margin` round the plate, an ink rule and a drop shadow. */
+export function drawPapier(ctx, x, y, w, h, margin) {
+  const m = margin === undefined ? 9 : margin;
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
   ctx.shadowBlur = 20;
   ctx.shadowOffsetY = 7;
   ctx.fillStyle = '#f7f1e2';
-  ctx.fillRect(x - 8, y - 8, w + 16, h + 16);
+  ctx.fillRect(x - m, y - m, w + m * 2, h + m * 2);
   ctx.restore();
   ctx.strokeStyle = 'rgba(10, 6, 4, 0.85)';
-  ctx.lineWidth = 2.4;
-  ctx.strokeRect(x - 8, y - 8, w + 16, h + 16);
+  ctx.lineWidth = 2.6;
+  ctx.strokeRect(x - m, y - m, w + m * 2, h + m * 2);
   ctx.strokeStyle = 'rgba(10, 6, 4, 0.3)';
   ctx.lineWidth = 1;
-  ctx.strokeRect(x - 3.5, y - 3.5, w + 7, h + 7);
+  ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
 }

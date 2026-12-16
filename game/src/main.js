@@ -1,18 +1,15 @@
 // The hunt itself: one loop, fixed 60 Hz steps, and the two sheets you click between. The board is
 // rebuilt from the hunt's state every frame, so a shot scene and a played frame go through exactly
 // the same drawing code.
-import { BOARD, clockText, drawBoard } from './frame.js';
-import { PLATE } from './scene.js';
+import { BOARD, LEFT, RIGHT, SCALE, SHEET, clockText, drawBoard } from './frame.js';
 import { HINTS, HINT_COST, MISS_PENALTY, CLOCK_SECONDS, buildHunt, nextSlipless, slipAt, tally } from './puzzle.js';
 import { createSound } from './audio.js';
 import { stageShot } from './shots.js';
 
 const STEP = 1 / 60;
 const CLOCK_TOTAL = CLOCK_SECONDS;
-const SHEETS = [
-  { x: 28, y: 82 },
-  { x: 520, y: 82 },
-];
+// The two sheets on the board, matching the frame's own layout, and the size a click is measured in.
+const SHEETS = [LEFT, RIGHT];
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
@@ -21,6 +18,19 @@ const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() 
 
 const canvas = document.getElementById('board');
 const live = document.getElementById('live');
+const stage = document.getElementById('stage');
+// The board is one fixed picture, so the page never reflows: it is scaled whole to whatever window it
+// meets, and the pointer is mapped back through the same rectangle on every click.
+canvas.width = BOARD.w;
+canvas.height = BOARD.h;
+canvas.style.width = `${BOARD.w}px`;
+canvas.style.height = `${BOARD.h}px`;
+function fit() {
+  const scale = Math.min((window.innerWidth - 24) / BOARD.w, (window.innerHeight - 24) / BOARD.h, 1.4);
+  stage.style.transform = `scale(${Math.max(0.2, scale)})`;
+}
+window.addEventListener('resize', fit);
+fit();
 const ctx = canvas.getContext('2d');
 const sound = createSound();
 
@@ -66,10 +76,11 @@ function refresh() {
 /** A click on a sheet: a slip caught, or a false mark that costs seconds. */
 function clickSheet(sx, sy) {
   if (state.status !== 'play') return;
-  const sheet = SHEETS.find((s) => sx >= s.x && sx <= s.x + PLATE.w && sy >= s.y && sy <= s.y + PLATE.h);
+  const sheet = SHEETS.find((s) => sx >= s.x && sx <= s.x + SHEET.w && sy >= s.y && sy <= s.y + SHEET.h);
   if (!sheet) return;
-  const px = sx - sheet.x;
-  const py = sy - sheet.y;
+  // Into the plate's own units, which is what the slips' boxes are measured in.
+  const px = (sx - sheet.x) / SCALE;
+  const py = (sy - sheet.y) / SCALE;
   const print = state.hunt.prints[state.printIndex];
   const slip = slipAt(print, px, py);
   if (slip && !slip.found) {
@@ -102,7 +113,7 @@ function clickSheet(sx, sy) {
   }
 }
 
-/** A lens: it sweeps around a slip still hidden, on both sheets, for six seconds of the clock. */
+/** A lens: it sweeps around a slip still hidden, on both sheets, for five seconds of the clock. */
 function spendLens() {
   if (state.status !== 'play' || state.hintsLeft <= 0) return;
   const slip = nextSlipless(state.hunt.prints[state.printIndex]);
@@ -150,7 +161,7 @@ function onMove(event) {
   const rect = canvas.getBoundingClientRect();
   const sx = ((event.clientX - rect.left) / rect.width) * BOARD.w;
   const sy = ((event.clientY - rect.top) / rect.height) * BOARD.h;
-  const over = SHEETS.some((s) => sx >= s.x && sx <= s.x + PLATE.w && sy >= s.y && sy <= s.y + PLATE.h);
+  const over = SHEETS.some((s) => sx >= s.x && sx <= s.x + SHEET.w && sy >= s.y && sy <= s.y + SHEET.h);
   canvas.style.cursor = state.status === 'play' && over ? 'crosshair' : 'default';
 }
 
