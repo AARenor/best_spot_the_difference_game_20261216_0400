@@ -7,8 +7,14 @@ import { buildPull, kindsLeft, kindsTotal } from './puzzle.js';
 
 export const SCREEN = { PLAY: 'play', OVER: 'over', CLEARED: 'cleared' };
 
-/** Padding round a spot, in art units, so a near miss on a small object still counts. */
-const HIT_PAD = 14;
+/**
+ * How far a click can land from a spot's edge, in art units. Bigger for the small things on the
+ * table, because a mouse on a 56-unit mouse is a hard target and the game should not punish a
+ * player who saw the change and missed the object by a hair.
+ */
+function hitPadding(rect) {
+  return Math.max(16, Math.min(34, 900 / Math.max(40, Math.min(rect[2], rect[3]))));
+}
 
 /** The seconds a false mark costs, and the seconds a hint costs. */
 export const MISS_COST = 6;
@@ -87,8 +93,10 @@ class Run {
     let best = -1;
     let bestDist = Infinity;
     for (let i = 0; i < this.current.length; i += 1) {
-      const [x, y, w, h] = this.current[i].rect;
-      if (ax < x - HIT_PAD || ax > x + w + HIT_PAD || ay < y - HIT_PAD || ay > y + h + HIT_PAD) continue;
+      const rect = this.current[i].rect;
+      const pad = hitPadding(rect);
+      const [x, y, w, h] = rect;
+      if (ax < x - pad || ax > x + w + pad || ay < y - pad || ay > y + h + pad) continue;
       const d = Math.hypot(ax - (x + w / 2), ay - (y + h / 2));
       if (d < bestDist) {
         bestDist = d;

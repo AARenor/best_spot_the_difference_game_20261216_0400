@@ -39,6 +39,14 @@ check('the run ends cleared', run.screen === SCREEN.CLEARED);
 check('the verdict line names the run', /PROOF/.test(run.verdict()), run.verdict());
 check('the verdict time is never negative', run.totalTime >= 0, `${run.totalTime}s`);
 
+// a click just outside a small object still counts: the padding forgives a near miss
+const near = createRun(11);
+const small = near.current.find((s) => Math.min(s.rect[2], s.rect[3]) < 70) || near.current[0];
+const pad = Math.max(16, Math.min(34, 900 / Math.max(40, Math.min(small.rect[2], small.rect[3]))));
+const edgeX = small.rect[0] + small.rect[2] + pad - 3;
+const edgeY = small.rect[1] + small.rect[3] / 2;
+check('a near miss on a small object still counts', near.markAt(edgeX, edgeY) === 'found', small.id);
+
 // a run that dawdles ends out of light
 const slow = createRun(7);
 slow.timeLeft = 0.4;
