@@ -1,74 +1,89 @@
-// marks.js — what a find looks like: the ring, its number badge, the tick crown,
-// the spark burst, the hint ring and arrow, the miss cross and the blink film.
-//
-// All of it is drawn in scene coordinates, so the same mark lands on both prints
-// and the two copies never drift apart. Animations take the current time in
-// seconds; nothing here reads or changes the session.
+// marks.js — what the hunt draws over the photographs: the ring and its number
+// badge on both prints, the dashed gold hint ring, the burst on a find and the
+// red cross on a miss.
 
-import { INK } from './theme.js';
-import { SCENE } from './scene.js';
+import { UI, FONTS, clockText } from './theme.js';
+import { sceneRect } from './layout.js';
 
-const GOLD = '#f4c15a';
-const PAPER = '#fff6dd';
-
-export function ringMark(ctx, x, y, number, at, born) {
-  const age = Math.max(0, at - born);
-  const grow = Math.min(1, age / 0.22);
-  const pop = 1 + 0.35 * Math.sin(Math.min(1, age / 0.3) * Math.PI) * (1 - Math.min(1, age / 0.6));
-  const r = 19 * grow * pop;
+export function ringNumber(ctx, x, y, r, number, born, clock) {
+  const grow = Math.min(1, (clock - born) / 0.22);
+  const radius = r * (0.55 + 0.45 * grow);
   ctx.save();
-  ctx.lineWidth = 3.6;
-  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = UI.red;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 4;
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(255,246,224,0.85)';
   ctx.beginPath();
-  ctx.arc(x, y, r + 1.9, 0, Math.PI * 2);
+  ctx.arc(x, y, radius + 3, 0, Math.PI * 2);
   ctx.stroke();
-  // Tick crown above the ring.
-  ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 2.6;
-  for (let i = -2; i <= 2; i += 1) {
-    const a = -Math.PI / 2 + i * 0.32;
-    const ri = r + 3;
-    const ro = r + 3 + (i === 0 ? 7 : 4.5) * grow;
-    ctx.beginPath();
-    ctx.moveTo(x + Math.cos(a) * ri, y + Math.sin(a) * ri);
-    ctx.lineTo(x + Math.cos(a) * ro, y + Math.sin(a) * ro);
-    ctx.stroke();
-  }
-  // Number badge, hung below-right of the ring.
-  const bx = x + r * 0.84;
-  const by = y - r * 0.84;
+  // The badge sits on the ring's lower left, so it never hides the change.
+  const bx = x - radius * 0.72;
+  const by = y + radius * 0.78;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = UI.red;
   ctx.beginPath();
   ctx.arc(bx, by, 11.5, 0, Math.PI * 2);
-  ctx.fillStyle = INK;
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = GOLD;
-  ctx.stroke();
-  ctx.fillStyle = PAPER;
-  ctx.font = '700 13px "DejaVu Sans Mono", monospace';
+  ctx.fillStyle = '#fff6e0';
+  ctx.beginPath();
+  ctx.arc(bx, by, 10.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = '700 13px "Courier New", monospace';
+  ctx.fillStyle = UI.red;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(number), bx, by + 0.5);
   ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
 
-export function burst(ctx, x, y, at, born) {
-  const age = at - born;
-  if (age < 0 || age > 0.6) return;
-  const k = age / 0.6;
+export function hintRing(ctx, x, y, r, glow, clock) {
+  const wobble = 1 + 0.06 * Math.sin(clock * 7);
   ctx.save();
-  ctx.globalAlpha = (1 - k) * 0.9;
-  ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 2;
+  ctx.globalAlpha = 0.45 + 0.55 * glow;
+  ctx.strokeStyle = UI.gold;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([7, 6]);
+  ctx.lineDashOffset = -clock * 26;
+  ctx.beginPath();
+  ctx.arc(x, y, (r + 13) * wobble, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = 0.8;
+  ctx.beginPath();
+  ctx.arc(x, y, (r + 20) * wobble, 0, Math.PI * 2);
+  ctx.stroke();
+  // A short arrow pointing in from above, so the ring is not the only cue.
+  const ay = y - (r + 34);
+  ctx.globalAlpha = 0.5 + 0.5 * glow;
+  ctx.fillStyle = UI.gold;
+  ctx.beginPath();
+  ctx.moveTo(x, ay + 13);
+  ctx.lineTo(x - 7, ay);
+  ctx.lineTo(x + 7, ay);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function burst(ctx, x, y, age) {
+  if (age < 0 || age > 0.9) return;
+  const t = age / 0.9;
+  ctx.save();
+  ctx.globalAlpha = (1 - t) * 0.8;
+  ctx.strokeStyle = '#ffe3a2';
+  ctx.lineWidth = 2.2;
   for (let i = 0; i < 10; i += 1) {
-    const a = (i / 10) * Math.PI * 2 + 0.3;
-    const r0 = 16 + k * 16;
-    const r1 = 22 + k * 26;
+    const a = (i / 10) * Math.PI * 2 + age * 2;
+    const r0 = 9 + t * 16;
+    const r1 = r0 + 7 + t * 9;
     ctx.beginPath();
     ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
     ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
@@ -77,87 +92,50 @@ export function burst(ctx, x, y, at, born) {
   ctx.restore();
 }
 
-export function hintRing(ctx, x, y, at) {
-  const pulse = 0.5 + 0.5 * Math.sin(at * 5.4);
-  const r = 22 + pulse * 5;
-  ctx.save();
-  ctx.setLineDash([6, 5]);
-  ctx.lineDashOffset = -at * 18;
-  ctx.strokeStyle = GOLD;
-  ctx.lineWidth = 2.6;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.35 + 0.35 * pulse;
-  ctx.strokeStyle = '#ffe9ad';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  // An arrow that leans in from the upper left.
-  const ax = x - 40 - pulse * 4;
-  const ay = y - 34;
-  ctx.fillStyle = GOLD;
-  ctx.beginPath();
-  ctx.moveTo(ax, ay);
-  ctx.lineTo(ax + 15, ay + 4);
-  ctx.lineTo(ax + 7, ay + 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.restore();
-}
-
-export function missCross(ctx, x, y, at, born) {
-  const age = at - born;
+export function missCross(ctx, x, y, age) {
   if (age < 0 || age > 0.75) return;
-  const k = age / 0.75;
+  const t = age / 0.75;
   ctx.save();
-  ctx.globalAlpha = 1 - k * k;
-  ctx.strokeStyle = '#f2604f';
-  ctx.lineWidth = 3.2;
-  const r = 10 + k * 6;
+  ctx.globalAlpha = 1 - t;
+  ctx.strokeStyle = UI.red;
+  ctx.lineWidth = 3;
+  const s = 11 + t * 3;
   ctx.beginPath();
-  ctx.moveTo(x - r, y - r);
-  ctx.lineTo(x + r, y + r);
-  ctx.moveTo(x + r, y - r);
-  ctx.lineTo(x - r, y + r);
-  ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(20,10,14,0.7)';
-  ctx.beginPath();
-  ctx.arc(x, y, 15 + k * 4, 0, Math.PI * 2);
+  ctx.moveTo(x - s, y - s);
+  ctx.lineTo(x + s, y + s);
+  ctx.moveTo(x + s, y - s);
+  ctx.lineTo(x - s, y + s);
   ctx.stroke();
   ctx.restore();
 }
 
-// The right print showing the left print's content during a blink: a cool wash
-// and two scan bars, so the flicker reads as a comparator, not a glitch.
-export function blinkFilm(ctx, at) {
+// All the marks of one photograph, moved into its scene rectangle.
+export function paintMarks(ctx, session, side, clock) {
+  const rect = sceneRect(side);
+  const { state } = session;
   ctx.save();
-  ctx.globalAlpha = 0.08 + 0.04 * Math.sin(at * 40);
-  ctx.fillStyle = '#a8d6ff';
-  ctx.fillRect(0, 0, SCENE.w, SCENE.h);
-  ctx.globalAlpha = 0.16;
-  ctx.fillStyle = '#e8f4ff';
-  const y = ((at * 260) % (SCENE.h + 60)) - 30;
-  ctx.fillRect(0, y, SCENE.w, 10);
+  ctx.translate(rect.x, rect.y);
+  for (const mark of state.marks) {
+    if (mark.plate !== state.plateIndex) continue;
+    ringNumber(ctx, mark.x, mark.y, mark.r, mark.number, mark.at, clock);
+  }
+  if (session.hintOn() && state.hint && state.hint.plate === state.plateIndex) {
+    const glow = 0.5 + 0.5 * Math.sin(clock * 6);
+    hintRing(ctx, state.hint.x, state.hint.y, state.hint.r, glow, clock);
+  }
+  for (const b of state.bursts) burst(ctx, b.x, b.y, clock - b.at);
+  for (const m of state.misses) {
+    if (m.side !== side) continue;
+    missCross(ctx, m.x, m.y, clock - (m.until - 0.7));
+  }
   ctx.restore();
 }
 
-// Hover/crosshair ring on whichever print the pointer is over.
-export function cursorRing(ctx, x, y, at) {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(244,193,90,0.75)';
-  ctx.lineWidth = 1.4;
-  ctx.setLineDash([3, 4]);
-  ctx.lineDashOffset = at * 10;
-  ctx.beginPath();
-  ctx.arc(x, y, 11, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
+export function markCount(session) {
+  const { state } = session;
+  return state.marks.filter((m) => m.plate === state.plateIndex).length;
+}
+
+export function clockForMeter(seconds) {
+  return clockText(seconds);
 }

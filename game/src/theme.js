@@ -1,158 +1,96 @@
-// theme.js — the plate room's palettes and lettering.
-//
-// Three exposures of one harbour: dusk (warm gold over rose), blue hour (cold
-// indigo over teal) and last light (plum sky, a last copper band at the horizon).
-// The scene painter reads only the fields of a palette, so a plate is a palette
-// plus a list of slips. The frame around the prints uses ROOM, which never
-// changes between plates.
+// theme.js — the plate room's palette, its lettering and the small drawing
+// helpers the header, the prints and the footer share. Nothing here touches
+// the harbour: the photographs have their own palettes in content.js.
 
-export const INK = '#160f1c';
-
-export const ROOM = {
-  board: '#0d0a12',
-  panel: '#191423',
-  panelLit: '#221a2f',
-  edge: '#3a2e4c',
-  brass: '#c9a15a',
-  brassLit: '#f0cf8a',
-  paper: '#f3e5c6',
-  paperEdge: '#cdb98d',
-  chalk: '#f6ecd6',
-  muted: '#8d7fa0',
-  dim: '#655a78',
-  red: '#e0564a',
-  green: '#7fc08a',
-  gold: '#f2b64c',
+export const UI = {
+  ink: '#171220',
+  paper: '#f3e8ce',
+  cream: '#efe2c4',
+  panel: '#1a1424',
+  panelDeep: '#120d19',
+  panelLift: '#251b31',
+  gold: '#e9b95a',
+  goldDim: '#8d6f38',
+  amber: '#f0c56f',
+  red: '#c9482f',
+  green: '#7fb069',
+  text: '#e9ddc6',
+  dim: '#a08fb2',
+  faint: '#6d5f7d',
+  mount: '#f4ead2',
+  mountEdge: '#c9b68d',
+  strip: '#e5d4ad',
+  stripInk: '#2a2130',
 };
 
-export const LETTERS = {
-  display: '"Georgia", "DejaVu Serif", "Liberation Serif", serif',
-  mono: '"DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace',
+export const FONTS = {
+  masthead: '700 34px Georgia, "Times New Roman", serif',
+  banner: '700 27px Georgia, "Times New Roman", serif',
+  bannerSub: '13px "Courier New", monospace',
+  big: '700 30px Georgia, "Times New Roman", serif',
+  chip: '700 12px "Courier New", monospace',
+  chipSmall: '700 9px "Courier New", monospace',
+  ui: '600 13px "Helvetica Neue", Arial, sans-serif',
+  uiSmall: '600 11px "Helvetica Neue", Arial, sans-serif',
+  mono: '20px "Courier New", monospace',
+  monoSmall: '12px "Courier New", monospace',
+  label: '700 10px "Courier New", monospace',
+  badge: '700 11px "Courier New", monospace',
+  casebook: '13px "Courier New", monospace',
 };
 
-const DUSK = {
-  palette: 'dusk',
-  sky: ['#2b1a46', '#6c2f56', '#b64e55', '#ec8c4c', '#ffcf80'],
-  cloud: '#8f4262',
-  cloudLit: '#d2766a',
-  star: '#ffe9b8',
-  moon: '#ffd98a',
-  moonShade: '#e8a95a',
-  haze: 'rgba(255,206,146,0.42)',
-  land: '#3a2340',
-  landLit: '#573349',
-  stone: '#6b4554',
-  stoneLit: '#9a6a6c',
-  stoneDark: '#4b2c3e',
-  mortar: '#3d2334',
-  water: ['#4a2f5c', '#5c3565', '#74406a', '#9a5068'],
-  ripple: '#ffbc78',
-  reflection: 'rgba(255,196,120,0.55)',
-  wood: '#8a4b3a',
-  woodLit: '#bf7a52',
-  woodDark: '#5c3026',
-  cream: '#f7e7c3',
-  red: '#d9503f',
-  teal: '#3f9c8d',
-  green: '#86a855',
-  gold: '#ffc35c',
-  lamp: '#ffe6a1',
-  window: '#ffd27d',
-  sail: '#f7e7c3',
-  hull: '#5b3040',
-  glow: 'rgba(255,208,124,0.42)',
-  board: '#22303a',
-};
-
-const BLUE_HOUR = {
-  palette: 'blueHour',
-  sky: ['#08122c', '#122a56', '#1e4b7c', '#3d7f99', '#8fc4c4'],
-  cloud: '#22456f',
-  cloudLit: '#4d7d9c',
-  star: '#eaf4ff',
-  moon: '#e6f0fb',
-  moonShade: '#b6cbe4',
-  haze: 'rgba(196,226,238,0.4)',
-  land: '#101f38',
-  landLit: '#1d3550',
-  stone: '#3d5266',
-  stoneLit: '#68809a',
-  stoneDark: '#26384a',
-  mortar: '#1a2a3a',
-  water: ['#0f2338', '#153049', '#1c3d58', '#2a5168'],
-  ripple: '#9ad3e4',
-  reflection: 'rgba(190,226,240,0.5)',
-  wood: '#5d4136',
-  woodLit: '#8d6448',
-  woodDark: '#3c2a26',
-  cream: '#e8e6d4',
-  red: '#a8453c',
-  teal: '#3d8f92',
-  green: '#5f8a6a',
-  gold: '#d8c37a',
-  lamp: '#fff1c2',
-  window: '#f7d68c',
-  sail: '#e8e6d4',
-  hull: '#2c3f52',
-  glow: 'rgba(255,226,150,0.4)',
-  board: '#1a2733',
-};
-
-const LAST_LIGHT = {
-  palette: 'lastLight',
-  sky: ['#280d2c', '#571b43', '#9b3150', '#d96a4d', '#f7b36a'],
-  cloud: '#742b4c',
-  cloudLit: '#b0555c',
-  star: '#ffe2c4',
-  moon: '#ffd9a0',
-  moonShade: '#dfa065',
-  haze: 'rgba(255,178,120,0.38)',
-  land: '#2c1229',
-  landLit: '#47203a',
-  stone: '#553142',
-  stoneLit: '#82545c',
-  stoneDark: '#3a1f31',
-  mortar: '#2c1727',
-  water: ['#30123a', '#3d1a44', '#522349', '#732d4c'],
-  ripple: '#f2a35c',
-  reflection: 'rgba(242,163,92,0.55)',
-  wood: '#6f3a30',
-  woodLit: '#a35f42',
-  woodDark: '#45231f',
-  cream: '#f2dcb4',
-  red: '#c24338',
-  teal: '#34827c',
-  green: '#6e8f4c',
-  gold: '#f7b155',
-  lamp: '#ffe0a0',
-  window: '#ffc77e',
-  sail: '#f2dcb4',
-  hull: '#48222f',
-  glow: 'rgba(255,190,110,0.4)',
-  board: '#1d2a30',
-};
-
-export const PALETTES = { dusk: DUSK, blueHour: BLUE_HOUR, lastLight: LAST_LIGHT };
-
-export function paletteFor(name) {
-  return PALETTES[name] || DUSK;
+// A rounded rectangle path, filled and/or stroked by the caller.
+export function roundRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
 }
 
-// Draws text with a fixed gap between letters, the way the frame's small caps
-// are set. Alignment is measured from the drawn width, never guessed.
-export function spaced(ctx, text, x, y, gap, align = 'left') {
-  const widths = [];
-  let total = 0;
-  for (const ch of text) {
-    const w = ctx.measureText(ch).width;
-    widths.push(w);
-    total += w + gap;
-  }
-  total -= gap;
-  let cursor = align === 'right' ? x - total : align === 'center' ? x - total / 2 : x;
-  for (let i = 0; i < widths.length; i += 1) {
-    ctx.fillText(text[i], cursor, y);
-    cursor += widths[i] + gap;
-  }
-  return total;
+// One line of lettering: font, colour, baseline at y.
+export function write(ctx, str, x, y, font, color, align = 'left', baseline = 'alphabetic') {
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(str, x, y);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
 }
+
+// The same line drawn as ink with a paper face, for the print labels.
+export function inkWrite(ctx, str, x, y, font, color, outline, align = 'left') {
+  ctx.font = font;
+  ctx.textAlign = align;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = outline;
+  ctx.strokeText(str, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+  ctx.textAlign = 'left';
+}
+
+export function comma(n) {
+  return Math.round(n).toLocaleString('en-US');
+}
+
+// The dawn meter's clock, in m:ss and never negative.
+export function clockText(seconds) {
+  const whole = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+// A 0..1 sine for the hint ring, the title band and the low-dawn warning.
+export function pulse(clock, speed = 1) {
+  return 0.5 + 0.5 * Math.sin(clock * Math.PI * 2 * speed);
+}
+
+export const ROMAN = ['I', 'II', 'III'];

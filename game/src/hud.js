@@ -1,558 +1,402 @@
-// hud.js — the frame around the two prints: header, mounts, footer, bands.
-//
-// The board is drawn at 1280x800 with an 88 px header, two 592x553 prints and a
-// 126 px footer. Nothing here changes the rules; every number comes from the
-// session's snapshot and every rectangle from layout.js. Title, cleared and
-// ending cards speak in the footer band, never over the photographs.
+// hud.js — the plate room's frame: the header with its ladder, counter, dawn
+// meter and score; the two mounted prints with their label strips; and the
+// 140 px footer band that carries the casebook, the two tools and the words
+// the game needs to say. Nothing here speaks over a photograph.
 
-import { ROOM, LETTERS, spaced, INK } from './theme.js';
-import { PLATES, SLIP_TOTAL } from './content.js';
+import { PLATES, TOTAL_SLIPS } from './content.js';
+import { paintScene, SCENE } from './scene.js';
+import { paintMarks } from './marks.js';
 import {
-  BOARD,
-  HEADER,
-  PRINT,
-  PRINTS,
-  FOOTER,
-  TOOLS,
-  TOOL_PIPS,
-  LEGEND,
-  CASEBOOK,
-  sceneRect,
+  BOARD, PRINTS, PRINT_W, PRINT_H, SCENE_W, SCENE_H, LABEL_H, BUTTONS,
+  printRect, sceneRect, labelRect,
 } from './layout.js';
-import { ringMark, burst, hintRing, missCross, blinkFilm, cursorRing } from './marks.js';
+import { UI, FONTS, roundRect, write, comma, clockText, pulse, ROMAN } from './theme.js';
+import { HINTS_PER_RUN } from './session.js';
 
-const GOLD = ROOM.gold;
-const CHALK = ROOM.chalk;
+const TIMES = [
+  ['19:42', '19:45'],
+  ['20:16', '20:19'],
+  ['20:51', '20:54'],
+];
 
-function label(ctx, text, x, y, size, colour, font = LETTERS.mono, weight = '600', align = 'left') {
-  ctx.font = `${weight} ${size}px ${font}`;
-  ctx.fillStyle = colour;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text, x, y);
+// One offscreen canvas per print per plate, painted once and blitted. The
+// right-hand print is the left one with each slip's branch drawn differently.
+export function createPrintCache() {
+  return PLATES.map((plate) => {
+    const build = (right) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = SCENE_W;
+      canvas.height = SCENE_H;
+      paintScene(canvas.getContext('2d'), plate, right);
+      return canvas;
+    };
+    return { left: build(false), right: build(true) };
+  });
 }
 
-function smallCaps(ctx, text, x, y, size, gap, colour, align = 'left') {
-  ctx.font = `600 ${size}px ${LETTERS.mono}`;
-  ctx.fillStyle = colour;
-  ctx.textBaseline = 'alphabetic';
-  return spaced(ctx, text, x, y, gap, align);
+function boardBackdrop(ctx, clock) {
+  ctx.fillStyle = UI.panelDeep;
+  ctx.fillRect(0, 0, BOARD.w, BOARD.h);
+  const wash = ctx.createRadialGradient(640, 330, 80, 640, 360, 760);
+  wash.addColorStop(0, '#251c32');
+  wash.addColorStop(1, '#100c17');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, BOARD.w, BOARD.h);
+  ctx.strokeStyle = 'rgba(233,185,90,0.10)';
+  ctx.lineWidth = 1;
+  for (let y = 104; y < BOARD.footerTop; y += 26) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(BOARD.w, y);
+    ctx.stroke();
+  }
+  // A slow film grain of faint specks, so the dark ground is not a dead flat.
+  ctx.fillStyle = 'rgba(240,226,192,0.045)';
+  for (let i = 0; i < 90; i += 1) {
+    const x = (i * 197 + 41) % BOARD.w;
+    const y = (i * 113 + 67) % BOARD.h;
+    ctx.fillRect(x, y, 1.4, 1.4);
+  }
+  void clock;
 }
 
-function clockText(seconds) {
-  const s = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function drawTitle(ctx) {
+function drawHeader(ctx, session) {
+  const { state } = session;
   ctx.save();
-  ctx.font = `700 26px ${LETTERS.display}`;
-  ctx.fillStyle = ROOM.paper;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText('SECOND LIGHT', 26, 40);
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.brass;
-  spaced(ctx, 'THE HARBOUR CASEBOOK', 28, 58, 2.2);
-  ctx.fillStyle = ROOM.dim;
-  spaced(ctx, 'THREE PLATES · 23 SLIPS', 28, 74, 1.4);
+  ctx.fillStyle = UI.panel;
+  ctx.fillRect(0, 0, BOARD.w, BOARD.header);
+  ctx.strokeStyle = UI.goldDim;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, BOARD.header - 0.5);
+  ctx.lineTo(BOARD.w, BOARD.header - 0.5);
+  ctx.stroke();
+
+  write(ctx, 'SECOND LIGHT', 24, 38, FONTS.masthead, UI.paper);
+  write(ctx, 'THE PLATE ROOM · ONE HARBOUR, THREE EXPOSURES', 25, 58, FONTS.label, UI.dim);
+  ctx.fillStyle = 'rgba(233,185,90,0.5)';
+  ctx.fillRect(24, 66, 250, 1.5);
+
+  // The plate ladder: three chips, the current one lit, cleared ones green.
+  write(ctx, 'THE THREE PLATES', 306, 20, FONTS.label, UI.dim);
+  for (let i = 0; i < PLATES.length; i += 1) {
+    const x = 306 + i * 82;
+    const y = 26;
+    const w = 74;
+    const h = 34;
+    const isCurrent = i === state.plateIndex && state.phase !== 'won';
+    const done = state.cleared[i];
+    roundRect(ctx, x, y, w, h, 4);
+    ctx.fillStyle = done ? 'rgba(127,176,105,0.22)' : isCurrent ? 'rgba(233,185,90,0.22)' : 'rgba(255,255,255,0.03)';
+    ctx.fill();
+    ctx.strokeStyle = done ? UI.green : isCurrent ? UI.gold : 'rgba(200,180,220,0.18)';
+    ctx.lineWidth = isCurrent ? 2 : 1.2;
+    ctx.stroke();
+    write(ctx, `PLATE ${ROMAN[i]}`, x + w / 2, y + 15, FONTS.chip, done ? UI.green : isCurrent ? UI.amber : UI.faint, 'center');
+    write(ctx, done ? 'CLEARED' : isCurrent ? 'IN HAND' : 'WAITING', x + w / 2, y + 28, FONTS.label, done ? UI.green : isCurrent ? UI.gold : 'rgba(160,143,178,0.7)', 'center');
+  }
+
+  // The counter that belongs to the plates: slips left on this one, found, named.
+  const left = session.unfound().length;
+  const found = state.found[state.plateIndex].length;
+  const plateCount = PLATES[state.plateIndex].slips.length;
+  write(ctx, `${left} SLIP${left === 1 ? '' : 'S'} LEFT`, 578, 44, FONTS.big, left === 0 ? UI.green : UI.paper);
+  write(ctx, `${found} OF ${plateCount} FOUND · ${state.named} OF ${TOTAL_SLIPS} NAMED`, 580, 64, FONTS.uiSmall, UI.dim);
+
+  // The dawn meter: a bar that drains from the right with its clock beneath it.
+  const meterX = 800;
+  const meterW = 222;
+  const meterY = 44;
+  write(ctx, 'DAWN METER', meterX, 20, FONTS.label, UI.dim);
+  write(ctx, 'TILL DAWN', meterX + meterW, 20, FONTS.label, UI.faint, 'right');
+  roundRect(ctx, meterX, meterY, meterW, 13, 6);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(233,185,90,0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const frac = Math.max(0, Math.min(1, state.secondsLeft / state.secondsMax));
+  const low = frac < 0.25;
+  const warn = low ? 0.55 + 0.45 * pulse(state.time, 1.6) : 1;
+  if (frac > 0) {
+    ctx.save();
+    roundRect(ctx, meterX, meterY, meterW, 13, 6);
+    ctx.clip();
+    const grad = ctx.createLinearGradient(meterX, 0, meterX + meterW, 0);
+    grad.addColorStop(0, low ? '#a83a2a' : '#8d5a2c');
+    grad.addColorStop(1, low ? UI.red : UI.amber);
+    ctx.globalAlpha = warn;
+    ctx.fillStyle = grad;
+    ctx.fillRect(meterX, meterY, meterW * frac, 13);
+    ctx.restore();
+  }
+  for (let i = 1; i < 7; i += 1) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(meterX + (meterW / 7) * i, meterY + 1);
+    ctx.lineTo(meterX + (meterW / 7) * i, meterY + 12);
+    ctx.stroke();
+  }
+  write(ctx, 'LEFT', meterX, 79, FONTS.label, UI.dim);
+  write(ctx, clockText(state.secondsLeft), meterX + meterW, 82, FONTS.mono, low ? UI.red : UI.text, 'right');
+
+  // Score and streak, right-aligned in the last column.
+  write(ctx, 'SCORE', 1256, 20, FONTS.label, UI.dim, 'right');
+  write(ctx, comma(state.score), 1256, 46, FONTS.big, UI.amber, 'right');
+  const streakText = state.streak > 0 ? `STREAK ×${state.streak}` : 'NO STREAK';
+  write(ctx, streakText, 1256, 66, FONTS.uiSmall, state.streak >= 3 ? UI.gold : UI.dim, 'right');
   ctx.restore();
 }
 
-function drawLadder(ctx, S) {
-  const x0 = 290;
-  const w = 96;
-  const gap = 6;
-  for (let i = 0; i < PLATES.length; i += 1) {
-    const x = x0 + i * (w + gap);
-    const done = S.found[i].length === PLATES[i].slips.length;
-    const current = i === S.plate;
-    ctx.fillStyle = done ? 'rgba(127,192,138,0.13)' : current ? 'rgba(242,182,76,0.14)' : 'rgba(255,255,255,0.03)';
-    ctx.fillRect(x, 14, w, 44);
-    ctx.strokeStyle = done ? ROOM.green : current ? GOLD : ROOM.edge;
-    ctx.lineWidth = current ? 2 : 1;
-    ctx.strokeRect(x + 0.5, 14.5, w - 1, 43);
-    ctx.textAlign = 'center';
-    ctx.font = `700 16px ${LETTERS.display}`;
-    ctx.fillStyle = done ? ROOM.green : current ? ROOM.brassLit : ROOM.dim;
-    ctx.fillText(`PLATE ${PLATES[i].numeral}`, x + w / 2, 36);
-    ctx.font = `600 9px ${LETTERS.mono}`;
-    ctx.fillStyle = done ? ROOM.green : current ? GOLD : ROOM.dim;
-    const tag = done ? 'CLEARED' : !current ? 'SEALED' : S.phase === 'title' ? 'READY' : S.phase === 'held' ? 'HELD' : 'HUNTING';
-    spaced(ctx, tag, x + w / 2, 50, 1.4, 'center');
-    ctx.textAlign = 'left';
-  }
-}
+function drawMount(ctx, side, plate, session, cache, clock) {
+  const rect = printRect(side);
+  const scene = sceneRect(side);
+  const label = labelRect(side);
 
-function drawCounter(ctx, S, snap) {
-  const x = 612;
-  ctx.font = `700 46px ${LETTERS.display}`;
-  ctx.fillStyle = snap.slipsLeft === 0 ? ROOM.green : CHALK;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(String(snap.slipsLeft), x, 52);
-  const nw = ctx.measureText(String(snap.slipsLeft)).width;
-  ctx.font = `700 17px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.brass;
-  spaced(ctx, 'SLIPS LEFT', x + nw + 12, 50, 1.6);
-  const m = PLATES[S.plate].slips.length;
-  ctx.font = `600 11px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.muted;
-  ctx.fillText(`${snap.foundPerPlate[S.plate]} OF ${m} FOUND`, x + 2, 71);
-  ctx.fillStyle = GOLD;
-  ctx.fillText(`${snap.named} OF ${SLIP_TOTAL} NAMED`, x + 96, 71);
-  // A tiny slip tracker strip under the count.
-  const total = m;
-  const cell = 8;
-  for (let i = 0; i < total; i += 1) {
-    const on = i < snap.foundPerPlate[S.plate];
-    ctx.fillStyle = on ? GOLD : 'rgba(255,255,255,0.14)';
-    ctx.fillRect(x + i * (cell + 3), 77, cell, 3);
-  }
-}
-
-function drawScore(ctx, snap) {
-  const x = 868;
-  ctx.textAlign = 'left';
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.muted;
-  spaced(ctx, 'SCORE', x, 26, 2);
-  ctx.font = `700 27px ${LETTERS.display}`;
-  ctx.fillStyle = CHALK;
-  ctx.fillText(snap.score.toLocaleString('en-US'), x, 53);
-  ctx.font = `600 11px ${LETTERS.mono}`;
-  ctx.fillStyle = snap.streak > 1 ? GOLD : ROOM.muted;
-  ctx.fillText(`STREAK ×${snap.streak}`, x, 71);
-  ctx.fillStyle = ROOM.dim;
-  ctx.fillText(`BEST ×${snap.bestStreak}`, x + 96, 71);
-}
-
-function drawMeter(ctx, S, snap) {
-  const x = 1044;
-  const w = 208;
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.muted;
-  spaced(ctx, 'DAWN', x, 26, 2);
-  ctx.textAlign = 'right';
-  ctx.font = `700 17px ${LETTERS.mono}`;
-  const low = snap.clock <= 25;
-  ctx.fillStyle = low ? ROOM.red : CHALK;
-  ctx.fillText(clockText(snap.clock), x + w, 28);
-  ctx.textAlign = 'left';
-  // The trough.
-  ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  ctx.fillRect(x, 36, w, 15);
-  const capacity = 120 + 20 * S.plate + (snap.phase === 'cleared' ? 20 : 0);
-  const k = Math.max(0, Math.min(1, snap.clock / capacity));
-  const grad = ctx.createLinearGradient(x, 0, x + w, 0);
-  if (low) {
-    grad.addColorStop(0, '#a8322f');
-    grad.addColorStop(1, '#e0564a');
-  } else {
-    grad.addColorStop(0, '#c9a15a');
-    grad.addColorStop(0.6, '#f2b64c');
-    grad.addColorStop(1, '#ffe0a0');
-  }
-  ctx.fillStyle = grad;
-  ctx.fillRect(x, 36, w * k, 15);
-  // Twenty-second ticks.
-  for (let t = 20; t < capacity; t += 20) {
-    const tx = x + (w * t) / capacity;
-    ctx.fillStyle = 'rgba(13,10,18,0.45)';
-    ctx.fillRect(tx, 36, 1.4, 15);
-  }
-  ctx.strokeStyle = ROOM.edge;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, 36.5, w - 1, 14);
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.dim;
-  ctx.fillText('120 s + 20 A PLATE', x, 70);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = ROOM.muted;
-  const running = S.phase === 'hunt' ? 'DRAINING' : S.phase === 'held' ? 'PLATES HELD' : 'STOPPED';
-  ctx.fillText(running, x + w, 70);
-  ctx.textAlign = 'left';
-}
-
-function drawHeader(ctx, S, snap) {
-  ctx.fillStyle = ROOM.panel;
-  ctx.fillRect(HEADER.x, HEADER.y, HEADER.w, HEADER.h);
-  ctx.fillStyle = 'rgba(255,255,255,0.03)';
-  ctx.fillRect(0, 0, HEADER.w, 30);
-  ctx.fillStyle = ROOM.edge;
-  ctx.fillRect(0, HEADER.h - 2, HEADER.w, 2);
-  ctx.fillStyle = GOLD;
-  ctx.fillRect(0, HEADER.h - 2, HEADER.w, 0.6);
-  // Brass rules between the blocks.
-  for (const rx of [276, 596, 848, 1030]) {
-    ctx.fillStyle = 'rgba(201,161,90,0.16)';
-    ctx.fillRect(rx, 18, 1, 54);
-  }
-  drawTitle(ctx);
-  drawLadder(ctx, S);
-  drawCounter(ctx, S, snap);
-  drawScore(ctx, snap);
-  drawMeter(ctx, S, snap);
-}
-
-// The cream mount, the painted scene and the label strip under it.
-function drawMount(ctx, i) {
-  const p = PRINTS[i];
+  // The paper mount, lifted a little off the board by its own shadow.
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
   ctx.shadowBlur = 16;
   ctx.shadowOffsetY = 5;
-  ctx.fillStyle = ROOM.paper;
-  ctx.fillRect(p.x, p.y, PRINT.w, PRINT.h);
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 3);
+  ctx.fillStyle = UI.mount;
+  ctx.fill();
   ctx.restore();
-  ctx.strokeStyle = ROOM.paperEdge;
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 3);
+  ctx.strokeStyle = UI.mountEdge;
   ctx.lineWidth = 1;
-  ctx.strokeRect(p.x + 0.5, p.y + 0.5, PRINT.w - 1, PRINT.h - 1);
-  const s = sceneRect(i);
-  ctx.strokeStyle = 'rgba(22,15,28,0.55)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(s.x - 0.5, s.y - 0.5, s.w + 1, s.h + 1);
-}
+  ctx.stroke();
 
-function drawPrintLabel(ctx, i, plate) {
-  const p = PRINTS[i];
-  const y = p.y + PRINT.h - 20;
-  const later = i === 1;
-  ctx.font = `700 11px ${LETTERS.mono}`;
-  ctx.fillStyle = INK;
-  ctx.textAlign = 'left';
-  ctx.fillText(p.tag, p.x + 12, y);
-  const w = ctx.measureText(p.tag).width;
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = '#5a4a35';
-  ctx.fillText(`· ${p.caption}`, p.x + 12 + w + 4, y);
-  // Which plate this mount holds, named in the middle of its strip.
-  ctx.textAlign = 'center';
-  ctx.font = `700 9px ${LETTERS.mono}`;
-  ctx.fillStyle = '#7a6242';
-  spaced(ctx, `PLATE ${plate.numeral} · ${plate.exposure}`, p.x + PRINT.w / 2, y, 1.4, 'center');
-  // Timestamp: three minutes later on print B.
-  const [hh, mm] = plate.stamp.split(':').map(Number);
-  const stamp = later ? `${String(hh).padStart(2, '0')}:${String(mm + 3).padStart(2, '0')}` : plate.stamp;
-  ctx.textAlign = 'right';
-  ctx.font = `700 11px ${LETTERS.mono}`;
-  ctx.fillStyle = '#403526';
-  ctx.fillText(stamp, p.x + PRINT.w - 12, y);
-  ctx.textAlign = 'left';
-}
+  const pair = cache[plate];
+  const source = side === 0 ? pair.left : pair.right;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(scene.x, scene.y, SCENE_W, SCENE_H);
+  ctx.clip();
+  ctx.drawImage(source, scene.x, scene.y);
+  if (side === 1 && session.blinkOn()) {
+    // The blink comparator: right print shows the left print's content, with
+    // a flicker so the eye catches what jumped.
+    const flick = Math.floor(clock * 14) % 4;
+    ctx.globalAlpha = flick === 3 ? 0.35 : 1;
+    ctx.drawImage(pair.left, scene.x, scene.y);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = flick % 2 ? 'rgba(255,240,200,0.07)' : 'rgba(0,0,0,0.10)';
+    ctx.fillRect(scene.x, scene.y, SCENE_W, SCENE_H);
+  }
+  ctx.restore();
 
-function drawMarks(ctx, S, plates, at, hover, session) {
-  const found = S.found;
-  for (let i = 0; i < 2; i += 1) {
-    const s = sceneRect(i);
+  paintMarks(ctx, session, side, clock);
+
+  // Held: the plates are covered, and the dawn meter is stopped meanwhile.
+  if (session.state.held) {
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(s.x, s.y, s.w, s.h);
+    roundRect(ctx, scene.x, scene.y, SCENE_W, SCENE_H, 2);
+    ctx.fillStyle = 'rgba(12,9,17,0.90)';
+    ctx.fill();
     ctx.clip();
-    ctx.translate(s.x, s.y);
-    const rows = found[S.plate];
-    const times = S.foundAt ? S.foundAt[S.plate] : [];
-    for (let k = 0; k < rows.length; k += 1) {
-      const index = rows[k];
-      const slip = PLATES[S.plate].slips[index];
-      const born = times[k] === undefined ? 0 : times[k];
-      ringMark(ctx, slip.x, slip.y, numberFor(S.plate, index), at, born);
-      burst(ctx, slip.x, slip.y, at, born);
-    }
-    const hint = session && session.hintSlip ? session.hintSlip() : null;
-    if (hint) {
-      const slip = PLATES[S.plate].slips[hint.slip];
-      hintRing(ctx, slip.x, slip.y, at);
-    }
-    if (S.lastMiss && S.lastMiss.plate === S.plate) {
-      const born = S.lastMiss.at;
-      if (at - born < 1) missCross(ctx, S.lastMiss.x, S.lastMiss.y, at, born);
-    }
-    if (hover && hover.print === i) cursorRing(ctx, hover.sx, hover.sy, at);
-    ctx.restore();
-  }
-}
-
-// Slip numbers run 1..23 across the plates; this mirrors session.slipNumber.
-function numberFor(plate, index) {
-  let n = 1;
-  for (let p = 0; p < plate; p += 1) n += PLATES[p].slips.length;
-  return n + index;
-}
-
-function drawPrints(ctx, session, plates, at, hover) {
-  const S = session.state;
-  const blink = session.blinking();
-  for (let i = 0; i < 2; i += 1) {
-    drawMount(ctx, i);
-    const s = sceneRect(i);
-    // Print B holds the print A image while the comparator blinks.
-    const src = i === 1 && blink ? plates.left : i === 0 ? plates.left : plates.right;
-    ctx.drawImage(src, s.x, s.y, s.w, s.h);
-    if (i === 1 && blink) {
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      blinkFilm(ctx, at);
-      ctx.restore();
-    }
-    drawPrintLabel(ctx, i, PLATES[S.plate]);
-    if (i === 1 && blink) {
-      ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = 'rgba(232,244,255,0.85)';
-      ctx.fillRect(10, 10, 118, 20);
-      ctx.fillStyle = '#0d1a26';
-      ctx.font = `700 10px ${LETTERS.mono}`;
-      ctx.fillText('BLINK · SAME MINUTE', 16, 24);
-      ctx.restore();
-    }
-  }
-  // Plates held: the prints are covered so a pause never buys a look.
-  if (S.phase === 'held') {
-    ctx.save();
-    ctx.fillStyle = 'rgba(13,10,18,0.9)';
-    for (let i = 0; i < 2; i += 1) {
-      const p = PRINTS[i];
-      ctx.fillRect(p.x, p.y, PRINT.w, PRINT.h);
-    }
-    ctx.textAlign = 'center';
-    ctx.font = `700 24px ${LETTERS.display}`;
-    ctx.fillStyle = ROOM.brassLit;
-    spaced(ctx, 'PLATES HELD', BOARD.w / 2, 420, 6, 'center');
-    ctx.font = `600 11px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.muted;
-    spaced(ctx, 'THE DAWN METER IS STOPPED · P TO GO ON', BOARD.w / 2, 446, 1.6, 'center');
-    ctx.textAlign = 'left';
-    ctx.restore();
-  }
-}
-
-function drawCasebook(ctx, S) {
-  smallCaps(ctx, 'CASEBOOK', CASEBOOK.x, CASEBOOK.y + 10, 10, 2.4, ROOM.brass);
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.dim;
-  ctx.textAlign = 'right';
-  ctx.fillText('THE LAST FOUR FINDS', CASEBOOK.x + CASEBOOK.w, CASEBOOK.y + 10);
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(201,161,90,0.25)';
-  ctx.fillRect(CASEBOOK.x, CASEBOOK.y + 17, CASEBOOK.w, 1);
-  const rows = S.casebook.slice(-CASEBOOK.rows);
-  if (!rows.length) {
-    ctx.font = `400 11px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.dim;
-    ctx.fillText('Nothing named yet. A ring on both prints writes the name here.', CASEBOOK.x, CASEBOOK.y + 42);
-    return;
-  }
-  for (let r = 0; r < rows.length; r += 1) {
-    const e = rows[r];
-    const y = CASEBOOK.y + 38 + r * CASEBOOK.rowH;
-    const fresh = r === rows.length - 1;
-    if (fresh) {
-      ctx.fillStyle = 'rgba(242,182,76,0.1)';
-      ctx.fillRect(CASEBOOK.x - 6, y - 13, CASEBOOK.w + 8, 18);
-    }
-    ctx.font = `700 12px ${LETTERS.mono}`;
-    ctx.fillStyle = fresh ? GOLD : ROOM.brass;
-    ctx.fillText(String(e.number).padStart(2, '0'), CASEBOOK.x, y);
-    ctx.font = `600 11px ${LETTERS.mono}`;
-    ctx.fillStyle = fresh ? ROOM.paper : ROOM.muted;
-    ctx.fillText(`PLATE ${e.plate}`, CASEBOOK.x + 26, y);
-    ctx.font = `400 13px ${LETTERS.mono}`;
-    ctx.fillStyle = fresh ? ROOM.paper : '#c3b6d2';
-    ctx.fillText(e.name, CASEBOOK.x + 96, y);
-    ctx.textAlign = 'right';
-    ctx.font = `700 11px ${LETTERS.mono}`;
-    ctx.fillStyle = fresh ? GOLD : ROOM.dim;
-    ctx.fillText(`+${e.gain}`, CASEBOOK.x + CASEBOOK.w - 46, y);
-    ctx.textAlign = 'left';
-  }
-}
-
-function toolButton(ctx, rect, title, keycap, sub, enabled, lit) {
-  ctx.fillStyle = enabled ? (lit ? 'rgba(242,182,76,0.2)' : 'rgba(255,255,255,0.06)') : 'rgba(255,255,255,0.025)';
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.strokeStyle = enabled ? (lit ? GOLD : ROOM.edge) : 'rgba(58,46,76,0.55)';
-  ctx.lineWidth = enabled ? 1.4 : 1;
-  ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1);
-  ctx.textAlign = 'left';
-  ctx.font = `700 13px ${LETTERS.mono}`;
-  ctx.fillStyle = enabled ? ROOM.paper : ROOM.dim;
-  ctx.fillText(title, rect.x + 12, rect.y + 17);
-  ctx.font = `700 10px ${LETTERS.mono}`;
-  ctx.fillStyle = enabled ? GOLD : ROOM.dim;
-  ctx.fillText(keycap, rect.x + 12, rect.y + 31);
-  ctx.textAlign = 'right';
-  ctx.font = `600 10px ${LETTERS.mono}`;
-  ctx.fillStyle = enabled ? ROOM.muted : ROOM.dim;
-  ctx.fillText(sub, rect.x + rect.w - 12, rect.y + 25);
-  ctx.textAlign = 'left';
-}
-
-function drawTools(ctx, session, snap) {
-  const S = session.state;
-  const live = S.phase === 'hunt';
-  toolButton(ctx, TOOLS.hint, 'HINT', '[H]', `−8 S · ${snap.hintsLeft} LEFT`, live && snap.hintsLeft > 0, Boolean(S.hint));
-  toolButton(ctx, TOOLS.blink, 'BLINK', '[B]', '−2 S · FLICK BACK', live, session.blinking());
-  // Hint pips: three brass pips, spent ones hollow.
-  for (let i = 0; i < 3; i += 1) {
-    const x = TOOL_PIPS.x + i * TOOL_PIPS.gap;
-    ctx.beginPath();
-    ctx.arc(x, TOOL_PIPS.y, TOOL_PIPS.r, 0, Math.PI * 2);
-    if (i < snap.hintsLeft) {
-      ctx.fillStyle = GOLD;
-      ctx.fill();
-    } else {
-      ctx.strokeStyle = ROOM.dim;
-      ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(233,185,90,0.30)';
+    ctx.lineWidth = 1;
+    for (let i = -SCENE_H; i < SCENE_W; i += 22) {
+      ctx.beginPath();
+      ctx.moveTo(scene.x + i, scene.y + SCENE_H);
+      ctx.lineTo(scene.x + i + SCENE_H, scene.y);
       ctx.stroke();
     }
+    write(ctx, 'PLATES HELD', scene.x + SCENE_W / 2, scene.y + SCENE_H / 2 - 6, FONTS.banner, UI.amber, 'center');
+    write(ctx, 'THE DAWN METER IS STOPPED · P TO GO ON', scene.x + SCENE_W / 2, scene.y + SCENE_H / 2 + 22, FONTS.label, UI.dim, 'center');
+    ctx.restore();
   }
-  ctx.font = `600 9px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.dim;
-  ctx.fillText('HINTS', TOOL_PIPS.x + 60, TOOL_PIPS.y + 3);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = ROOM.muted;
-  ctx.fillText(`BLINKS USED ${snap.blinkUsed}`, TOOLS.blink.x + TOOLS.blink.w - 12, TOOL_PIPS.y + 3);
-  ctx.textAlign = 'left';
+
+  // The label strip: which print this is, and the two timestamps.
+  ctx.fillStyle = UI.strip;
+  ctx.fillRect(label.x, label.y, label.w, LABEL_H);
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(label.x, label.y + 0.5);
+  ctx.lineTo(label.x + label.w, label.y + 0.5);
+  ctx.stroke();
+  const caption = side === 0 ? 'PRINT A · AS PHOTOGRAPHED' : 'PRINT B · THREE MINUTES LATER';
+  const stamp = TIMES[plate][side];
+  write(ctx, caption, label.x + 12, label.y + 16, '700 11px "Courier New", monospace', UI.stripInk);
+  write(ctx, `${stamp} · ${PLATES[plate].name}`, label.x + label.w - 12, label.y + 16, '700 11px "Courier New", monospace', 'rgba(42,33,48,0.72)', 'right');
+  roundRect(ctx, rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1, 3);
+  ctx.strokeStyle = 'rgba(30,22,38,0.55)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function bandWords(session) {
+  const { state } = session;
+  const plate = PLATES[state.plateIndex];
+  if (state.phase === 'title') {
+    return { head: 'CLICK OR PRESS SPACE TO BEGIN', sub: 'ONE HARBOUR · THREE PLATES · TWENTY-THREE SLIPS', tone: 'gold' };
+  }
+  if (state.phase === 'won') {
+    return { head: 'ALL THREE PLATES CLEARED', sub: `23 OF 23 NAMED · FINAL SCORE ${comma(state.score)} · R TO START AGAIN`, tone: 'green' };
+  }
+  if (state.phase === 'dawn') {
+    return { head: 'THE DAWN CAME FIRST', sub: `${state.named} OF 23 NAMED · SCORE ${comma(state.score)} · R TO START AGAIN`, tone: 'red' };
+  }
+  if (state.held) {
+    return { head: 'PLATES HELD', sub: 'THE METER IS STOPPED · THE PRINTS ARE COVERED · P TO GO ON', tone: 'dim' };
+  }
+  if (state.band.kind === 'cleared') {
+    return { head: `PLATE ${plate.numeral} CLEARED`, sub: `+20 SECONDS ON THE METER · PRESS N FOR PLATE ${ROMAN[state.plateIndex + 1]}`, tone: 'gold' };
+  }
+  if (state.band.kind === 'start') {
+    const count = plate.slips.length;
+    return { head: `PLATE ${plate.numeral} · ${plate.name}`, sub: `${count} SLIPS BETWEEN THE PRINTS · CLICK A CHANGE ON EITHER`, tone: 'gold' };
+  }
+  return { head: `PLATE ${plate.numeral} · ${plate.name}`, sub: plate.note, tone: 'quiet' };
+}
+
+function drawBand(ctx, session, clock) {
+  const band = bandWords(session);
+  const x = 24;
+  const y = 656;
+  const w = 856;
+  const h = 40;
+  const tone = band.tone;
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.fillStyle = tone === 'red' ? 'rgba(140,44,34,0.30)'
+    : tone === 'green' ? 'rgba(96,140,80,0.26)'
+      : tone === 'gold' ? 'rgba(233,185,90,0.16)'
+        : 'rgba(255,255,255,0.035)';
+  ctx.fill();
+  ctx.strokeStyle = tone === 'red' ? UI.red
+    : tone === 'green' ? UI.green
+      : tone === 'gold' ? 'rgba(233,185,90,0.65)'
+        : 'rgba(200,180,220,0.16)';
+  ctx.lineWidth = tone === 'quiet' ? 1 : 1.6;
+  ctx.stroke();
+  const headColor = tone === 'red' ? '#ff9d84' : tone === 'green' ? '#b3d8a0' : tone === 'gold' ? UI.amber : UI.text;
+  const glow = tone === 'quiet' ? 1 : 0.75 + 0.25 * pulse(clock, tone === 'red' ? 1.4 : 0.8);
+  ctx.globalAlpha = glow;
+  write(ctx, band.head, x + 14, y + 26, '700 19px Georgia, "Times New Roman", serif', headColor);
+  ctx.globalAlpha = 1;
+  // The line beside the head is right-aligned, and clipped inside the band so
+  // a long plate note can never run into the head or out of the frame.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 14, y + 4, w - 28, h - 8);
+  ctx.clip();
+  const headW = ctx.measureText(band.head).width;
+  write(ctx, band.sub, x + w - 14, y + 26, FONTS.label, tone === 'quiet' ? UI.faint : UI.text, 'right');
+  void headW;
+  ctx.restore();
+}
+
+function drawCasebook(ctx, session) {
+  const { state } = session;
+  const x = 24;
+  const y = 700;
+  const w = 856;
+  const h = 74;
+  roundRect(ctx, x, y, w, h, 4);
+  ctx.fillStyle = 'rgba(255,255,255,0.025)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(200,180,220,0.13)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  write(ctx, 'CASEBOOK', x + 12, y + 18, FONTS.label, UI.dim);
+  write(ctx, 'THE LAST FOUR FINDS', x + 104, y + 18, FONTS.chipSmall, UI.faint);
+  const entries = state.casebook.slice(0, 4);
+  if (entries.length === 0) {
+    write(ctx, 'Nothing named yet. A ring on both prints and a line here is what a find earns.', x + 12, y + 46, FONTS.casebook, UI.faint);
+    return;
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const ex = x + 12 + col * 424;
+    const ey = y + 40 + row * 21;
+    write(ctx, String(entry.number).padStart(2, '0'), ex, ey, FONTS.casebook, UI.gold);
+    write(ctx, `PLATE ${ROMAN[entry.plate]}`, ex + 28, ey, FONTS.chipSmall, UI.faint);
+    write(ctx, entry.name, ex + 84, ey, FONTS.casebook, UI.text);
+    write(ctx, `+${entry.points}`, ex + 392, ey, FONTS.chipSmall, UI.dim, 'right');
+  }
+}
+
+function drawTool(ctx, rect, label, key, sub, enabled, tone) {
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 5);
+  ctx.fillStyle = enabled ? 'rgba(233,185,90,0.16)' : 'rgba(255,255,255,0.03)';
+  ctx.fill();
+  ctx.strokeStyle = enabled ? (tone || 'rgba(233,185,90,0.75)') : 'rgba(180,165,200,0.22)';
+  ctx.lineWidth = enabled ? 1.8 : 1;
+  ctx.stroke();
+  write(ctx, label, rect.x + 12, rect.y + 25, '700 15px Georgia, "Times New Roman", serif', enabled ? UI.amber : UI.faint);
+  // The key cap on the button's right end.
+  const capW = 24;
+  const capX = rect.x + rect.w - capW - 10;
+  roundRect(ctx, capX, rect.y + rect.h / 2 - 11, capW, 22, 4);
+  ctx.fillStyle = enabled ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.18)';
+  ctx.fill();
+  ctx.strokeStyle = enabled ? 'rgba(233,185,90,0.6)' : 'rgba(180,165,200,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  write(ctx, key, capX + capW / 2, rect.y + rect.h / 2 + 4, FONTS.chip, enabled ? UI.amber : UI.faint, 'center');
+  write(ctx, sub, rect.x + 12, rect.y + rect.h + 15, FONTS.chipSmall, UI.faint);
+}
+
+function drawTools(ctx, session) {
+  const { state } = session;
+  const hintOn = session.active() && state.hintsLeft > 0;
+  drawTool(ctx, BUTTONS.hint, 'HINT', 'H', `${state.hintsLeft} OF ${HINTS_PER_RUN} · 8 SECONDS`, hintOn);
+  const blinkOn = session.active();
+  drawTool(ctx, BUTTONS.blink, 'BLINK', 'B', `${state.blinksUsed} USED · 2 SECONDS`, blinkOn, 'rgba(180,200,235,0.75)');
+  // Hint pips: three diamonds, gold while a hint remains.
+  for (let i = 0; i < HINTS_PER_RUN; i += 1) {
+    const cx = 908 + i * 16;
+    const cy = BUTTONS.hint.y + 76;
+    const used = i >= state.hintsLeft;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 6);
+    ctx.lineTo(cx + 6, cy);
+    ctx.lineTo(cx, cy + 6);
+    ctx.lineTo(cx - 6, cy);
+    ctx.closePath();
+    ctx.fillStyle = used ? 'rgba(255,255,255,0.07)' : UI.gold;
+    ctx.fill();
+    ctx.strokeStyle = used ? 'rgba(200,180,220,0.25)' : 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  write(ctx, 'HINTS LEFT', 908 + 3 * 16 + 6, BUTTONS.hint.y + 80, FONTS.chipSmall, UI.faint);
 }
 
 function drawLegend(ctx) {
-  ctx.font = `400 10px ${LETTERS.mono}`;
-  ctx.fillStyle = ROOM.dim;
-  const parts = [
-    ['CLICK', 'mark a difference'],
-    ['H', 'hint'],
-    ['B', 'blink'],
-    ['N', 'next plate'],
-    ['P', 'hold'],
-    ['R', 'restart'],
-  ];
-  let x = LEGEND.x;
-  for (let i = 0; i < parts.length; i += 1) {
-    if (i > 0) {
-      ctx.font = `400 10px ${LETTERS.mono}`;
-      ctx.fillStyle = 'rgba(141,127,160,0.4)';
-      ctx.fillText('·', x, LEGEND.y);
-      x += 10;
-    }
-    ctx.font = `700 10px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.brass;
-    ctx.fillText(parts[i][0], x, LEGEND.y);
-    x += ctx.measureText(parts[i][0]).width + 6;
-    ctx.font = `400 10px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.muted;
-    ctx.fillText(parts[i][1], x, LEGEND.y);
-    x += ctx.measureText(parts[i][1]).width + 12;
-  }
+  ctx.strokeStyle = 'rgba(200,180,220,0.12)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(24, 776.5);
+  ctx.lineTo(1256, 776.5);
+  ctx.stroke();
+  write(
+    ctx,
+    'CLICK mark a difference · H hint · B blink · N next plate · P hold · R restart',
+    BOARD.w / 2, 792, FONTS.label, UI.faint, 'center',
+  );
 }
 
-// The band in the footer that speaks each card: title, plate cleared, win, dawn.
-function drawBand(ctx, S, snap, at) {
-  const x = CASEBOOK.x;
-  const y = CASEBOOK.y;
-  const w = CASEBOOK.w;
-  const pulse = 0.6 + 0.4 * Math.sin(at * 2.6);
-  ctx.save();
-  ctx.textAlign = 'left';
-  if (S.phase === 'title') {
-    smallCaps(ctx, 'A CASEBOOK IN THREE PLATES', x, y + 9, 10, 2.4, ROOM.brass);
-    ctx.font = `700 30px ${LETTERS.display}`;
-    ctx.fillStyle = ROOM.paper;
-    ctx.fillText('SECOND LIGHT', x, y + 46);
-    ctx.font = `400 13px ${LETTERS.mono}`;
-    ctx.fillStyle = '#c6b8d4';
-    ctx.fillText('One harbour, photographed twice a plate, three minutes apart.', x, y + 68);
-    ctx.fillText('Mark what moved on either print before the dawn meter empties.', x, y + 86);
-    ctx.font = `700 13px ${LETTERS.mono}`;
-    ctx.fillStyle = `rgba(242,182,76,${0.55 + 0.45 * pulse})`;
-    spaced(ctx, 'CLICK OR PRESS SPACE', x, y + 104, 2.4);
-    ctx.font = `600 10px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.muted;
-    ctx.textAlign = 'right';
-    ctx.fillText('7 · 8 · 8 SLIPS · 23 NAMED · 120 S', x + w, y + 104);
-    ctx.textAlign = 'left';
-  } else if (S.phase === 'cleared') {
-    const plate = PLATES[S.plate];
-    smallCaps(ctx, `PLATE ${plate.numeral} CLEARED`, x, y + 9, 10, 2.4, ROOM.green);
-    ctx.font = `700 28px ${LETTERS.display}`;
-    ctx.fillStyle = ROOM.paper;
-    ctx.fillText(`PLATE ${plate.numeral} CLEARED — ALL ${plate.slips.length} SLIPS NAMED`, x, y + 44);
-    ctx.font = `400 13px ${LETTERS.mono}`;
-    ctx.fillStyle = '#c6b8d4';
-    const next = PLATES[S.plate + 1];
-    ctx.fillText(`+20 seconds to the dawn meter. Next: plate ${next.numeral}, ${next.exposure.toLowerCase()}.`, x, y + 66);
-    ctx.font = `700 13px ${LETTERS.mono}`;
-    ctx.fillStyle = `rgba(242,182,76,${0.55 + 0.45 * pulse})`;
-    spaced(ctx, 'PRESS N FOR THE NEXT PLATE', x, y + 100, 2.4);
-    ctx.textAlign = 'right';
-    ctx.font = `700 13px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.brass;
-    ctx.fillText(`SCORE ${snap.score.toLocaleString('en-US')}`, x + w, y + 100);
-    ctx.textAlign = 'left';
-  } else if (S.phase === 'won') {
-    smallCaps(ctx, 'THE CASEBOOK CLOSES', x, y + 9, 10, 2.4, GOLD);
-    ctx.font = `700 30px ${LETTERS.display}`;
-    ctx.fillStyle = GOLD;
-    ctx.fillText('ALL THREE PLATES CLEARED', x, y + 44);
-    ctx.font = `400 13px ${LETTERS.mono}`;
-    ctx.fillStyle = '#e8dcc6';
-    ctx.fillText(`23 of 23 slips named · best streak ×${snap.bestStreak} · ${snap.hintsUsed} hints · ${snap.blinkUsed} blinks`, x, y + 66);
-    ctx.font = `700 16px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.paper;
-    ctx.fillText(`FINAL SCORE ${snap.score.toLocaleString('en-US')}`, x, y + 98);
-    ctx.font = `700 12px ${LETTERS.mono}`;
-    ctx.fillStyle = ROOM.brass;
-    ctx.fillText('R TO START THE CASE AGAIN', x + 260, y + 98);
-  } else if (S.phase === 'lost') {
-    smallCaps(ctx, 'THE DAWN ARRIVED', x, y + 9, 10, 2.4, ROOM.red);
-    ctx.font = `700 30px ${LETTERS.display}`;
-    ctx.fillStyle = ROOM.red;
-    ctx.fillText('THE DAWN CAME FIRST', x, y + 44);
-    ctx.font = `400 13px ${LETTERS.mono}`;
-    ctx.fillStyle = '#e8dcc6';
-    ctx.fillText(`${snap.named} of 23 slips named before the light went · score ${snap.score.toLocaleString('en-US')}`, x, y + 66);
-    ctx.font = `700 13px ${LETTERS.mono}`;
-    ctx.fillStyle = `rgba(242,182,76,${0.55 + 0.45 * pulse})`;
-    spaced(ctx, 'R TO TRY THE PLATES AGAIN', x, y + 100, 2.4);
+export function drawBoard(ctx, session, clock, cache) {
+  const { state } = session;
+  boardBackdrop(ctx, clock);
+  drawHeader(ctx, session);
+  for (let side = 0; side < 2; side += 1) {
+    drawMount(ctx, side, state.plateIndex, session, cache, clock);
   }
-  ctx.restore();
-}
-
-export function drawFrame(ctx, view) {
-  const { S, snap, plates, at, hover } = view;
-  const session = view.session; // session.js wrapper for derived state
-  ctx.clearRect(0, 0, BOARD.w, BOARD.h);
-  // Board ground with a faint vignette.
-  ctx.fillStyle = ROOM.board;
-  ctx.fillRect(0, 0, BOARD.w, BOARD.h);
-  const vig = ctx.createRadialGradient(BOARD.w / 2, 400, 240, BOARD.w / 2, 400, 780);
-  vig.addColorStop(0, 'rgba(58,42,76,0.18)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.5)');
+  drawBand(ctx, session, clock);
+  drawCasebook(ctx, session);
+  drawTools(ctx, session);
+  drawLegend(ctx);
+  // A vignette over the whole board keeps the paper prints the brightest thing.
+  const vig = ctx.createRadialGradient(640, 400, 560, 640, 400, 860);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.20)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, BOARD.w, BOARD.h);
-  drawHeader(ctx, S, snap);
-  drawPrints(ctx, session, plates, at, hover);
-  // Footer slab.
-  ctx.fillStyle = ROOM.panel;
-  ctx.fillRect(FOOTER.x, FOOTER.y, FOOTER.w, FOOTER.h);
-  ctx.strokeStyle = ROOM.edge;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(FOOTER.x + 0.5, FOOTER.y + 0.5, FOOTER.w - 1, FOOTER.h - 1);
-  ctx.fillStyle = 'rgba(201,161,90,0.2)';
-  ctx.fillRect(FOOTER.x, FOOTER.y, FOOTER.w, 1);
-  if (S.phase === 'hunt' || S.phase === 'held') {
-    drawCasebook(ctx, S);
-  } else {
-    drawBand(ctx, S, snap, at);
-  }
-  drawTools(ctx, session, snap);
-  drawLegend(ctx);
-  drawMarks(ctx, S, plates, at, hover, session);
-}
-
-// Exported for the test harness and the stager: which tool a board point hits.
-export function toolAt(x, y) {
-  if (x >= TOOLS.hint.x && x < TOOLS.hint.x + TOOLS.hint.w && y >= TOOLS.hint.y && y < TOOLS.hint.y + TOOLS.hint.h) return 'hint';
-  if (x >= TOOLS.blink.x && x < TOOLS.blink.x + TOOLS.blink.w && y >= TOOLS.blink.y && y < TOOLS.blink.y + TOOLS.blink.h) return 'blink';
-  return null;
+  void PRINTS; void PRINT_W; void PRINT_H; void LABEL_H;
 }

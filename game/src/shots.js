@@ -1,86 +1,98 @@
-// shots.js — stages the game for the three press photographs.
-//
-// `?shot=start` is the title card over plate I, `?shot=play` is mid-hunt on
-// plate III with a few slips ringed and the meter half spent, `?shot=end` is the
-// win card with every ring on the last plate. None of these is a separate view:
-// they set the session's own numbers, then the ordinary frame draws them.
+// shots.js — stages the game for the three ?shot= screenshots with the same
+// session rules the player lives by, so a shot is a real state of the game and
+// not a drawing of one. ?shot=start is the title over plate I, ?shot=play is
+// the hunt on plate III with four slips ringed and the meter half spent, and
+// ?shot=end has all three plates cleared.
 
 import { PLATES } from './content.js';
 
-export const SHOT_NAMES = ['start', 'play', 'end'];
+const CENTRE = Math.floor(PLATES[1].slips.length / 2);
 
-export function shotFromQuery(search) {
-  const params = new URLSearchParams(search);
-  const name = params.get('shot');
-  const seed = Number(params.get('seed') || '1');
-  if (!SHOT_NAMES.includes(name)) return { name: null, seed };
-  return { name, seed };
+function stageTitle(session, now) {
+  session.restart();
+  session.state.band = { kind: 'idle', until: 0, plate: 0 };
+  session.state.time = now;
 }
 
-// Named finds for a believable casebook: the given slips of a plate, rung a
-// moment apart so their rings sit still in the photograph.
-function ringPlate(S, plate, indices, at) {
-  indices.forEach((index, k) => S.place(plate, index, at - 6 + k * 0.8));
+// A plate cleared by clicking every slip at its own centre, in order.
+function clickThrough(session, plateIndex, order, limit) {
+  const plate = PLATES[plateIndex];
+  const list = order ? order(plate.slips) : plate.slips;
+  const count = typeof limit === 'number' ? limit : list.length;
+  for (let i = 0; i < count; i += 1) {
+    const slip = list[i];
+    session.click(slip.x, slip.y, 1);
+  }
 }
 
-export function stageShot(name, S, seed = 1) {
-  const st = S.state;
-  if (name === 'start') {
-    S.start();
-    st.phase = 'title';
-    st.clock = 120;
-    st.elapsed = 0;
-    st.plate = 0;
-    return;
-  }
-  if (name === 'play') {
-    S.start();
-    st.plate = 2;
-    st.phase = 'hunt';
-    st.score = 2140;
-    st.streak = 4;
-    st.bestStreak = 6;
-    // Plates I and II cleared, plate III three slips in (18 of 23 named).
-    ringPlate(S, 0, [0, 1, 2, 3, 4, 5, 6], 100);
-    ringPlate(S, 1, [0, 1, 2, 3, 4, 5, 6, 7], 200);
-    ringPlate(S, 2, [0, 2, 6], 240);
-    st.named = 18;
-    st.casebook = [
-      { number: 8, name: PLATES[0].slips[6].name, plate: 'I', plateIndex: 0, gain: 100, streak: 1 },
-      { number: 15, name: PLATES[1].slips[7].name, plate: 'II', plateIndex: 1, gain: 175, streak: 2 },
-      { number: 18, name: PLATES[2].slips[2].name, plate: 'III', plateIndex: 2, gain: 200, streak: 3 },
-      { number: 22, name: PLATES[2].slips[6].name, plate: 'III', plateIndex: 2, gain: 225, streak: 4 },
-    ];
-    st.hintsUsed = 1;
-    st.hintsLeft = 2;
-    st.blinkUsed = 2;
-    st.clock = 79;
-    st.elapsed = 262;
-    st.hint = { slip: 1, plate: 2, until: 266 };
-    return;
-  }
-  if (name === 'end') {
-    S.start();
-    st.plate = 2;
-    st.phase = 'won';
-    for (let p = 0; p < 3; p += 1) {
-      ringPlate(S, p, PLATES[p].slips.map((_, i) => i), 120 + p * 90);
+function stagePlay(session, now) {
+  session.restart();
+  session.begin();
+  // Two plates finished by hand, as a good player would.
+  clickThrough(session, 0, (slips) => slips);
+  session.state.time += 26;
+  session.state.secondsLeft -= 26;
+  session.nextPlate();
+  clickThrough(session, 1, (slips) => slips);
+  session.state.time += 24;
+  session.state.secondsLeft -= 24;
+  session.nextPlate();
+  session.state.time += 18;
+  session.state.secondsLeft -= 18;
+
+  // Plate III, part found: the ones a hunter spots first.
+  const wanted = ['moon-climb', 'clock-recolour', 'crate-short', 'net-float-gone'];
+  for (const key of wanted) {
+    const slip = PLATES[2].slips.find((s) => s.key === key);
+    if (slip) {
+      session.click(slip.x, slip.y, 1);
+      session.state.time += 1.4;
+      session.state.secondsLeft -= 1.4;
     }
-    st.named = 23;
-    st.score = 4825;
-    st.bestStreak = 11;
-    st.streak = 11;
-    st.hintsUsed = 2;
-    st.hintsLeft = 1;
-    st.blinkUsed = 3;
-    st.clock = 74;
-    st.elapsed = 318;
-    st.casebook = [
-      { number: 20, name: PLATES[2].slips[4].name, plate: 'III', plateIndex: 2, gain: 300, streak: 9 },
-      { number: 21, name: PLATES[2].slips[5].name, plate: 'III', plateIndex: 2, gain: 325, streak: 10 },
-      { number: 22, name: PLATES[2].slips[6].name, plate: 'III', plateIndex: 2, gain: 350, streak: 11 },
-      { number: 23, name: PLATES[2].slips[7].name, plate: 'III', plateIndex: 2, gain: 375, streak: 12 },
-    ];
-    st.hint = null;
   }
+  // A miss and a hint, so the casebook has a streak and the hint ring alights.
+  session.click(300, 150, 0);
+  session.state.time += 0.6;
+  session.state.time += 2;
+  session.hint();
+  session.state.hintUntil = session.state.time + 5;
+  session.state.band = { kind: 'idle', until: 0, plate: 2 };
+  session.state.time = Math.max(session.state.time, now);
+  // The casebook reads newest first; keep four finds of this plate on show.
+  const finds = session.state.casebook.filter((c) => c.plate === 2).slice(0, 4);
+  session.state.casebook = finds.length >= 3 ? finds : session.state.casebook.slice(0, 4);
+  session.state.secondsLeft = Math.max(0.5, Math.min(session.state.secondsLeft, session.state.secondsMax * 0.52));
+  void CENTRE;
+}
+
+function stageEnd(session, now) {
+  session.restart();
+  session.begin();
+  clickThrough(session, 0, null);
+  session.state.time += 12;
+  session.state.secondsLeft -= 12;
+  session.nextPlate();
+  clickThrough(session, 1, null);
+  session.state.time += 11;
+  session.state.secondsLeft -= 11;
+  session.nextPlate();
+  clickThrough(session, 2, null);
+  session.state.time = Math.max(session.state.time, now);
+  session.state.secondsLeft = Math.max(0.5, session.state.secondsLeft);
+}
+
+export function stageShot(name, session, now) {
+  if (name === 'start' || name === 'title') {
+    stageTitle(session, now);
+    return 'title';
+  }
+  if (name === 'end' || name === 'cleared' || name === 'win') {
+    stageEnd(session, now);
+    return 'won';
+  }
+  if (name === 'play' || name === 'hunt') {
+    stagePlay(session, now);
+    return 'hunt';
+  }
+  return null;
 }

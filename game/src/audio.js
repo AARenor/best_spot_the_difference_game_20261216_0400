@@ -1,89 +1,73 @@
-// audio.js — the plate room's five sounds, all synthesised, no files.
-//
-// A bell per find that climbs with the streak, a knock on a miss, a flick on a
-// blink, a chime when a plate clears and a low fall when the dawn wins. The
-// context is opened on the player's first input, as browsers require.
+// audio.js — the plate room's five sounds, made with the Web Audio API and no
+// files: a soft bell that rises with the streak, a knock on a miss, a flick on
+// the blink comparator, a chime for a cleared plate and a low fall for dawn.
+// The context opens on the first input, as browsers require.
 
-let ctx = null;
-let master = null;
+export function createAudio() {
+  let ctx = null;
+  let master = null;
 
-function ensure() {
-  if (ctx) {
-    if (ctx.state === 'suspended') ctx.resume();
+  function open() {
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0.5;
+    master.connect(ctx.destination);
     return ctx;
   }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return null;
-  ctx = new AC();
-  master = ctx.createGain();
-  master.gain.value = 0.5;
-  master.connect(ctx.destination);
-  return ctx;
-}
 
-export function unlockAudio() {
-  const c = ensure();
-  if (c && c.state === 'suspended') c.resume();
-}
-
-function tone(frequency, at, length, gain, type, glide) {
-  if (!ctx) return;
-  const osc = ctx.createOscillator();
-  const env = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, at);
-  if (glide) osc.frequency.exponentialRampToValueAtTime(glide, at + length);
-  env.gain.setValueAtTime(0.0001, at);
-  env.gain.exponentialRampToValueAtTime(gain, at + 0.012);
-  env.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  osc.connect(env);
-  env.connect(master);
-  osc.start(at);
-  osc.stop(at + length + 0.05);
-}
-
-// A soft struck bell, two partials a fifth apart.
-export function bell(streak) {
-  if (!ensure()) return;
-  const t = ctx.currentTime;
-  const base = 392 * Math.pow(2, Math.min(9, Math.max(0, streak)) / 12);
-  tone(base, t, 0.5, 0.26, 'sine');
-  tone(base * 1.5, t, 0.36, 0.12, 'sine');
-  tone(base * 2.01, t + 0.01, 0.22, 0.05, 'triangle');
-}
-
-export function knock() {
-  if (!ensure()) return;
-  const t = ctx.currentTime;
-  tone(150, t, 0.16, 0.3, 'square', 72);
-  tone(96, t + 0.01, 0.22, 0.18, 'sine', 54);
-}
-
-export function flick() {
-  if (!ensure()) return;
-  const t = ctx.currentTime;
-  tone(1180, t, 0.05, 0.14, 'triangle');
-  tone(880, t + 0.06, 0.05, 0.11, 'triangle');
-  tone(1320, t + 0.12, 0.08, 0.1, 'sine');
-}
-
-export function chime() {
-  if (!ensure()) return;
-  const t = ctx.currentTime;
-  const notes = [523.25, 659.25, 783.99, 1046.5];
-  for (let i = 0; i < notes.length; i += 1) {
-    tone(notes[i], t + i * 0.085, 0.55, 0.18, 'sine');
+  function tone(freq, length, type, gain, when = 0, glide = 0) {
+    if (!open()) return;
+    const t = ctx.currentTime + when;
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (glide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + glide), t + length);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    osc.connect(amp);
+    amp.connect(master);
+    osc.start(t);
+    osc.stop(t + length + 0.02);
   }
-}
 
-export function fall() {
-  if (!ensure()) return;
-  const t = ctx.currentTime;
-  tone(220, t, 0.8, 0.22, 'sine', 62);
-  tone(110, t + 0.05, 1.1, 0.18, 'triangle', 44);
-}
-
-export function toolBlip() {
-  if (!ensure()) return;
-  tone(660, ctx.currentTime, 0.09, 0.1, 'sine', 990);
+  return {
+    open,
+    // A bell: a sine fundamental with a quiet fifth above it, pitch by streak.
+    bell(streak = 1) {
+      const step = Math.min(11, Math.max(0, streak - 1));
+      const root = 523.25 * Math.pow(2, step / 12);
+      tone(root, 0.5, 'sine', 0.22);
+      tone(root * 1.5, 0.34, 'sine', 0.09, 0.01);
+      tone(root * 2, 0.22, 'triangle', 0.045, 0.02);
+    },
+    // A knock: a short low square with a fast decay, for a click on nothing.
+    knock() {
+      tone(150, 0.12, 'square', 0.09, 0, -55);
+      tone(88, 0.16, 'sine', 0.12, 0.01);
+    },
+    // A flick: two very short high blips, like a shutter changing its mind.
+    flick() {
+      tone(880, 0.05, 'triangle', 0.08);
+      tone(1240, 0.05, 'triangle', 0.07, 0.07);
+    },
+    // A chime: a rising third, bright and short, on a cleared plate.
+    chime() {
+      tone(659.25, 0.5, 'sine', 0.16);
+      tone(830.61, 0.55, 'sine', 0.13, 0.09);
+      tone(987.77, 0.7, 'sine', 0.1, 0.18);
+    },
+    // A fall: the dawn arriving under the hunt, low and slow.
+    fall() {
+      tone(329.63, 1.4, 'sine', 0.16, 0, -200);
+      tone(164.81, 1.8, 'triangle', 0.12, 0.08, -70);
+    },
+  };
 }

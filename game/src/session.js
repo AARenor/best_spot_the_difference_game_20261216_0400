@@ -1,293 +1,287 @@
-// session.js — the rules of the casebook: the clock, the clicks, the tools.
-//
-// No DOM lives here, so the same rules run under a plain node test. A session
-// owns the numbers the frame prints (clock, score, streak, slips left, named
-// total, hints, blinks, casebook) and queues small events for main.js to turn
-// into sound and sparks. Coordinates are scene coordinates: 0..572 across the
-// painted print and 0..510 down it.
+// session.js — the rules of the plate room and nothing about drawing them: the
+// dawn meter, the click that marks a slip, the casebook, the score and the
+// streak, the hint and the blink, holding the plates, and the two endings.
+// Pure enough to run in Node with no canvas, which is how its test runs.
 
-import { PLATES, SLIP_TOTAL, findSlip } from './content.js';
+import { PLATES, TOTAL_SLIPS } from './content.js';
 
 export const START_SECONDS = 120;
-export const PLATE_BONUS_SECONDS = 20;
-export const MISS_PENALTY = 4;
+export const PLATE_BONUS = 20;
+export const METER_MAX = 140;
+export const MISS_COST = 4;
 export const HINT_COST = 8;
-export const HINT_LIMIT = 3;
 export const HINT_SECONDS = 5;
+export const HINTS_PER_RUN = 3;
 export const BLINK_COST = 2;
 export const BLINK_SECONDS = 1.4;
+export const STREAK_STEP = 25;
 
-// Slip numbers run 1..23 across the plates in plate order, so a mark on plate II
-// keeps its number for the whole run and the casebook can name it.
-const NUMBERS = (() => {
-  const out = [];
-  let n = 1;
-  for (const plate of PLATES) {
-    const row = [];
-    for (let i = 0; i < plate.slips.length; i += 1) row.push(n++);
-    out.push(row);
-  }
-  return out;
-})();
+const noop = () => {};
 
-export function slipNumber(plate, index) {
-  return NUMBERS[plate][index];
-}
+export function createSession(hooks = {}) {
+  const sound = {
+    bell: hooks.bell || noop,
+    knock: hooks.knock || noop,
+    flick: hooks.flick || noop,
+    chime: hooks.chime || noop,
+    fall: hooks.fall || noop,
+  };
 
-export function createSession() {
-  const S = {
-    phase: 'title', // title | hunt | cleared | won | lost
-    plate: 0,
-    clock: START_SECONDS,
-    elapsed: 0,
+  const state = {
+    phase: 'title',
+    plateIndex: 0,
+    found: PLATES.map(() => []),
+    cleared: PLATES.map(() => false),
+    marks: [],
+    bursts: [],
+    misses: [],
+    casebook: [],
+    named: 0,
     score: 0,
     streak: 0,
     bestStreak: 0,
-    named: 0,
-    found: PLATES.map(() => []),
-    foundAt: PLATES.map(() => []),
-    casebook: [],
-    hintsLeft: HINT_LIMIT,
-    hintsUsed: 0,
-    blinkUsed: 0,
-    hint: null, // { slip, plate, until }
-    blinkUntil: -1,
-    heldAt: 0,
-    events: [],
-    lastMiss: null,
-    lastFind: null,
-    startedAt: 0,
+    missesTaken: 0,
+    hintsLeft: HINTS_PER_RUN,
+    blinksUsed: 0,
+    secondsLeft: START_SECONDS,
+    secondsMax: METER_MAX,
+    time: 0,
+    held: false,
+    hint: null,
+    hintUntil: 0,
+    blinkUntil: 0,
+    band: { kind: 'idle', until: 0, plate: 0 },
+    dawn: false,
+    justCleared: false,
   };
 
-  const emit = (event) => {
-    S.events.push(event);
-    if (S.events.length > 40) S.events.shift();
+  const plate = () => PLATES[state.plateIndex];
+
+  function say(text) {
+    if (typeof hooks.say === 'function') hooks.say(text);
+  }
+
+  function openBand(kind, until) {
+    state.band = { kind, until, plate: state.plateIndex };
+  }
+
+  function begin() {
+    if (state.phase !== 'title') return;
+    state.phase = 'hunt';
+    openBand('start', state.time + 3.5);
+    say('Plate I. Seven slips between the prints.');
+  }
+
+  function restart() {
+    state.phase = 'title';
+    state.plateIndex = 0;
+    state.found = PLATES.map(() => []);
+    state.cleared = PLATES.map(() => false);
+    state.marks = [];
+    state.bursts = [];
+    state.misses = [];
+    state.casebook = [];
+    state.named = 0;
+    state.score = 0;
+    state.streak = 0;
+    state.bestStreak = 0;
+    state.missesTaken = 0;
+    state.hintsLeft = HINTS_PER_RUN;
+    state.blinksUsed = 0;
+    state.secondsLeft = START_SECONDS;
+    state.time = 0;
+    state.held = false;
+    state.hint = null;
+    state.hintUntil = 0;
+    state.blinkUntil = 0;
+    state.dawn = false;
+    state.justCleared = false;
+    state.band = { kind: 'idle', until: 0, plate: 0 };
+  }
+
+  function unfound() {
+    return plate().slips.filter((s) => !state.found[state.plateIndex].includes(s.key));
+  }
+
+  function active() {
+    return state.phase === 'hunt' && !state.held;
+  }
+
+  // A click on either print, in that print's own photograph coordinates.
+  function click(x, y, side = 1) {
+    if (!active()) return { hit: false, refused: true };
+    const slips = unfound();
+    let best = null;
+    let bestDist = Infinity;
+    for (const slip of slips) {
+      const d = Math.hypot(x - slip.x, y - slip.y);
+      if (d <= slip.r && d < bestDist) {
+        best = slip;
+        bestDist = d;
+      }
+    }
+    if (!best) {
+      state.secondsLeft = Math.max(0, state.secondsLeft - MISS_COST);
+      state.streak = 0;
+      state.missesTaken += 1;
+      state.misses.push({ x, y, side, until: state.time + 0.7 });
+      sound.knock();
+      say(`Nothing there. Four seconds gone. ${Math.ceil(state.secondsLeft)} left.`);
+      checkDawn();
+      return { hit: false, slip: null };
+    }
+    state.found[state.plateIndex].push(best.key);
+    state.streak += 1;
+    state.bestStreak = Math.max(state.bestStreak, state.streak);
+    const points = 100 + STREAK_STEP * (state.streak - 1);
+    state.score += points;
+    state.named += 1;
+    const number = state.named;
+    state.marks.push({
+      key: best.key,
+      plate: state.plateIndex,
+      number,
+      x: best.x,
+      y: best.y,
+      r: best.r,
+      at: state.time,
+    });
+    state.bursts.push({ x: best.x, y: best.y, at: state.time });
+    state.casebook.unshift({
+      number,
+      name: best.name,
+      kind: best.kind,
+      plate: state.plateIndex,
+      points,
+    });
+    if (state.casebook.length > 6) state.casebook.length = 6;
+    sound.bell(state.streak);
+    say(`${number}. ${best.name}. Streak ${state.streak}.`);
+    if (unfound().length === 0) clearPlate();
+    return { hit: true, slip: best, points };
+  }
+
+  function clearPlate() {
+    state.cleared[state.plateIndex] = true;
+    state.streak = 0;
+    sound.chime();
+    if (state.plateIndex >= PLATES.length - 1) {
+      state.phase = 'won';
+      state.named = TOTAL_SLIPS;
+      openBand('won', state.time + 999);
+      say(`All three plates cleared. ${state.score} points.`);
+      return;
+    }
+    state.secondsLeft = Math.min(state.secondsMax, state.secondsLeft + PLATE_BONUS);
+    state.justCleared = true;
+    openBand('cleared', state.time + 4.2);
+    state.hint = null;
+    state.hintUntil = 0;
+    say(`Plate cleared. Twenty seconds more. Press N for the next plate.`);
+  }
+
+  function nextPlate() {
+    if (state.phase === 'title') {
+      begin();
+      return;
+    }
+    if (state.phase !== 'hunt') return;
+    if (!state.cleared[state.plateIndex]) return;
+    state.plateIndex += 1;
+    state.justCleared = false;
+    state.held = false;
+    openBand('start', state.time + 2.2);
+    say(`Plate ${PLATES[state.plateIndex].numeral}. ${unfound().length} slips between the prints.`);
+  }
+
+  function hint() {
+    if (!active()) return { used: false, why: 'busy' };
+    if (state.hintsLeft <= 0) return { used: false, why: 'none' };
+    const slips = unfound();
+    if (slips.length === 0) return { used: false, why: 'clear' };
+    const target = slips[0];
+    state.hintsLeft -= 1;
+    state.secondsLeft = Math.max(0, state.secondsLeft - HINT_COST);
+    state.hint = { key: target.key, x: target.x, y: target.y, r: target.r, plate: state.plateIndex };
+    state.hintUntil = state.time + HINT_SECONDS;
+    sound.flick();
+    say(`Hint: eight seconds gone. Look around ${target.name.toLowerCase()}.`);
+    checkDawn();
+    return { used: true, slip: target };
+  }
+
+  function blink() {
+    if (!active()) return { used: false, why: 'busy' };
+    if (state.blinkUntil > state.time) return { used: false, why: 'already' };
+    state.blinksUsed += 1;
+    state.secondsLeft = Math.max(0, state.secondsLeft - BLINK_COST);
+    state.blinkUntil = state.time + BLINK_SECONDS;
+    sound.flick();
+    say('Two seconds. The right print flickers back for a moment.');
+    checkDawn();
+    return { used: true };
+  }
+
+  function toggleHold() {
+    if (state.phase !== 'hunt') return state.held;
+    state.held = !state.held;
+    state.hint = null;
+    state.hintUntil = 0;
+    say(state.held ? 'Plates held. The dawn meter has stopped.' : 'The hunt goes on.');
+    return state.held;
+  }
+
+  function checkDawn() {
+    if (state.secondsLeft <= 0 && state.phase === 'hunt') {
+      state.secondsLeft = 0;
+      state.phase = 'dawn';
+      state.dawn = true;
+      state.held = false;
+      openBand('dawn', state.time + 999);
+      sound.fall();
+      say(`The dawn came first. ${state.named} of 23 named.`);
+    }
+  }
+
+  function update(dt) {
+    if (dt <= 0) return;
+    state.time += dt;
+    if (state.phase === 'hunt' && !state.held) {
+      state.secondsLeft = Math.max(0, state.secondsLeft - dt);
+      checkDawn();
+    } else if (state.phase === 'title' || state.phase === 'hunt') {
+      // held: the meter does not move
+    }
+    if (state.justCleared && state.band.kind !== 'cleared' && state.time > state.band.until) {
+      state.justCleared = false;
+    }
+    if (state.hint && state.time > state.hintUntil) state.hint = null;
+    if (state.bursts.length && state.time - state.bursts[0].at > 0.9) state.bursts.shift();
+    while (state.misses.length && state.time > state.misses[0].until) state.misses.shift();
+    if (state.band.kind === 'start' && state.time > state.band.until) state.band.kind = 'idle';
+    if (state.band.kind === 'cleared' && state.time > state.band.until) state.band.kind = 'idle';
+  }
+
+  // A quiet way in for the ?shot= stager and the tests: set the run to a state.
+  function stage(setup) {
+    setup(state, { clearPlate, openBand });
+  }
+
+  return {
+    state,
+    begin,
+    restart,
+    click,
+    hint,
+    blink,
+    toggleHold,
+    nextPlate,
+    update,
+    stage,
+    unfound,
+    plate,
+    active,
+    blinkOn: () => state.blinkUntil > state.time,
+    hintOn: () => Boolean(state.hint) && state.hintUntil > state.time,
   };
-
-  const unfound = (plate = S.plate) => {
-    const row = S.found[plate];
-    return PLATES[plate].slips
-      .map((slip, i) => ({ slip, i }))
-      .filter(({ i }) => !row.includes(i));
-  };
-
-  const S_ = {
-    state: S,
-
-    start() {
-      S.phase = 'hunt';
-      S.plate = 0;
-      S.clock = START_SECONDS;
-      S.elapsed = 0;
-      S.score = 0;
-      S.streak = 0;
-      S.bestStreak = 0;
-      S.named = 0;
-      S.found = PLATES.map(() => []);
-      S.foundAt = PLATES.map(() => []);
-      S.casebook = [];
-      S.hintsLeft = HINT_LIMIT;
-      S.hintsUsed = 0;
-      S.blinkUsed = 0;
-      S.hint = null;
-      S.blinkUntil = -1;
-      S.events.length = 0;
-      S.lastMiss = null;
-      S.lastFind = null;
-      emit({ type: 'start' });
-      return S;
-    },
-
-    // A click inside the painted scene: plate is the plate the player sees.
-    tap(plate, x, y) {
-      if (S.phase !== 'hunt') return { hit: false, why: 'not-hunting' };
-      if (plate !== S.plate) return { hit: false, why: 'other-plate' };
-      const index = findSlip(plate, x, y);
-      if (index === -1) {
-        S.clock -= MISS_PENALTY;
-        S.streak = 0;
-        S.lastMiss = { plate, x, y, at: S.elapsed };
-        emit({ type: 'miss', plate, x, y });
-        if (S.clock <= 0) S_.dawn();
-        return { hit: false, why: 'nothing', index: -1 };
-      }
-      if (S.found[plate].includes(index)) {
-        return { hit: false, why: 'already', index };
-      }
-      const slip = PLATES[plate].slips[index];
-      const gain = 100 + 25 * S.streak;
-      S.found[plate].push(index);
-      S.foundAt[plate].push(S.elapsed);
-      S.streak += 1;
-      S.bestStreak = Math.max(S.bestStreak, S.streak);
-      S.score += gain;
-      S.named += 1;
-      S.lastFind = { plate, x: slip.x, y: slip.y, at: S.elapsed };
-      const entry = {
-        number: NUMBERS[plate][index],
-        name: slip.name,
-        plate: PLATES[plate].numeral,
-        plateIndex: plate,
-        gain,
-        streak: S.streak,
-      };
-      S.casebook.push(entry);
-      if (S.casebook.length > 6) S.casebook.shift();
-      emit({ type: 'find', plate, x: slip.x, y: slip.y, slip, index, entry });
-      if (S.hint && S.hint.plate === plate && S.hint.slip === index) S.hint = null;
-      if (S.found[plate].length === PLATES[plate].slips.length) {
-        S.hint = null;
-        if (plate === PLATES.length - 1) {
-          S.phase = 'won';
-          emit({ type: 'win' });
-        } else {
-          S.phase = 'cleared';
-          S.clock += PLATE_BONUS_SECONDS;
-          emit({ type: 'plate', plateIndex: plate });
-        }
-      }
-      return { hit: true, index, gain, streak: S.streak, entry };
-    },
-
-    // N moves the cleared card on to the next plate.
-    next() {
-      if (S.phase === 'cleared' && S.plate < PLATES.length - 1) {
-        S.plate += 1;
-        S.hint = null;
-        S.blinkUntil = -1;
-        S.phase = 'hunt';
-        emit({ type: 'next', plate: S.plate });
-        return true;
-      }
-      return false;
-    },
-
-    hold() {
-      if (S.phase === 'hunt') {
-        S.phase = 'held';
-        S.heldAt = S.elapsed;
-        emit({ type: 'hold' });
-        return true;
-      }
-      if (S.phase === 'held') {
-        S.phase = 'hunt';
-        emit({ type: 'resume' });
-        return true;
-      }
-      return false;
-    },
-
-    hintNow() {
-      if (S.phase !== 'hunt') return { ok: false, why: 'not-hunting' };
-      if (S.hintsLeft <= 0) return { ok: false, why: 'spent' };
-      const open = unfound();
-      if (!open.length) return { ok: false, why: 'none-left' };
-      S.hintsLeft -= 1;
-      S.hintsUsed += 1;
-      S.clock -= HINT_COST;
-      const pick = open[0];
-      S.hint = { slip: pick.i, plate: S.plate, until: S.elapsed + HINT_SECONDS };
-      emit({ type: 'hint', plate: S.plate, x: pick.slip.x, y: pick.slip.y, index: pick.i });
-      if (S.clock <= 0) S_.dawn();
-      return { ok: true, index: pick.i };
-    },
-
-    blinkNow() {
-      if (S.phase !== 'hunt') return { ok: false, why: 'not-hunting' };
-      S.blinkUsed += 1;
-      S.clock -= BLINK_COST;
-      S.blinkUntil = S.elapsed + BLINK_SECONDS;
-      emit({ type: 'blink' });
-      if (S.clock <= 0) S_.dawn();
-      return { ok: true };
-    },
-
-    dawn() {
-      if (S.phase === 'won' || S.phase === 'lost') return;
-      S.clock = 0;
-      S.phase = 'lost';
-      S.hint = null;
-      S.blinkUntil = -1;
-      emit({ type: 'dawn' });
-    },
-
-    // The run clock: elapsed always moves so marks and pulses can animate, but
-    // the meter only drains while the hunt is running. A hold also stretches the
-    // hint ring and the blink film, so a pause never eats a tool's seconds.
-    tick(dt) {
-      if (!(dt > 0)) return;
-      S.elapsed += dt;
-      if (S.phase === 'hunt') {
-        S.clock -= dt;
-        if (S.hint && S.elapsed >= S.hint.until) S.hint = null;
-        if (S.blinkUntil > -1 && S.elapsed >= S.blinkUntil) S.blinkUntil = -1;
-        if (S.clock <= 0) S_.dawn();
-      } else if (S.phase === 'held') {
-        if (S.hint) S.hint.until += dt;
-        if (S.blinkUntil > -1) S.blinkUntil += dt;
-      }
-    },
-
-    blinking() {
-      return S.phase === 'hunt' && S.blinkUntil > -1 && S.elapsed < S.blinkUntil;
-    },
-
-    hintSlip() {
-      if (!S.hint || S.phase !== 'hunt') return null;
-      if (S.hint.plate !== S.plate) return null;
-      if (S.elapsed >= S.hint.until) return null;
-      return S.hint;
-    },
-
-    slipsLeft() {
-      return PLATES[S.plate].slips.length - S.found[S.plate].length;
-    },
-
-    openOn(plate) {
-      return PLATES[plate].slips.length - S.found[plate].length;
-    },
-
-    // The stager and the tests set a state directly; the frame never calls these.
-    place(plate, index, when = -20) {
-      if (S.found[plate].includes(index)) return false;
-      S.found[plate].push(index);
-      S.foundAt[plate].push(when);
-      S.named += 1;
-      return true;
-    },
-
-    setClock(value) {
-      S.clock = value;
-    },
-
-    setPlate(index) {
-      S.plate = index;
-      S.phase = 'hunt';
-    },
-
-    snapshot() {
-      return {
-        phase: S.phase,
-        plate: S.plate,
-        plateNumeral: PLATES[S.plate].numeral,
-        clock: Math.max(0, Math.round(S.clock * 10) / 10),
-        elapsed: Math.round(S.elapsed * 10) / 10,
-        score: S.score,
-        streak: S.streak,
-        bestStreak: S.bestStreak,
-        named: S.named,
-        namedTotal: SLIP_TOTAL,
-        slipsLeft: S_.slipsLeft(),
-        foundPerPlate: S.found.map((row) => row.length),
-        plateSlips: PLATES.map((p) => p.slips.length),
-        hintsLeft: S.hintsLeft,
-        hintsUsed: S.hintsUsed,
-        blinkUsed: S.blinkUsed,
-        hint: S.hint ? { slip: S.hint.slip, plate: S.hint.plate } : null,
-        casebook: S.casebook.map((e) => ({ number: e.number, name: e.name, plate: e.plate })),
-      };
-    },
-  };
-
-  return S_;
 }
