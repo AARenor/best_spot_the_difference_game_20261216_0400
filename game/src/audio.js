@@ -1,90 +1,62 @@
-// audio.js — the plate room's few sounds, built from oscillators alone.
-// Nothing is fetched: every noise here is a Web Audio node made on demand and
-// opened by the first input the player makes, as browsers require.
+// Audio: the plate room's own sounds, made in the browser with Web Audio.
+//
+// No files and no network: a soft bell for a find whose pitch climbs with the
+// streak, a wooden knock for a miss, a papery flick for the blink comparator, a
+// low chime when a plate clears and a fall when the dawn wins. The AudioContext
+// is opened on the player's first click or key, as browsers require.
 
-let ctx = null;
-let master = null;
+let context = null;
 
-function graph() {
-  if (ctx) return ctx;
-  const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
-  if (!Ctor) return null;
-  ctx = new Ctor();
-  master = ctx.createGain();
-  master.gain.value = 0.5;
-  master.connect(ctx.destination);
-  return ctx;
+function open() {
+  if (context === null) {
+    const Ctor = window.AudioContext ?? window.webkitAudioContext;
+    if (Ctor === undefined) return null;
+    context = new Ctor();
+  }
+  if (context.state === 'suspended') context.resume();
+  return context;
 }
 
-/** Called on the first click or key so the room may speak at all. */
+function note(freq, at, length, gain, type = 'sine') {
+  const audio = open();
+  if (audio === null) return;
+  const osc = audio.createOscillator();
+  const amp = audio.createGain();
+  const start = audio.currentTime + at;
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+  amp.gain.setValueAtTime(0, start);
+  amp.gain.linearRampToValueAtTime(gain, start + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0008, start + length);
+  osc.connect(amp).connect(audio.destination);
+  osc.start(start);
+  osc.stop(start + length + 0.05);
+}
+
 export function openAudio() {
-  const g = graph();
-  if (g && g.state === 'suspended') g.resume();
+  open();
 }
 
-function tone(frequency, seconds, type, level, delay = 0) {
-  const g = graph();
-  if (!g) return;
-  const at = g.currentTime + delay;
-  const osc = g.createOscillator();
-  const gain = g.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(frequency, at);
-  gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(level, at + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
-  osc.connect(gain);
-  gain.connect(master);
-  osc.start(at);
-  osc.stop(at + seconds + 0.03);
-}
-
-function slide(from, to, seconds, type, level) {
-  const g = graph();
-  if (!g) return;
-  const at = g.currentTime;
-  const osc = g.createOscillator();
-  const gain = g.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, at);
-  osc.frequency.exponentialRampToValueAtTime(to, at + seconds);
-  gain.gain.setValueAtTime(level, at);
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
-  osc.connect(gain);
-  gain.connect(master);
-  osc.start(at);
-  osc.stop(at + seconds + 0.02);
-}
-
-/** A soft bell on a find, climbing a whole tone for each streak step. */
 export function bell(streak) {
-  const base = 523.25 * Math.pow(2, Math.min(streak, 8) / 12);
-  tone(base, 0.5, 'sine', 0.22);
-  tone(base * 2, 0.32, 'sine', 0.08, 0.01);
-  tone(base * 1.5, 0.26, 'triangle', 0.05, 0.02);
+  const base = 660 * Math.pow(1.0595, Math.min(9, streak));
+  note(base, 0, 0.32, 0.16, 'triangle');
+  note(base * 1.5, 0.035, 0.26, 0.09, 'sine');
 }
 
-/** A dry knock when a click lands on nothing worth marking. */
 export function knock() {
-  tone(116, 0.14, 'square', 0.10);
-  tone(78, 0.2, 'triangle', 0.08, 0.01);
+  note(150, 0, 0.16, 0.13, 'square');
+  note(112, 0.06, 0.22, 0.1, 'sine');
 }
 
-/** The blink comparator's shutter. */
 export function flick() {
-  tone(880, 0.05, 'square', 0.05);
-  tone(660, 0.06, 'square', 0.04, 0.06);
+  note(900, 0, 0.1, 0.05, 'sawtooth');
+  note(700, 0.07, 0.1, 0.05, 'sawtooth');
 }
 
-/** A plate cleared: a small rising chime. */
 export function chime() {
-  tone(659.25, 0.34, 'sine', 0.16);
-  tone(783.99, 0.34, 'sine', 0.13, 0.11);
-  tone(1046.5, 0.5, 'sine', 0.12, 0.22);
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * 0.09, 0.5, 0.12, 'triangle'));
 }
 
-/** The dawn arriving: a low fall under everything. */
-export function dawnFall() {
-  slide(220, 55, 1.5, 'sawtooth', 0.09);
-  slide(110, 41, 1.6, 'triangle', 0.07);
+export function fall() {
+  [392, 329.6, 261.6, 196].forEach((f, i) => note(f, i * 0.13, 0.5, 0.11, 'sine'));
 }

@@ -1,93 +1,102 @@
-// theme.js — the plate room's palette and its lettering helpers.
-// Every colour the chrome uses lives here, so the three harbour plates keep
-// their own colours in content.js and the room around them stays one room.
+// Theme: the plate's colours and lettering, shared by both prints.
+//
+// The palette is a flat poster one: saturated fills with ink edges, so the two
+// prints read as one picture made twice. Each plate swaps the sky and sea ramps
+// for its own hour of the evening but keeps the ink, the cream and the wood.
 
-export const INK = '#141a24';
-export const ROOM = '#171d28';
-export const ROOM_DEEP = '#0f141d';
-export const CARD = '#1f2735';
-export const CREAM = '#f3e8cd';
-export const PAPER = '#efe3c6';
-export const PAPER_EDGE = '#c9b98f';
-export const GOLD = '#e6b350';
-export const GOLD_DIM = '#8d7133';
-export const RUST = '#c9603c';
-export const SLATE = '#8ea0b8';
-export const SLATE_DIM = '#5b6a80';
-export const MINT = '#8fd6a9';
-export const WHITE = '#fbf6ea';
+export const INK = '#1b1026';
+export const CREAM = '#f7ecd6';
+export const GOLD = '#ffd166';
+export const MINT = '#5fd3a0';
+export const RUST = '#c9503f';
 
-export const HEAD_FONT = "700 36px 'Iowan Old Style', Georgia, 'Times New Roman', serif";
-export const TITLE_FONT = "700 24px 'Iowan Old Style', Georgia, 'Times New Roman', serif";
-export const LABEL_FONT = "700 11px 'Helvetica Neue', Arial, sans-serif";
-export const LABEL_SMALL = "700 10px 'Helvetica Neue', Arial, sans-serif";
-export const BODY_FONT = "600 14px 'Helvetica Neue', Arial, sans-serif";
-export const SMALL_FONT = "600 11px 'Helvetica Neue', Arial, sans-serif";
-export const NUM_FONT = "700 24px 'Helvetica Neue', Arial, sans-serif";
-export const BADGE_FONT = "700 14px 'Helvetica Neue', Arial, sans-serif";
+/** Sky ramps, running horizon-ward: dusk gold, blue hour, last light. */
+export const SKY = {
+  dusk: ['#2c2a63', '#4a3572', '#7a3f74', '#ac4f63', '#d9714b', '#efa24a', '#f7c968'],
+  blueHour: ['#161436', '#221a49', '#331f5a', '#4d2463', '#6a2b62', '#8f3659', '#b04a4c'],
+  lastLight: ['#0d0c26', '#151232', '#1e173f', '#2a1c4c', '#3a2356', '#4e2a58', '#673355'],
+};
 
-export function setFont(ctx, font) {
-  ctx.font = font;
-}
+/** Sea ramps, lit one notch brighter than their sky. */
+export const SEA = {
+  dusk: ['#0d5568', '#156a75', '#1d8285', '#28a08f', '#3bb79c'],
+  blueHour: ['#082f45', '#0a3d52', '#0d5364', '#127076', '#1a8b83'],
+  lastLight: ['#051f2e', '#072a38', '#0a3743', '#0d474f', '#125a58'],
+};
 
-export function text(ctx, font, colour, body, x, y, align = 'left') {
-  ctx.font = font;
-  ctx.fillStyle = colour;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(body, x, y);
-  ctx.textAlign = 'left';
-}
+export const STONE = ['#c97a3c', '#a95c2e', '#e2a45c', '#8c4526'];
+export const WOOD = ['#8a4b2a', '#b36a37', '#d08d4c', '#6b3620'];
+export const CLOTH = ['#e8443f', '#f2a72e', '#22a08c', '#3f6bc4', '#e0559a', '#f7d34a'];
 
-export function spacedText(ctx, font, colour, body, x, y, gap, align = 'left') {
-  ctx.font = font;
-  ctx.fillStyle = colour;
-  ctx.textBaseline = 'alphabetic';
-  const letters = Array.from(body);
-  let width = 0;
-  for (const letter of letters) width += ctx.measureText(letter).width + gap;
-  width -= gap;
-  let cursor = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
-  for (const letter of letters) {
-    ctx.fillText(letter, cursor, y);
-    cursor += ctx.measureText(letter).width + gap;
-  }
-  return width;
-}
+export const FONT = "'DejaVu Sans', 'Liberation Sans', sans-serif";
 
-export function rounded(ctx, x, y, w, h, r) {
-  const radius = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+/** A filled shape with the plate's ink edge. */
+export function shape(ctx, path, fill, edge = INK, width = 2) {
   ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-  ctx.lineTo(x + radius, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-  ctx.lineTo(x, y + radius);
-  ctx.quadraticCurveTo(x, y, x + radius, y);
-  ctx.closePath();
-}
-
-export function card(ctx, x, y, w, h, fill, edge = PAPER_EDGE, radius = 10) {
-  rounded(ctx, x, y, w, h, radius);
+  path(ctx);
   ctx.fillStyle = fill;
   ctx.fill();
-  if (edge) {
+  if (edge !== null) {
+    ctx.lineWidth = width;
     ctx.strokeStyle = edge;
-    ctx.lineWidth = 2;
     ctx.stroke();
   }
 }
 
-export function clockText(seconds) {
-  const whole = Math.max(0, Math.ceil(seconds));
-  const m = Math.floor(whole / 60);
-  const s = whole % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
+export function box(ctx, x, y, w, h, fill, edge = INK, width = 2) {
+  shape(ctx, (c) => c.rect(x, y, w, h), fill, edge, width);
 }
 
-export function romanPlate(index) {
-  return ['I', 'II', 'III'][index] ?? 'I';
+export function disc(ctx, x, y, r, fill, edge = INK, width = 2) {
+  shape(ctx, (c) => c.arc(x, y, r, 0, Math.PI * 2), fill, edge, width);
+}
+
+export function poly(ctx, points, fill, edge = INK, width = 2) {
+  shape(ctx, (c) => {
+    c.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i += 1) c.lineTo(points[i][0], points[i][1]);
+    c.closePath();
+  }, fill, edge, width);
+}
+
+export function line(ctx, x1, y1, x2, y2, color = INK, width = 2) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+/** Lettering, optionally tracked out like a plate's own stamped label. */
+export function letter(ctx, string, x, y, opts = {}) {
+  const size = opts.size ?? 16;
+  const tracking = opts.tracking ?? 0;
+  ctx.font = `${opts.weight ?? '700'} ${size}px ${FONT}`;
+  ctx.fillStyle = opts.color ?? INK;
+  ctx.textAlign = opts.align ?? 'left';
+  ctx.textBaseline = opts.baseline ?? 'alphabetic';
+  if (tracking === 0) {
+    ctx.fillText(string, x, y);
+    return;
+  }
+  const glyphs = [...string];
+  const widths = glyphs.map((g) => ctx.measureText(g).width);
+  const total = widths.reduce((a, b) => a + b, 0) + tracking * size * Math.max(0, glyphs.length - 1);
+  let at = ctx.textAlign === 'center' ? x - total / 2 : ctx.textAlign === 'right' ? x - total : x;
+  const keep = ctx.textAlign;
+  ctx.textAlign = 'left';
+  glyphs.forEach((g, i) => {
+    ctx.fillText(g, at, y);
+    at += widths[i] + tracking * size;
+  });
+  ctx.textAlign = keep;
+}
+
+/** Width of a string in the same terms letter() uses. */
+export function widthOf(ctx, string, size, tracking = 0) {
+  ctx.font = `700 ${size}px ${FONT}`;
+  const glyphs = [...string];
+  return glyphs.reduce((sum, g) => sum + ctx.measureText(g).width, 0) + tracking * size * Math.max(0, glyphs.length - 1);
 }
