@@ -1,5 +1,5 @@
-# Local output of `main.ts` and any packages installed while working.
+# Local output of `main.ts`, and frames captured while checking the game in a browser.
 out/
-node_modules/
-# Frames captured while checking the game in a browser.
 .shots/
+frames/
+node_modules/
