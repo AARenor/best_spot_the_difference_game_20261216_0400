@@ -1,62 +1,67 @@
-// Audio: the plate room's own sounds, made in the browser with Web Audio.
-//
-// No files and no network: a soft bell for a find whose pitch climbs with the
-// streak, a wooden knock for a miss, a papery flick for the blink comparator, a
-// low chime when a plate clears and a fall when the dawn wins. The AudioContext
-// is opened on the player's first click or key, as browsers require.
+// A very small voice for the frame: a chime for a find, a click for a mark that finds nothing, a
+// low note for the clock, and a rising third when a pull proves clean. Built lazily on the first
+// gesture, because a browser will not start a context before one.
+let ctx = null;
+let muted = false;
 
-let context = null;
-
-function open() {
-  if (context === null) {
-    const Ctor = window.AudioContext ?? window.webkitAudioContext;
-    if (Ctor === undefined) return null;
-    context = new Ctor();
+function ac() {
+  if (muted) return null;
+  if (ctx === null) {
+    const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      ctx = new Ctor();
+    } catch {
+      return null;
+    }
   }
-  if (context.state === 'suspended') context.resume();
-  return context;
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
 }
 
-function note(freq, at, length, gain, type = 'sine') {
-  const audio = open();
-  if (audio === null) return;
-  const osc = audio.createOscillator();
-  const amp = audio.createGain();
-  const start = audio.currentTime + at;
+function tone(frequency, seconds, type, gain, when = 0) {
+  const a = ac();
+  if (a === null) return;
+  const t0 = a.currentTime + when;
+  const osc = a.createOscillator();
+  const amp = a.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
-  amp.gain.setValueAtTime(0, start);
-  amp.gain.linearRampToValueAtTime(gain, start + 0.012);
-  amp.gain.exponentialRampToValueAtTime(0.0008, start + length);
-  osc.connect(amp).connect(audio.destination);
-  osc.start(start);
-  osc.stop(start + length + 0.05);
+  osc.frequency.setValueAtTime(frequency, t0);
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + seconds);
+  osc.connect(amp).connect(a.destination);
+  osc.start(t0);
+  osc.stop(t0 + seconds + 0.02);
 }
 
-export function openAudio() {
-  open();
+/** Two notes a fifth apart: the sound a find makes. */
+export function chime(step = 0) {
+  const base = 523.25 * Math.pow(2, Math.min(step, 9) / 12);
+  tone(base, 0.18, 'sine', 0.16);
+  tone(base * 1.5, 0.3, 'sine', 0.1, 0.055);
 }
 
-export function bell(streak) {
-  const base = 660 * Math.pow(1.0595, Math.min(9, streak));
-  note(base, 0, 0.32, 0.16, 'triangle');
-  note(base * 1.5, 0.035, 0.26, 0.09, 'sine');
+export function thud() {
+  tone(116, 0.18, 'triangle', 0.13);
 }
 
-export function knock() {
-  note(150, 0, 0.16, 0.13, 'square');
-  note(112, 0.06, 0.22, 0.1, 'sine');
+export function tick() {
+  tone(880, 0.05, 'square', 0.03);
 }
 
-export function flick() {
-  note(900, 0, 0.1, 0.05, 'sawtooth');
-  note(700, 0.07, 0.1, 0.05, 'sawtooth');
+export function fanfare() {
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.42, 'sine', 0.12, i * 0.1));
 }
 
-export function chime() {
-  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * 0.09, 0.5, 0.12, 'triangle'));
+export function fail() {
+  [392, 329.63, 261.63].forEach((f, i) => tone(f, 0.4, 'triangle', 0.11, i * 0.13));
 }
 
-export function fall() {
-  [392, 329.6, 261.6, 196].forEach((f, i) => note(f, i * 0.13, 0.5, 0.11, 'sine'));
+export function setMuted(value) {
+  muted = value;
+}
+
+export function isMuted() {
+  return muted;
 }

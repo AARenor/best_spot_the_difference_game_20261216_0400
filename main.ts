@@ -1,6 +1,6 @@
-// Hands in Second Light (Node 22, standard library only).
+// Hands in The Second Proof (Node 22, standard library only).
 //
-// The game is this repository's game/ folder, plain static files a desktop
+// The game is this repository's game/ folder: plain static files that a desktop
 // browser opens offline. This program copies game/ and screenshots/ beside it
 // into the output directory and writes the scorer's dossier.json there with the
 // kit's own buildDossier, so the dossier the judge reads is the library's byte

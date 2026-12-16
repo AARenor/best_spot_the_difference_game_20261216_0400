@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Second Light — a spot the difference casebook</title>
+<title>The Second Proof: a spot the difference bakehouse</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #0d0f14; overflow: hidden; }
-  #board { position: absolute; inset: 0; margin: auto; display: block; width: 100%; height: 100%;
-           max-width: 100vw; max-height: 100vh; aspect-ratio: 1280 / 800; }
-  #say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html, body { margin: 0; height: 100%; background: #0d0b09; overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  #frame { display: block; width: min(100vw, 160vh); height: auto; touch-action: none; cursor: crosshair; }
+  #read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<canvas id="board" aria-label="Second Light: two photographs of one harbour, taken three minutes apart. Click what changed."></canvas>
-<p id="say" role="status" aria-live="polite"></p>
+<div id="stage"><canvas id="frame" width="1280" height="800" aria-label="The Second Proof: two prints of a bakehouse ninety seconds apart. Mark the slips between them."></canvas></div>
+<p id="read" role="status" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

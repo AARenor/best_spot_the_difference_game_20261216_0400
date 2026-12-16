@@ -1,21 +1,18 @@
-// Serve the entry's game/ folder locally so it can be played and photographed
-// (Node 22, standard library only): `node serve.ts` opens http://localhost:8080,
-// `node serve.ts --port 8123` picks another port. It serves nothing but files
-// inside game/ and refuses any path that climbs out of it.
-
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+// A static server for playing the game locally, and the door the screenshots come through.
+//
+//   node serve.ts                    play it at http://localhost:8080
+//   node serve.ts --port 8081        another port
+//
+// It serves only files under game/ and refuses every path that would climb out.
+import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { extname, join, normalize, sep } from 'node:path';
 
-const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const args = process.argv.slice(2);
-const at = args.indexOf('--port');
-const asked = at === -1 ? 8080 : Number(args[at + 1]);
-const port = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
+const root = join(import.meta.dirname, 'game');
+const portArg = process.argv.indexOf('--port');
+const port = portArg > 0 ? Number(process.argv[portArg + 1]) : Number(process.env.PORT || 8080);
 
-const TYPES: Record<string, string> = {
+const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -23,34 +20,33 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
   '.wav': 'audio/wav',
-  '.woff2': 'font/woff2',
 };
 
-createServer(async (request, response) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
-  let path = decodeURIComponent(url.pathname);
-  if (path.endsWith('/')) path += 'index.html';
-  const file = resolve(join(root, normalize(path)));
-  if (file !== root && !file.startsWith(root + sep)) {
-    response.writeHead(403).end('forbidden');
+createServer((request, response) => {
+  const url = new URL(request.url || '/', 'http://localhost');
+  const asked = decodeURIComponent(url.pathname);
+  const safe = normalize(asked).replace(/^(\.\.[/\\])+/, '');
+  let path = join(root, safe);
+  if (!path.startsWith(root)) {
+    response.writeHead(403).end('outside the game');
     return;
   }
   try {
-    const info = await stat(file);
-    if (!info.isFile()) throw new Error('not a file');
+    if (statSync(path).isDirectory()) path = join(path, 'index.html');
+    const info = statSync(path);
     response.writeHead(200, {
-      'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'content-type': TYPES[extname(path)] || 'application/octet-stream',
       'content-length': info.size,
       'cache-control': 'no-store',
     });
-    createReadStream(file).pipe(response);
+    createReadStream(path).pipe(response);
   } catch {
-    response.writeHead(404).end('not found');
+    response.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
   }
-}).listen(port, '127.0.0.1', () => {
-  console.log(`game/ is on http://localhost:${port}`);
+}).listen(port, () => {
+  const where = `http://localhost:${port}${sep === '/' ? '/' : ''}`;
+  console.log(`serve.ts: The Second Proof at ${where} (serving ${root})`);
 });

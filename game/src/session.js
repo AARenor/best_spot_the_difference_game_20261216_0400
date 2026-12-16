@@ -1,252 +1,209 @@
-// Session: the rules of the plate room, with no drawing and no DOM.
-//
-// A session owns the dawn clock, the three plates, the finds, the hint, the
-// blink, the hold, the score and the casebook. main.js feeds it input and time;
-// hud.js draws whatever it says. That split is what lets shots.js stage a still
-// by playing the real rules forward from a fresh session.
+// The rules: one run, three pulls, a clock, three hints and a book of marks. Everything the frame
+// and the screenshot stager need is a method here, so both play the same game the player does.
+import { PAL } from './theme.js';
+import { paintBakehouse } from './scene.js';
+import { PULLS, PULL_LIGHT, HINTS } from './content.js';
+import { buildPull, kindsLeft, kindsTotal } from './puzzle.js';
 
-import { PLATES, TOTAL_SLIPS } from './content.js';
+export const SCREEN = { PLAY: 'play', OVER: 'over', CLEARED: 'cleared' };
 
-export const START_SECONDS = 120;
-export const PLATE_BONUS_SECONDS = 20;
-export const MISS_PENALTY = 4;
-export const HINT_COST = 8;
-export const HINT_LIMIT = 3;
-export const HINT_SECONDS = 5;
-export const BLINK_COST = 2;
-export const BLINK_SECONDS = 1.4;
-export const FIND_POINTS = 100;
-export const STREAK_STEP = 25;
+/** Padding round a spot, in art units, so a near miss on a small object still counts. */
+const HIT_PAD = 14;
 
-export const PHASES = {
-  TITLE: 'title',
-  HUNT: 'hunt',
-  CLEARED: 'cleared',
-  HELD: 'held',
-  WON: 'won',
-  DAWN: 'dawn',
-};
+/** The seconds a false mark costs, and the seconds a hint costs. */
+export const MISS_COST = 6;
+export const HINT_COST = 4;
 
-export function createSession() {
-  return {
-    phase: PHASES.TITLE,
-    plate: 0,
-    found: PLATES.map(() => new Set()),
-    seconds: START_SECONDS,
-    secondsAtStart: START_SECONDS,
-    elapsed: 0,
-    score: 0,
-    streak: 0,
-    bestStreak: 0,
-    hintsLeft: HINT_LIMIT,
-    blinks: 0,
-    misses: 0,
-    casebook: [],
-    burst: null,
-    hint: null,
-    blinkUntil: 0,
-    missMark: null,
-    foundTotal: 0,
-    endedBy: null,
-  };
+export function createRun(seed) {
+  const pulls = PULLS.map((pull, index) => buildPull(index, seed));
+  return new Run(seed, pulls);
 }
 
-export function plateOf(session) {
-  return PLATES[session.plate];
-}
-
-export function slipsOf(session) {
-  return plateOf(session).slips;
-}
-
-export function foundSet(session) {
-  return session.found[session.plate];
-}
-
-export function slipsLeft(session) {
-  return slipsOf(session).length - foundSet(session).size;
-}
-
-export function clockRunning(session) {
-  return session.phase === PHASES.HUNT || session.phase === PHASES.CLEARED;
-}
-
-export function begin(session) {
-  if (session.phase !== PHASES.TITLE) return false;
-  session.phase = PHASES.HUNT;
-  return true;
-}
-
-function addCasebook(session, slip) {
-  session.casebook.unshift({
-    key: slip.key,
-    name: slip.name,
-    kind: slip.kind,
-    number: session.foundTotal,
-    plate: session.plate,
-  });
-  if (session.casebook.length > 6) session.casebook.length = 6;
-}
-
-function clearPlate(session) {
-  session.seconds += PLATE_BONUS_SECONDS;
-  session.secondsAtStart = Math.max(session.secondsAtStart, session.seconds);
-  session.hint = null;
-  const all = session.found.every((set, index) => set.size === PLATES[index].slips.length);
-  if (all) {
-    session.phase = PHASES.WON;
-    session.endedBy = 'won';
-    return 'won';
+class Run {
+  constructor(seed, pulls) {
+    this.seed = seed;
+    this.pulls = pulls;
+    this.totalSlips = pulls.reduce((sum, pull) => sum + pull.length, 0);
+    this.pull = 0;
+    this.found = new Set();
+    this.foundOrder = [];
+    this.hints = HINTS;
+    this.timeLeft = PULLS[0].seconds;
+    this.timeSpent = 0;
+    this.elapsed = 0;
+    this.misses = 0;
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.screen = SCREEN.PLAY;
+    this.focus = 1;
+    this.hintSpot = null;
+    this.hintLeft = 0;
+    this.hintSpent = '';
+    this.lastMiss = null;
+    this.missFlash = 0;
+    this.paused = false;
+    this.message = 'Mark every slip between the two prints before the dawn reaches the window.';
+    this.muted = false;
+    this.totalTime = 0;
+    this.events = [];
   }
-  session.phase = PHASES.CLEARED;
-  return 'cleared';
-}
 
-/**
- * A click on a print, in the scene's own coordinates. Either print will do: a
- * change may be marked on A or on B, which is the point of a comparator
- * casebook. Returns the slip found, or a miss; a click in another phase costs
- * nothing.
- */
-export function clickScene(session, x, y) {
-  if (session.phase !== PHASES.HUNT) return { hit: null, refused: true };
-  const found = foundSet(session);
-  for (const slip of slipsOf(session)) {
-    if (found.has(slip.key)) continue;
-    const dx = x - slip.x;
-    const dy = y - slip.y;
-    if (dx * dx + dy * dy <= slip.r * slip.r) {
-      found.add(slip.key);
-      session.foundTotal += 1;
-      const points = FIND_POINTS + STREAK_STEP * session.streak;
-      session.score += points;
-      session.streak += 1;
-      session.bestStreak = Math.max(session.bestStreak, session.streak);
-      addCasebook(session, slip);
-      session.burst = { key: slip.key, x: slip.x, y: slip.y, age: 0, points };
-      session.hint = null;
-      const outcome = slipsLeft(session) === 0 ? clearPlate(session) : 'found';
-      return { hit: slip, points, outcome };
+  get current() {
+    return this.pulls[this.pull];
+  }
+
+  remaining() {
+    return Math.max(0, this.current.length - this.found.size);
+  }
+
+  kindsLeftNow() {
+    return kindsLeft(this.current, this.found);
+  }
+
+  kindsTotalNow() {
+    return kindsTotal(this.current);
+  }
+
+  /** Draw one print into a panel context already scaled to art space. */
+  paintPanel(ctx, side) {
+    const deltas = {};
+    for (const slip of this.current) deltas[slip.id] = slip.kind;
+    paintBakehouse(ctx, deltas, side === 2, PULL_LIGHT[this.pull]);
+  }
+
+  begin() {
+    this.screen = SCREEN.PLAY;
+    this.timeLeft = PULLS[this.pull].seconds;
+    this.say('Mark every slip between the two prints before the dawn reaches the window.');
+  }
+
+  say(text) {
+    this.message = text;
+  }
+
+  /** A click, in art space, on either print. Returns 'found', 'miss' or 'again'. */
+  markAt(ax, ay) {
+    if (this.screen !== SCREEN.PLAY || this.paused) return 'again';
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.current.length; i += 1) {
+      const [x, y, w, h] = this.current[i].rect;
+      if (ax < x - HIT_PAD || ax > x + w + HIT_PAD || ay < y - HIT_PAD || ay > y + h + HIT_PAD) continue;
+      const d = Math.hypot(ax - (x + w / 2), ay - (y + h / 2));
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
     }
+    if (best < 0) return this.penalise(ax, ay);
+    return this.claim(best);
   }
-  session.seconds = Math.max(0, session.seconds - MISS_PENALTY);
-  session.misses += 1;
-  session.streak = 0;
-  session.missMark = { x, y, age: 0 };
-  if (session.seconds <= 0) {
-    session.phase = PHASES.DAWN;
-    session.endedBy = 'dawn';
-    return { hit: null, refused: false, outcome: 'dawn' };
-  }
-  return { hit: null, refused: false, outcome: 'miss' };
-}
 
-/** HINT rings the next unfound slip on both prints for a few seconds. */
-export function hint(session) {
-  if (session.phase !== PHASES.HUNT || session.hintsLeft <= 0) return null;
-  const found = foundSet(session);
-  const next = slipsOf(session).find((slip) => !found.has(slip.key));
-  if (!next) return null;
-  session.hintsLeft -= 1;
-  session.seconds = Math.max(0, session.seconds - HINT_COST);
-  session.hint = { key: next.key, x: next.x, y: next.y, r: next.r, until: session.elapsed + HINT_SECONDS };
-  if (session.seconds <= 0) {
-    session.phase = PHASES.DAWN;
-    session.endedBy = 'dawn';
+  /** Claim spot `index` of the current pull; the only way a find is ever recorded. */
+  claim(index) {
+    if (this.found.has(index)) return 'again';
+    this.found.add(index);
+    this.foundOrder.push(index);
+    this.streak += 1;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    if (this.hintSpot === this.current[index]) this.hintLeft = 0;
+    this.events.push({ type: 'found', index, kind: this.current[index].kind });
+    if (this.remaining() === 0) this.clearPull();
+    else this.say(`${this.current[index].story}.`);
+    return 'found';
   }
-  return session.hint;
-}
 
-/** BLINK flips print B back to print A for a moment: the comparator. */
-export function blink(session) {
-  if (session.phase !== PHASES.HUNT) return false;
-  session.seconds = Math.max(0, session.seconds - BLINK_COST);
-  session.blinks += 1;
-  session.blinkUntil = session.elapsed + BLINK_SECONDS;
-  if (session.seconds <= 0) {
-    session.phase = PHASES.DAWN;
-    session.endedBy = 'dawn';
+  penalise(ax, ay) {
+    this.misses += 1;
+    this.streak = 0;
+    this.timeLeft = Math.max(0, this.timeLeft - MISS_COST);
+    this.lastMiss = { ax, ay };
+    this.missFlash = 0.9;
+    this.say('Nothing changed there. Six seconds gone.');
+    this.events.push({ type: 'miss' });
+    if (this.timeLeft === 0) this.endRun();
+    return 'miss';
   }
-  return true;
-}
 
-/** P holds the plates: the clock stops and finds are refused. */
-export function toggleHold(session) {
-  if (session.phase === PHASES.HUNT) {
-    session.phase = PHASES.HELD;
+  clearPull() {
+    const bonus = Math.round(this.timeLeft / 3);
+    // Only the seconds the clock really ran count: a pull cleared by a script in one instant
+    // is a pull that took no time, so the verdict never reads a negative.
+    this.totalTime += this.elapsed;
+    this.timeSpent += this.elapsed;
+    this.events.push({ type: 'clear', pull: this.pull, bonus });
+    if (this.pull + 1 >= this.pulls.length) {
+      this.screen = SCREEN.CLEARED;
+      return;
+    }
+    this.pull += 1;
+    this.found = new Set();
+    this.foundOrder = [];
+    this.elapsed = 0;
+    this.timeLeft = PULLS[this.pull].seconds + bonus;
+    this.hintSpot = null;
+    this.hintLeft = 0;
+    this.say(`${PULLS[this.pull - 1].name} proves clean, ${bonus}s carried over. ${PULLS[this.pull].name}: ${PULLS[this.pull].slips} slips and less light.`);
+  }
+
+  endRun() {
+    this.screen = SCREEN.OVER;
+    this.totalTime = this.timeSpent + this.elapsed;
+    this.events.push({ type: 'over' });
+  }
+
+  /** Spend a hint: a ring round one unfound slip for a while, never the mark itself. */
+  useHint() {
+    if (this.screen !== SCREEN.PLAY || this.paused || this.hints === 0) return false;
+    const unfound = [];
+    for (let i = 0; i < this.current.length; i += 1) if (!this.found.has(i)) unfound.push(i);
+    if (unfound.length === 0) return false;
+    this.hints -= 1;
+    const pick = unfound[Math.floor(unfound.length / 2)];
+    this.hintSpot = this.current[pick];
+    this.hintLeft = 14;
+    this.hintSpent = this.current[pick].story;
+    this.timeLeft = Math.max(0, this.timeLeft - HINT_COST);
+    this.events.push({ type: 'hint' });
     return true;
   }
-  if (session.phase === PHASES.HELD) {
-    session.phase = PHASES.HUNT;
-    return true;
+
+  /** Advance the clock; `dt` is in seconds. Called by the loop and by the shot stager alike. */
+  tick(dt) {
+    if (this.paused || this.screen !== SCREEN.PLAY) return;
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    this.elapsed += dt;
+    if (this.hintLeft > 0) this.hintLeft = Math.max(0, this.hintLeft - dt);
+    if (this.missFlash > 0) this.missFlash = Math.max(0, this.missFlash - dt);
+    if (this.timeLeft === 0) this.endRun();
   }
-  return false;
-}
 
-/** N moves on from the cleared-plate card. */
-export function nextPlate(session) {
-  if (session.phase !== PHASES.CLEARED) return false;
-  if (session.plate >= PLATES.length - 1) return false;
-  session.plate += 1;
-  session.phase = PHASES.HUNT;
-  return true;
-}
-
-export function restart(session) {
-  Object.assign(session, createSession());
-  return session;
-}
-
-export function blinking(session) {
-  return session.phase === PHASES.HUNT && session.elapsed < session.blinkUntil;
-}
-
-/**
- * Advance by dt seconds. The dawn clock runs only in the hunt, so a hold, a
- * cleared card or a title screen never spends the night.
- */
-export function step(session, dt) {
-  if (!clockRunning(session)) return { dawn: false };
-  session.elapsed += dt;
-  session.seconds = Math.max(0, session.seconds - dt);
-  if (session.burst) {
-    session.burst.age += dt;
-    if (session.burst.age > 0.9) session.burst = null;
+  restart() {
+    this.pull = 0;
+    this.found = new Set();
+    this.foundOrder = [];
+    this.hints = HINTS;
+    this.timeLeft = PULLS[0].seconds;
+    this.timeSpent = 0;
+    this.totalTime = 0;
+    this.elapsed = 0;
+    this.misses = 0;
+    this.streak = 0;
+    this.bestStreak = 0;
+    this.screen = SCREEN.PLAY;
+    this.hintSpot = null;
+    this.hintLeft = 0;
+    this.lastMiss = null;
+    this.missFlash = 0;
+    this.say('A fresh proof: the same night, printed again.');
   }
-  if (session.missMark) {
-    session.missMark.age += dt;
-    if (session.missMark.age > 0.8) session.missMark = null;
+
+  /** The verdict line the cleared frame prints. */
+  verdict() {
+    const grade = this.misses <= 3 ? 'A CLEAN PROOF' : this.misses <= 8 ? 'A FAIR PROOF' : 'A SCRAPPED PROOF';
+    return `${grade}: ${this.totalSlips} slips in ${Math.round(this.totalTime)}s, ${this.misses} false marks, best streak ${this.bestStreak}`;
   }
-  if (session.hint && session.elapsed > session.hint.until) session.hint = null;
-  if (session.seconds <= 0) {
-    session.seconds = 0;
-    session.phase = PHASES.DAWN;
-    session.endedBy = 'dawn';
-    return { dawn: true };
-  }
-  return { dawn: false };
 }
 
-/** Everything a test, a shot or the HUD wants to know, in one plain object. */
-export function snapshot(session) {
-  return {
-    phase: session.phase,
-    plate: session.plate,
-    exposure: plateOf(session).exposure,
-    seconds: Math.round(session.seconds * 10) / 10,
-    score: session.score,
-    streak: session.streak,
-    bestStreak: session.bestStreak,
-    slipsLeft: slipsLeft(session),
-    foundHere: foundSet(session).size,
-    slipsOnPlate: slipsOf(session).length,
-    foundTotal: session.foundTotal,
-    total: TOTAL_SLIPS,
-    hintsLeft: session.hintsLeft,
-    blinks: session.blinks,
-    misses: session.misses,
-    hint: session.hint ? session.hint.key : null,
-    blinking: blinking(session),
-    endedBy: session.endedBy,
-  };
-}
+export { Run };
+export const ACCENT = PAL.amber;

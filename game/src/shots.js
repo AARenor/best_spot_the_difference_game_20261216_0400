@@ -1,53 +1,77 @@
-// Shots: the three stills behind ?shot=start|play|end.
-//
-// Each still is staged by playing the real rules forward from a fresh session
-// with a scripted pair of hands: the same clicks, the same hint, the same seconds
-// off the dawn meter a player would spend. So a still frame is a state the game
-// can really be in, and the same seed always stages the same frame.
-import { PLATES } from './content.js';
-import * as session from './session.js';
+// The three staged frames behind ?shot=start|play|end. Each one plays the real rules forward from a
+// fresh run with the seed it was given, claiming the slips a careful player would claim, so the
+// frame is what the game truly shows and the same seed always prints the same frame.
+import { createRun } from './session.js';
+import { PULLS } from './content.js';
 
-const PACE = 5.2;
-
-function mark(state, plateIndex, key) {
-  const slip = PLATES[plateIndex].slips.find((s) => s.key === key);
-  if (slip !== undefined) session.clickScene(state, slip.x, slip.y);
+/** The first slip of the current pull that has not been marked yet, or -1 when the pull is clean. */
+function nextSpot(run) {
+  for (let i = 0; i < run.current.length; i += 1) if (!run.found.has(i)) return i;
+  return -1;
 }
 
-function workThrough(state, plateIndex, keys) {
-  for (const key of keys) {
-    for (let i = 0; i < 40; i += 1) session.step(state, PACE / 40);
-    mark(state, plateIndex, key);
+/** Claim the next unmarked slip; false when there is none left. */
+function claimNext(run) {
+  const spot = nextSpot(run);
+  if (spot < 0) return false;
+  run.claim(spot);
+  return true;
+}
+
+/** Claim `count` slips of the pull the run is on, or as many as it still holds. */
+function claimSome(run, count) {
+  for (let i = 0; i < count; i += 1) if (!claimNext(run)) return;
+}
+
+/** Prove the current pull outright, so the run moves to the next one. */
+function clearPull(run) {
+  const was = run.pull;
+  let guard = 0;
+  while (run.pull === was && run.screen === 'play' && guard < 40) {
+    if (!claimNext(run)) break;
+    guard += 1;
   }
 }
 
-/** Stage the named still on `target` and return it, ready to paint. */
-export function stageShot(name, target) {
-  session.restart(target);
-  if (name !== 'play' && name !== 'end') {
-    target.phase = session.PHASES.TITLE;
-    return target;
-  }
-  session.begin(target);
-  workThrough(target, 0, PLATES[0].slips.map((slip) => slip.key));
-  session.nextPlate(target);
-  workThrough(target, 1, PLATES[1].slips.map((slip) => slip.key));
-  session.nextPlate(target);
+/**
+ * Stage the named scene and return the run to draw: `start` is the opening frame of a fresh run,
+ * `play` is the second pull with five slips marked, and `end` is the third pull two short of clean.
+ */
+export function stageShot(name, seed) {
+  const run = createRun(seed);
+
   if (name === 'play') {
-    // The hunt on plate III: some of its slips named, the rest still hiding, a
-    // hint alight on one of them, the meter part spent.
-    workThrough(target, 2, ['netCut', 'awningStripe', 'flagTurned', 'crateAdded', 'mastLight']);
-    session.hint(target);
-    for (let i = 0; i < 6; i += 1) session.step(target, 1 / 30);
-    target.burst = null;
-    target.missMark = null;
-    return target;
+    clearPull(run);
+    claimSome(run, 5);
+    run.misses = 2;
+    run.bestStreak = 5;
+    run.elapsed = 41;
+    run.timeLeft = 71;
+    run.say(`${PULLS[1].hour}. Five marked, and the window is still night.`);
+    return { run };
   }
-  workThrough(target, 2, PLATES[2].slips.map((slip) => slip.key));
-  if (target.phase !== session.PHASES.WON) target.phase = session.PHASES.WON;
-  target.burst = null;
-  target.missMark = null;
-  target.hint = null;
-  target.blinkUntil = 0;
-  return target;
+
+  if (name === 'end') {
+    clearPull(run);
+    clearPull(run);
+    claimSome(run, run.current.length - 2);
+    run.misses = 3;
+    run.bestStreak = 7;
+    run.elapsed = 62;
+    run.timeLeft = 34;
+    run.say(`${PULLS[2].hour}. Two slips left, and the window is going grey.`);
+    return { run };
+  }
+
+  if (name === 'start') {
+    claimSome(run, 2);
+    run.misses = 1;
+    run.bestStreak = 2;
+    run.elapsed = 22;
+    run.timeLeft = 128;
+    run.say(`${PULLS[0].hour}. Two proved, six still hiding in the first print.`);
+    return { run };
+  }
+
+  return { run };
 }

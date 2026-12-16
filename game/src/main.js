@@ -1,178 +1,267 @@
-// Boot, input and the one loop.
-//
-// The board is always drawn at 1280x800 and scaled into the window by CSS, so a
-// click is turned back into the plate's own pixels before it is judged. Input is
-// read every frame, the world advances in fixed 1/60 s steps, and the renderer
-// paints what is there.
-//
-// ?seed=N is accepted and recorded (the plates are painted by hand, so the seed
-// only names the run). ?shot=start|play|end stages that still instead of running
-// the loop, paints it twice and sets window.__shotReady for the screenshot.
-import { BOARD_H, BOARD_W, boardToScene, toolAt } from './layout.js';
-import { TOTAL_SLIPS } from './content.js';
-import { drawBoard } from './hud.js';
-import { PHASES, begin, blink, clickScene, createSession, hint, nextPlate, restart, snapshot, step, toggleHold } from './session.js';
+// The page's own entry: it builds the run, draws the frame sixty times a second, and turns mouse,
+// keyboard and the screenshot queries into the same calls the rules module exposes.
+import { FONT, PAL } from './theme.js';
+import { fillRR } from './paint.js';
+import { PULLS } from './content.js';
+import { ART } from './scene.js';
+import { SCREEN, createRun } from './session.js';
+import { LAYOUT, artToPanel, drawBackdrop, drawFooter, drawHeader, drawNotice, drawPanel, panelToArt } from './hud.js';
+import { chime, fail, fanfare, isMuted, setMuted, thud, tick } from './audio.js';
 import { stageShot } from './shots.js';
-import { bell, chime, fall, flick, knock, openAudio } from './audio.js';
 
-const STEP = 1 / 60;
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : 7;
-
-const canvas = document.getElementById('board');
-const say = document.getElementById('say');
+const canvas = document.getElementById('frame');
 const ctx = canvas.getContext('2d');
-canvas.width = BOARD_W;
-canvas.height = BOARD_H;
+const readOut = document.getElementById('read');
 
-const state = createSession();
-const pointer = { cx: -1, cy: -1 };
+const params = new URLSearchParams(location.search);
+const seed = Number.parseInt(params.get('seed') || '1', 10) || 1;
+const shot = params.get('shot');
 
-function announce(message) {
-  say.textContent = message;
+let run = createRun(seed);
+let last = 0;
+let lastTickSecond = -1;
+const cursor = { ax: ART.w / 2, ay: ART.h * 0.66 };
+
+/** Every frame: backdrop, header, the two prints, and the footer, whatever the screen is. */
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  drawBackdrop(ctx);
+  drawHeader(ctx, run);
+  drawPanel(ctx, run, 1);
+  drawPanel(ctx, run, 2);
+  drawCursor(ctx, run);
+  drawFooter(ctx, run);
+  drawNotice(ctx, run);
+  if (run.screen === SCREEN.CLEARED) drawClearedCard(ctx, run);
+  if (run.screen === SCREEN.OVER) drawOverCard(ctx, run);
+  if (run.paused) drawPaused(ctx);
+  if (shot) drawShotBadge(ctx, shot);
 }
 
-function boardPoint(event) {
-  const rect = canvas.getBoundingClientRect();
+/** The keyboard cursor, a pair of brackets in the focused print. */
+function drawCursor(ctx, state) {
+  if (shot) return;
+  const p = artToPanel(state.focus, cursor.ax, cursor.ay);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(242,181,63,0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(p.x - 13, p.y - 5);
+  ctx.lineTo(p.x - 13, p.y - 13);
+  ctx.lineTo(p.x - 5, p.y - 13);
+  ctx.moveTo(p.x + 13, p.y - 5);
+  ctx.lineTo(p.x + 13, p.y - 13);
+  ctx.lineTo(p.x + 5, p.y - 13);
+  ctx.moveTo(p.x - 13, p.y + 5);
+  ctx.lineTo(p.x - 13, p.y + 13);
+  ctx.lineTo(p.x - 5, p.y + 13);
+  ctx.moveTo(p.x + 13, p.y + 5);
+  ctx.lineTo(p.x + 13, p.y + 13);
+  ctx.lineTo(p.x + 5, p.y + 13);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function card(ctx, w, h) {
+  const x = LAYOUT.w / 2 - w / 2;
+  const y = LAYOUT.h / 2 - h / 2;
+  fillRR(ctx, x - 10, y - 10, w + 20, h + 20, 16, 'rgba(10,8,6,0.72)');
+  fillRR(ctx, x, y, w, h, 12, '#171310');
+  ctx.strokeStyle = PAL.amberDim;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  return { x, y };
+}
+
+function drawClearedCard(ctx, state) {
+  const { y } = card(ctx, 760, 296);
+  const cx = LAYOUT.w / 2;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.good;
+  ctx.font = '700 13px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('ALL THREE PULLS PROVED', cx, y + 44);
+  ctx.fillStyle = PAL.cream;
+  ctx.font = '700 40px Georgia, serif';
+  ctx.fillText('THE NIGHT IS ACCOUNTED FOR', cx, y + 96);
+  ctx.fillStyle = PAL.muted;
+  ctx.font = FONT.body;
+  ctx.fillText(`${state.totalSlips} slips marked in ${Math.round(state.totalTime)} seconds,`, cx, y + 134);
+  ctx.fillText(`${state.misses} false marks, best streak ${state.bestStreak}.`, cx, y + 158);
+  ctx.fillStyle = PAL.amber;
+  ctx.font = FONT.caps;
+  const grade = state.misses <= 3 ? 'A CLEAN PROOF: the baker signs it' : state.misses <= 8 ? 'A FAIR PROOF: the baker initials it' : 'A SCRAPPED PROOF: the baker keeps the loaves';
+  ctx.fillText(grade, cx, y + 194);
+  fillRR(ctx, cx - 140, y + 216, 280, 42, 21, PAL.amber);
+  ctx.fillStyle = '#12100c';
+  ctx.font = '700 15px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('R TO PULL ANOTHER NIGHT', cx, y + 242);
+  ctx.textAlign = 'left';
+}
+
+function drawOverCard(ctx, state) {
+  const { y } = card(ctx, 700, 268);
+  const cx = LAYOUT.w / 2;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.bad;
+  ctx.font = '700 13px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('THE DAWN REACHED THE WINDOW', cx, y + 44);
+  ctx.fillStyle = PAL.cream;
+  ctx.font = '700 38px Georgia, serif';
+  ctx.fillText('OUT OF LIGHT', cx, y + 94);
+  ctx.fillStyle = PAL.muted;
+  ctx.font = FONT.body;
+  ctx.fillText(`You marked ${state.found.size} of ${state.current.length} slips in ${PULLS[state.pull].name},`, cx, y + 130);
+  ctx.fillText('and the pulls before it are still on the board.', cx, y + 154);
+  fillRR(ctx, cx - 140, y + 182, 280, 42, 21, PAL.amber);
+  ctx.fillStyle = '#12100c';
+  ctx.font = '700 15px "Helvetica Neue", Arial, sans-serif';
+  ctx.fillText('R TO TRY THE NIGHT AGAIN', cx, y + 208);
+  ctx.textAlign = 'left';
+}
+
+function drawPaused(ctx) {
+  fillRR(ctx, 0, 0, LAYOUT.w, LAYOUT.h, 0, 'rgba(8,6,5,0.66)');
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.cream;
+  ctx.font = '700 40px Georgia, serif';
+  ctx.fillText('PAUSED', LAYOUT.w / 2, LAYOUT.h / 2);
+  ctx.fillStyle = PAL.muted;
+  ctx.font = FONT.body;
+  ctx.fillText('P to go on. The oven waits.', LAYOUT.w / 2, LAYOUT.h / 2 + 32);
+  ctx.textAlign = 'left';
+}
+
+/** The staged-frame stamp, kept in its own corner of the header where nothing else is drawn. */
+function drawShotBadge(ctx, name) {
+  fillRR(ctx, LAYOUT.w - 216, LAYOUT.h - 34, 194, 22, 4, 'rgba(12,9,7,0.8)');
+  ctx.fillStyle = PAL.amber;
+  ctx.font = FONT.caps;
+  ctx.textAlign = 'left';
+  ctx.fillText(`STAGED FRAME \u00b7 ${name.toUpperCase()}`, LAYOUT.w - 206, LAYOUT.h - 19);
+}
+/** What the status line reads to a screen reader after every mark. */
+function announce() {
+  readOut.textContent = `${PULLS[run.pull].name}: ${run.remaining()} slips still to find, ${Math.ceil(run.timeLeft)} seconds of light left.`;
+}
+
+// ---- input ----
+
+function pointFrom(event) {
+  const box = canvas.getBoundingClientRect();
   return {
-    x: (event.clientX - rect.left) / rect.width * BOARD_W,
-    y: (event.clientY - rect.top) / rect.height * BOARD_H,
+    x: ((event.clientX - box.left) / box.width) * LAYOUT.w,
+    y: ((event.clientY - box.top) / box.height) * LAYOUT.h,
   };
 }
 
 function handleClick(point) {
-  openAudio();
-  const tool = toolAt(point.x, point.y);
-  if (tool === 'hint') {
-    if (hint(state)) flick();
-    return;
-  }
-  if (tool === 'blink') {
-    if (blink(state)) flick();
-    return;
-  }
-  const hit = boardToScene(point.x, point.y);
-  if (hit === null) {
-    if (state.phase === PHASES.TITLE) begin(state);
-    else if (state.phase === PHASES.CLEARED) nextPlate(state);
-    else if (state.phase === PHASES.DAWN || state.phase === PHASES.WON) restart(state);
-    return;
-  }
-  if (state.phase === PHASES.TITLE) {
-    begin(state);
-    announce('Plate one open. Seven slips to find.');
-    return;
-  }
-  const result = clickScene(state, hit.x, hit.y);
-  if (result.hit !== null) {
-    bell(state.streak);
-    announce(result.hit.name);
-    if (result.outcome === 'cleared' || result.outcome === 'won') chime();
-  } else if (result.refused !== true) {
-    knock();
-    announce(state.phase === PHASES.DAWN ? 'The dawn came first.' : 'Nothing there. Four seconds off the dawn meter.');
-    if (state.phase === PHASES.DAWN) fall();
-  }
+  if (run.screen === SCREEN.CLEARED || run.screen === SCREEN.OVER) return;
+  const hit = panelToArt(point.x, point.y);
+  if (hit === null) return;
+  takeMark(hit.ax, hit.ay, hit.side);
 }
 
-function advance() {
-  if (state.phase === PHASES.TITLE) begin(state);
-  else if (state.phase === PHASES.CLEARED) nextPlate(state);
-  else if (state.phase === PHASES.DAWN || state.phase === PHASES.WON) restart(state);
+function takeMark(ax, ay, side) {
+  const before = run.found.size;
+  const what = run.markAt(ax, ay);
+  if (what === 'found') {
+    run.focus = side;
+    chime(before);
+    if (run.remaining() === 0 && run.screen === SCREEN.CLEARED) fanfare();
+  } else if (what === 'miss') {
+    thud();
+    if (run.screen === SCREEN.OVER) fail();
+  }
+  announce();
 }
 
-canvas.addEventListener('click', (event) => handleClick(boardPoint(event)));
+canvas.addEventListener('pointerdown', (event) => {
+  canvas.setPointerCapture?.(event.pointerId);
+  handleClick(pointFrom(event));
+});
 
-canvas.addEventListener('mousemove', (event) => {
-  const point = boardPoint(event);
-  pointer.cx = point.x;
-  pointer.cy = point.y;
-  canvas.style.cursor = toolAt(point.x, point.y) !== null || boardToScene(point.x, point.y) !== null ? 'pointer' : 'default';
+canvas.addEventListener('pointermove', (event) => {
+  const p = pointFrom(event);
+  const hit = panelToArt(p.x, p.y);
+  if (hit !== null) {
+    run.focus = hit.side;
+    cursor.ax = hit.ax;
+    cursor.ay = hit.ay;
+  }
 });
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
-  if (key === ' ' || key === 'enter' || key === 'n') {
-    event.preventDefault();
-    advance();
-    return;
-  }
-  if (key === 'h') {
-    if (hint(state)) flick();
-    return;
-  }
-  if (key === 'b') {
-    if (blink(state)) flick();
+  if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' ', 'tab'].includes(key)) event.preventDefault();
+  if (key === 'r') {
+    if (run.screen === SCREEN.CLEARED || run.screen === SCREEN.OVER) {
+      run.restart();
+      announce();
+    }
     return;
   }
   if (key === 'p') {
-    if (toggleHold(state)) announce(state.phase === PHASES.HELD ? 'Plates held. The dawn meter is stopped.' : 'The plates run on.');
+    if (run.screen === SCREEN.PLAY) run.paused = !run.paused;
     return;
   }
-  if (key === 'r') {
-    restart(state);
-    announce('A fresh night. Click or press Space to open the first plate.');
+  if (key === 'm') {
+    setMuted(!isMuted());
+    run.muted = isMuted();
+    return;
   }
+  if (key === 'h') {
+    if (run.useHint()) {
+      tick();
+      announce();
+    }
+    return;
+  }
+  if (key === 'tab') {
+    run.focus = run.focus === 1 ? 2 : 1;
+    return;
+  }
+  if (key === ' ' || key === 'enter') {
+    if (run.screen === SCREEN.CLEARED || run.screen === SCREEN.OVER) return;
+    takeMark(cursor.ax, cursor.ay, run.focus);
+    return;
+  }
+  const step = event.shiftKey ? 46 : 22;
+  if (key === 'arrowleft') cursor.ax = Math.max(0, cursor.ax - step);
+  if (key === 'arrowright') cursor.ax = Math.min(ART.w, cursor.ax + step);
+  if (key === 'arrowup') cursor.ay = Math.max(0, cursor.ay - step);
+  if (key === 'arrowdown') cursor.ay = Math.min(ART.h, cursor.ay + step);
 });
 
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && state.phase === PHASES.HUNT) toggleHold(state);
-});
+// ---- the loop ----
 
-function runShot(name) {
-  stageShot(name, state);
-  let painted = 0;
-  function paint() {
-    drawBoard(ctx, state);
-    painted += 1;
-    // The marks' ages and the hint's pulse read from session.elapsed, which a
-    // still does not move, so two paints give one stable frame.
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
+function frame(now) {
+  const dt = last === 0 ? 0 : Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (run.screen === SCREEN.PLAY && !run.paused) {
+    const before = run.screen;
+    run.tick(dt);
+    if (run.screen !== before) fail();
+    const second = Math.ceil(run.timeLeft);
+    if (second !== lastTickSecond && second <= 10 && run.screen === SCREEN.PLAY) {
+      lastTickSecond = second;
+      tick();
+    }
+  } else {
+    run.tick(0);
   }
-  requestAnimationFrame(paint);
-}
-
-function runGame() {
-  let last = performance.now();
-  let accumulated = 0;
-  announce('Second Light. Click or press Space to open the first plate.');
-  function frame(now) {
-    requestAnimationFrame(frame);
-    const dt = Math.min(0.25, (now - last) / 1000);
-    last = now;
-    accumulated += dt;
-    while (accumulated >= STEP) {
-      step(state, STEP);
-      accumulated -= STEP;
-    }
-    if (state.phase === PHASES.DAWN && state.announced !== true) {
-      state.announced = true;
-      fall();
-      announce(`The dawn came first. ${state.foundTotal} of ${TOTAL_SLIPS} slips named.`);
-    } else if (state.phase !== PHASES.DAWN) {
-      state.announced = false;
-    }
-    drawBoard(ctx, state);
-    if (pointer.cx >= 0) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(247,236,214,0.75)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(pointer.cx, pointer.cy, 12, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
+  draw();
   requestAnimationFrame(frame);
 }
 
-// A read of the run's state for the play test and for anyone curious: it changes
-// nothing, and a still keeps its window.__shotReady flag.
-window.__state = () => snapshot(state);
-window.__seed = seed;
+// ---- boot ----
 
-if (shot !== null) runShot(shot);
-else runGame();
+if (shot) {
+  // A staged frame: play the real rules forward from a fresh run, then draw once and stop.
+  run = stageShot(shot, seed).run;
+  draw();
+} else {
+  run.muted = isMuted();
+  draw();
+  requestAnimationFrame(frame);
+}
