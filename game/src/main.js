@@ -1,182 +1,214 @@
-// The page's one entry point: reads the seed and the frame from the query, opens a run, wires the
-// mouse and the keys, and runs the frame loop. A frame named in the query is drawn once and held still,
-// so ?shot=start|play|end always paints the same picture at the same seed.
-import { buildShot, poseShot, shotPose } from './shots.js';
-import { click, newRun, restart, scene, spendHint, step } from './session.js';
-import { fitStage, paintBoard, panelAt } from './board.js';
-import { RULES } from './session.js';
-import { isMuted, setMuted, soundFind, soundHint, soundMiss, soundRunEnd, soundSceneClear, soundTick, wakeAudio } from './audio.js';
+// Boot, input and the one loop. The board is painted at a fixed 1280x800; the page scales the
+// canvas into the window with the same 1.6 ratio as the two prints, so the frame keeps its shape at
+// any size. Clicks land in plate pixels through the print's own rectangle, so a find is judged on
+// the picture, not on the screen.
+//
+// ?seed=N picks the run's seed (the plates are painted by hand, so the seed only feeds the marks'
+// order and is recorded in the frame). ?shot=start|play|end stages that still instead of running
+// the loop, paints it twice and sets window.__shotReady for the screenshot.
+import { makeRandom } from './rng.js';
+import { drawBoard } from './hud.js';
+import { BOARD_H, BOARD_W, BUTTONS, PRINTS, inside, toPanel } from './layout.js';
+import { soundBlink, soundClear, soundFind, soundLose, soundMiss, warmAudio } from './audio.js';
+import { SCREEN_LOST, SCREEN_PLAY, SCREEN_PLATE_CLEAR, SCREEN_TITLE, SCREEN_WON, clickPlate, createSession, leftOnPlate, nextPlate, plateOf, startRun, takeBlink, takeHint, tick } from './session.js';
+import { stageShot } from './shots.js';
 
-const canvas = document.getElementById('game');
+const STEP = 1 / 60;
+const params = new URLSearchParams(window.location.search);const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedParam) ? seedParam : 7;
+makeRandom(seed);
+
+const canvas = document.getElementById('plate');
+const say = document.getElementById('say');
 const ctx = canvas.getContext('2d');
-const status = document.getElementById('status');
+canvas.width = BOARD_W;
+canvas.height = BOARD_H;
 
-const params = new URLSearchParams(location.search);
-const seed = readSeed(params.get('seed'));
-const shot = readShot(params.get('shot'));
+const session = createSession();
 
-let scale = 1;
-let run = null;
-let view = {};
-let paused = false;
-let lastTime = 0;
-let tickedAt = -1;
-let lastPointer = null;
-
-/** The seed from the query: a whole number, or 1 when there is none or it is not one. */
-function readSeed(raw) {
-  const parsed = Number.parseInt(raw ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+function announce(message) {
+  say.textContent = message;
 }
 
-/** A named still frame, or null for a live hunt. */
-function readShot(raw) {
-  return raw === 'start' || raw === 'play' || raw === 'end' ? raw : null;
+/** Where a window event falls on the board, in board pixels. */
+function boardPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) / rect.width * BOARD_W,
+    y: (event.clientY - rect.top) / rect.height * BOARD_H,
+  };
 }
 
-function resize() {
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(canvas.clientWidth * ratio);
-  canvas.height = Math.round(canvas.clientHeight * ratio);
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  scale = fitStage(canvas, ctx);
-  draw();
-}
-
-/** What the status line says, for a screen reader following the hunt. */
-function announce(text) {
-  if (status) status.textContent = text;
-}
-
-function draw() {
-  if (!run) return;
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  ctx.save();
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  fitStage(canvas, ctx);
-  paintBoard(ctx, run, { ...view, paused });
-  ctx.restore();
-  void scale;
-}
-
-/** One tick of the live hunt: advances the rules, then the sounds a change of state deserves. */
-function advance(dt) {
-  const before = { found: run.found.length, index: run.index, stage: run.stage };
-  step(run, dt);
-  if (run.found.length > before.found) {
-    soundFind(run.streak);
-    announce(`${run.found.length} of ${scene(run).total} found on ${scene(run).scene.name}.`);
+/** The print a board point falls on, with the point in that print's own pixels. */
+function printAt(point) {
+  for (const print of PRINTS) {
+    if (inside(print, point.x, point.y)) return { print, at: toPanel(print, point.x, point.y) };
   }
-  if (run.index !== before.index) {
-    soundSceneClear();
-    announce(`${scene(run).scene.name}: ${scene(run).total} differences to find.`);
-  }
-  if (run.stage === 'end' && before.stage !== 'end') {
-    soundRunEnd();
-    announce(`Run over: ${run.totalFound} differences found, score ${run.score}. Press R to play again.`);
-  }
-  const second = Math.ceil(run.seconds);
-  if (run.stage === 'play' && run.seconds <= 10 && second !== tickedAt) {
-    tickedAt = second;
-    soundTick();
-  }
+  return null;
 }
 
-function frame(now) {
-  const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
-  lastTime = now;
-  if (run && shot === null && !paused) advance(dt);
-  draw();
-  requestAnimationFrame(frame);
+function start() {
+  warmAudio();
+  startRun(session, session.now);
+  announce('Plate one open. Five slips to find.');
 }
 
-/** A click on a print: the panel tells where it landed, and the rules decide what it rang. */
-function onPointerDown(event) {
-  if (!run || shot !== null) return;
-  wakeAudio();
-  const at = panelAt(canvas, event.clientX, event.clientY);
-  if (at.panel < 0) return;
-  lastPointer = at;
-  if (run.stage !== 'play') return;
-  const result = click(run, at.x, at.y);
-  if (result.hit) {
-    soundFind(run.streak);
-    announce(`${run.found.length} of ${scene(run).total} found. ${run.streak > 1 ? `Streak ${run.streak}.` : ''}`);
-  } else if (!result.already) {
+function handleBoardClick(point) {
+  warmAudio();
+  if (inside(BUTTONS.hint, point.x, point.y)) {
+    if (takeHint(session)) soundBlink();
+    return;
+  }
+  if (inside(BUTTONS.blink, point.x, point.y)) {
+    if (takeBlink(session)) soundBlink();
+    return;
+  }
+  const hit = printAt(point);
+  if (hit === null) {
+    if (session.screen !== SCREEN_PLAY) advance();
+    return;
+  }
+  if (session.screen !== SCREEN_PLAY) {
+    advance();
+    return;
+  }
+  const slip = clickPlate(session, hit.at.x, hit.at.y);
+  if (slip === 'found') {
+    soundFind(session.streak);
+    announce(session.toast);
+    if (session.screen === SCREEN_WON) {
+      soundClear();
+      announce(`All three plates cleared. Score ${session.score}.`);
+    } else if (session.screen === SCREEN_PLATE_CLEAR) {
+      soundClear();
+      announce(session.toast);
+    }
+  } else if (slip === 'miss') {
     soundMiss();
-    announce(`Nothing there. ${RULES.missSeconds} seconds gone.`);
+    announce(`Nothing there. ${session.secondsLeft <= 0 ? 'The dawn came first.' : 'Four seconds off the dawn meter.'}`);
   }
 }
 
-function onPointerMove(event) {
-  if (!run || shot !== null) return;
-  const at = panelAt(canvas, event.clientX, event.clientY);
-  if (at.panel < 0) return;
-  lastPointer = at;
+/** The next step after a clear, or a new run after either ending: what Space and N do. */
+function advance() {
+  if (session.screen === SCREEN_TITLE) start();
+  else if (session.screen === SCREEN_PLATE_CLEAR) {
+    nextPlate(session);
+    announce(session.toast);
+  } else if (session.screen === SCREEN_LOST || session.screen === SCREEN_WON) start();
 }
 
-function onKeyDown(event) {
-  if (!run) return;
+canvas.addEventListener('click', (event) => handleBoardClick(boardPoint(event)));
+
+canvas.addEventListener('mousemove', (event) => {
+  const point = boardPoint(event);
+  const hit = printAt(point);
+  session.pointer = hit === null ? null : { x: hit.print.x + hit.at.x / 600 * hit.print.w, y: hit.print.y + hit.at.y / 560 * hit.print.h };
+  session.hover = inside(BUTTONS.hint, point.x, point.y) ? 'hint' : inside(BUTTONS.blink, point.x, point.y) ? 'blink' : null;
+  canvas.style.cursor = hit !== null || session.hover !== null ? 'crosshair' : 'default';
+});
+
+canvas.addEventListener('mouseleave', () => {
+  session.pointer = null;
+  session.hover = null;
+});
+
+window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
-  if (shot !== null) {
-    if (key === 'r') location.search = `?seed=${seed}`;
-    if (key === 'p') location.search = `?shot=play&seed=${seed}`;
+  if (key === ' ' || key === 'enter' || key === 'n') {
+    event.preventDefault();
+    advance();
     return;
   }
   if (key === 'h') {
-    const change = spendHint(run);
-    if (change) {
-      soundHint();
-      announce(`Hint: ${change.label}.`);
-    }
-  } else if (key === 'p') {
-    paused = !paused;
-    announce(paused ? 'Paused.' : 'Carrying on.');
-  } else if (key === 'r') {
-    run = restart(run);
-    paused = false;
-    announce('New hunt.');
-  } else if (key === 'm') {
-    setMuted(!isMuted());
-    announce(isMuted() ? 'Sound off.' : 'Sound on.');
-  } else if (key === 'enter' && lastPointer && lastPointer.panel >= 0) {
-    const result = click(run, lastPointer.x, lastPointer.y);
-    if (result.hit) soundFind(run.streak);
-    else if (!result.already) soundMiss();
+    if (takeHint(session)) soundBlink();
+    return;
   }
+  if (key === 'b') {
+    if (takeBlink(session)) soundBlink();
+    return;
+  }
+  if (key === 'r') {
+    start();
+    return;
+  }
+  if (key === 'p') {
+    if (session.screen !== SCREEN_PLAY) return;
+    session.paused = !session.paused;
+    announce(session.paused ? 'Plates held. The dawn meter is stopped.' : 'The plates run on.');
+    return;
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && session.screen === SCREEN_PLAY) announce('Paused while the tab is hidden.');
+});
+
+function runShot(name) {
+  stageShot(name, session);
+  let painted = 0;
+  function paint() {
+    drawBoard(ctx, session);
+    painted += 1;
+    // The marks' ages and the hint's pulse are read from session.now, which a still does not move,
+    // so two paints give one stable frame; the second paint is the one the screenshot takes.
+    if (painted < 2) requestAnimationFrame(paint);
+    else window.__shotReady = true;
+  }
+  requestAnimationFrame(paint);
 }
 
-function boot() {
-  if (shot === 'end') {
-    const built = buildShot('end', seed);
-    run = built.run;
-    view = built.view;
-    draw();
-    announce(`Run over: ${run.totalFound} differences found, score ${run.score}.`);
-    return;
+function runGame() {
+  let last = performance.now();
+  let accumulated = 0;
+  announce('Second Light. Click or press Space to open the first plate.');
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    session.now += dt;
+    accumulated += dt;
+    while (accumulated >= STEP) {
+      tick(session, STEP);
+      accumulated -= STEP;
+    }
+    if (session.screen === SCREEN_LOST) {
+      if (session.lostAnnounced !== true) {
+        session.lostAnnounced = true;
+        soundLose();
+        announce(`The dawn came first. ${session.totalFound} of ${session.totalSlips} slips named.`);
+      }
+    } else {
+      session.lostAnnounced = false;
+    }
+    drawBoard(ctx, session);
   }
-  run = newRun(seed, 0);
-  if (shot === 'start' || shot === 'play') {
-    view = poseShot(run, shot, shotPose(shot, seed));
-    draw();
-    announce(shot === 'start'
-      ? `${scene(run).scene.name}: ${scene(run).total} differences to find.`
-      : `${run.found.length} of ${scene(run).total} found.`);
-    return;
-  }
-  announce(`${scene(run).scene.name}: ${scene(run).total} differences to find. Click a difference on either print.`);
+
   requestAnimationFrame(frame);
 }
 
-window.addEventListener('resize', resize);
-canvas.addEventListener('pointerdown', onPointerDown);
-canvas.addEventListener('pointermove', onPointerMove);
-window.addEventListener('keydown', onKeyDown);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && run && shot === null) paused = true;
-});
+if (shot !== null) runShot(shot);
+else runGame();
 
-boot();
-resize();
-// The stills a screenshot needs are painted synchronously, so the page is ready the moment this is set.
-window.__shotReady = true;
+// A hint of the plate's own content for anyone who reads the page's text: the slips still hiding.
+export function hidingOnPlate(index = 0) {
+  const plate = plateOf({ plateIndex: index });
+  return plate.slips.map((slip) => slip.name);
+}
+
+// The play test and a curious player can read the run's state without touching the canvas: the
+// screen, the plate, what is found, the score and the seconds left. It changes nothing.
+window.__state = () => ({
+  screen: session.screen,
+  plate: plateOf(session).number,
+  found: session.totalFound,
+  left: leftOnPlate(session),
+  score: session.score,
+  seconds: Math.round(session.secondsLeft),
+  streak: session.streak,
+  hints: session.hints,
+  blinks: session.blinks,
+  misses: session.misses,
+});

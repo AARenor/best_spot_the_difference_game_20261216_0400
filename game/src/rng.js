@@ -1,42 +1,27 @@
-// One small deterministic generator, so a seed always builds the same workshop and the same changes.
-// Nothing in the game calls Math.random: a screenshot must be reproducible from its query alone.
-export function makeRng(seed) {
-  let state = (seed >>> 0) || 0x9e3779b9;
-  const next = () => {
+// A small seeded generator, so every plate paints the same way on every run and a seed in the URL
+// gives the same set of live slips. mulberry32: 32 bits of state, one multiply and a shift a call.
+export function makeRandom(seed) {
+  let state = seed >>> 0;
+  return function next() {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  return {
-    next,
-    int(lo, hi) {
-      return lo + Math.floor(next() * (hi - lo + 1));
-    },
-    pick(list) {
-      return list[Math.floor(next() * list.length) % list.length];
-    },
-    /** The list in a shuffled copy, by Fisher and Yates. */
-    shuffle(list) {
-      const copy = list.slice();
-      for (let index = copy.length - 1; index > 0; index -= 1) {
-        const at = Math.floor(next() * (index + 1));
-        const held = copy[index];
-        copy[index] = copy[at];
-        copy[at] = held;
-      }
-      return copy;
-    },
-  };
 }
 
-/** A number hashed from a seed and a salt, so two benches of one seed never share an arrangement. */
-export function hashSeed(seed, salt) {
-  let h = 2166136261 ^ (seed >>> 0);
-  for (let index = 0; index < salt.length; index += 1) {
-    h ^= salt.charCodeAt(index);
-    h = Math.imul(h, 16777619);
+/** An integer in [0, n) from a random source. */
+export function pick(random, n) {
+  return Math.min(n - 1, Math.floor(random() * n));
+}
+
+/** A shuffled copy of `items`, by the Fisher-Yates walk. */
+export function shuffled(random, items) {
+  const out = items.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = pick(random, i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
   }
-  return h >>> 0;
+  return out;
 }

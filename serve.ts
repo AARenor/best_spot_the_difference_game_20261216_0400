@@ -1,6 +1,7 @@
-// A small static server for the game as it is handed in, so it can be played locally in a desktop
-// browser. Node 22 runs this file as it is: `node serve.ts` (or `node serve.ts --port 8099`). Only the
-// standard library is used and only game/ is ever served.
+// A small static server for game/ (Node 22, standard library only), so the entry can be played in a
+// desktop browser and photographed without a build step: `node serve.ts` serves game/ on
+// http://localhost:8080, and `node serve.ts --port 8099` serves it elsewhere. It refuses any path
+// outside game/ and otherwise does nothing clever: a development convenience, not a web server.
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -8,17 +9,12 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
+const args = process.argv.slice(2);
+const at = args.indexOf('--port');
+const asked = at === -1 ? 8080 : Number(args[at + 1]);
+const port = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
 
-/** `--port N` or `--port=N`; anything unusable falls back to 8080. */
-function readPort() {
-  const argv = process.argv.slice(2);
-  const at = argv.indexOf('--port');
-  const raw = at >= 0 ? argv[at + 1] : (argv.find((arg) => arg.startsWith('--port='))?.slice(7) ?? '8080');
-  const port = Number.parseInt(raw ?? '', 10);
-  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 8080;
-}
-
-const TYPES = {
+const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -26,42 +22,34 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
+  '.webp': 'image/webp',
   '.wav': 'audio/wav',
+  '.woff2': 'font/woff2',
 };
 
-const server = createServer(async (req, res) => {
-  let pathname;
-  try {
-    pathname = decodeURIComponent((req.url ?? '/').split('?')[0]);
-  } catch {
-    res.writeHead(400, { 'cache-control': 'no-store' }).end('Bad request');
-    return;
-  }
-  if (pathname.endsWith('/')) pathname += 'index.html';
-
-  const file = resolve(join(root, normalize('./' + pathname)));
+createServer(async (request, response) => {
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  let path = decodeURIComponent(url.pathname);
+  if (path.endsWith('/')) path += 'index.html';
+  const file = resolve(join(root, normalize(path)));
   if (file !== root && !file.startsWith(root + sep)) {
-    res.writeHead(403, { 'cache-control': 'no-store' }).end('Forbidden');
+    response.writeHead(403).end('forbidden');
     return;
   }
   try {
     const info = await stat(file);
     if (!info.isFile()) throw new Error('not a file');
-    res.writeHead(200, {
-      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+    response.writeHead(200, {
+      'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
       'content-length': info.size,
       'cache-control': 'no-store',
     });
-    createReadStream(file).pipe(res);
+    createReadStream(file).pipe(response);
   } catch {
-    res.writeHead(404, { 'cache-control': 'no-store' }).end('Not found');
+    response.writeHead(404).end('not found');
   }
-});
-
-const port = readPort();
-server.listen(port, () => {
-  console.log(`Workbench No. 2 is served at http://localhost:${port} — open it in a desktop browser.`);
+}).listen(port, '127.0.0.1', () => {
+  console.log(`game/ is on http://localhost:${port}`);
 });
