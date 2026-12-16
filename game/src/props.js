@@ -485,19 +485,28 @@ function bottle(ctx, pal, cx, cy, k, v) {
 function mug(ctx, pal, cx, cy, k, v) {
   const w = 24 * k;
   const h = 26 * k;
+  const s = v.flip ? -1 : 1;
+  // The handle first, so the body covers its root: a stout tin loop, wide enough that turning it is a
+  // change the eye catches at a glance rather than a detail to hunt.
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 8 * k;
+  ctx.beginPath();
+  ctx.arc(cx + (s * w) / 2, cy - h / 2, 9.5 * k, -1.35 * s, 1.35 * s, s < 0);
+  ctx.stroke();
+  ctx.strokeStyle = pal.cast.brass;
+  ctx.lineWidth = 5 * k;
+  ctx.beginPath();
+  ctx.arc(cx + (s * w) / 2, cy - h / 2, 9.5 * k, -1.35 * s, 1.35 * s, s < 0);
+  ctx.stroke();
   rr(ctx, cx - w / 2, cy - h, w, h, 3 * k);
   ctx.fillStyle = v.hue ? pal.cast.porcelain : pal.cast.teal;
   ctx.fill();
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.9 * k;
-  ctx.stroke();
-  const s = v.flip ? -1 : 1;
-  ctx.beginPath();
-  ctx.arc(cx + (s * w) / 2, cy - h / 2, 7 * k, -1.2 * s, 1.2 * s, s < 0);
+  ctx.lineWidth = 2 * k;
   ctx.stroke();
   ctx.beginPath();
   ctx.ellipse(cx, cy - h, w / 2, 3.4 * k, 0, 0, Math.PI * 2);
-  ctx.fillStyle = v.hue ? pal.cast.iron : pal.cast.iron;
+  ctx.fillStyle = pal.cast.iron;
   ctx.fill();
   ctx.stroke();
 }
@@ -528,24 +537,20 @@ function scroll(ctx, pal, cx, cy, k, v) {
 function gear(ctx, pal, cx, cy, k, v) {
   const teeth = v.more ? 11 : 9;
   const r = 17 * k;
-  ctx.strokeStyle = pal.cast.iron;
-  ctx.lineWidth = 4.4 * k;
+  ctx.strokeStyle = pal.cast.brass;
+  ctx.lineWidth = 4.6 * k;
   for (let i = 0; i < teeth; i += 1) {
     const a = (i / teeth) * Math.PI * 2;
     line(ctx, cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8, cx + Math.cos(a) * r * 1.34, cy + Math.sin(a) * r * 1.34);
   }
-  disc(ctx, cx, cy, r, pal.cast.iron);
+  disc(ctx, cx, cy, r, pal.cast.brass);
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2 * k;
+  ctx.lineWidth = 2.2 * k;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
-  disc(ctx, cx, cy, 5 * k, pal.cast.porcelain);
-  ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.4 * k;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 5 * k, 0, Math.PI * 2);
-  ctx.stroke();
+  disc(ctx, cx, cy, 5 * k, pal.ink);
+  disc(ctx, cx, cy, 2.6 * k, pal.cast.porcelain);
 }
 
 /** The brass bell over the door: one size or another. */

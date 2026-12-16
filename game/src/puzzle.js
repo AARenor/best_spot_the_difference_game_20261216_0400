@@ -90,12 +90,15 @@ export const HINTS = 3;
 
 /**
  * One hunt from a seed: three prints, and for each the slips the second printing made, each tied to
- * the slot whose object it altered. The same seed gives the same slips in the same places.
+ * the slot whose object it altered. The same seed gives the same slips in the same places. A slip id
+ * is used at most once in a hunt, so no print repeats the same joke: seven jars emptied would be a
+ * plate with one difference on it, not seven.
  */
 export function buildHunt(seed) {
   const rng = mulberry32(seed);
   const prints = [];
   const used = new Set();
+  const told = new Set();
   for (const plan of PRINTS_IN_PLAY) {
     // A print picks its slots without repeating one an earlier print used, so every plate is a fresh
     // sweep of the attic rather than the same objects again.
@@ -104,7 +107,10 @@ export function buildHunt(seed) {
     const slips = [];
     for (const entry of order) {
       if (slips.length >= plan.count) break;
-      const options = (SLIPS[entry.slot.kind] || []).filter((slip) => slip.weight <= plan.aim + (plan.aim > 1 ? 1 : 0));
+      const all = SLIPS[entry.slot.kind] || [];
+      // The slips that suit this print's difficulty, with one already told anywhere in the hunt taken
+      // out; if that leaves none, the object simply does not slip on this print.
+      const options = all.filter((slip) => slip.weight <= plan.aim + (plan.aim > 1 ? 1 : 0) && !told.has(`${entry.slot.kind}:${slip.id}`));
       if (options.length === 0) continue;
       const slip = options[Math.floor(rng() * options.length)];
       const centre = slotCentre(entry.slot);
@@ -121,6 +127,7 @@ export function buildHunt(seed) {
         hh: reach.hh,
         found: false,
       });
+      told.add(`${entry.slot.kind}:${slip.id}`);
       used.add(entry.index);
     }
     prints.push({ print: plan.print, name: plan.name, slips });
