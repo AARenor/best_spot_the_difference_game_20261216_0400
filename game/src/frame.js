@@ -1,28 +1,28 @@
-// The frame: everything painted around the two prints — the masthead, the paper, the find rings,
-// the false marks, the lens, the foot and the overlay screens. It only paints a state object; the
-// clock, the input and the DOM live in main.js. Nothing here loads a font, an image or a request.
-import { caps, disc, line, ring, rr, type } from './palette.js';
-import { PLATE, drawPapier, drawPlate } from './scene.js';
+// frame.js -- everything painted around the two prints: the masthead with the clock, the mats, the
+// find rings, the false marks, the lens, the foot with the big counter and the ledger, and the
+// overlay screens. It only paints a state object; the clock, the input and the DOM live in main.js.
+import { PAL, box, caps, disc, line, measure, ring, rr, type } from './paint.js';
+import { PLATE, SITTINGS, drawMat, drawPlate, plateLabel } from './scene.js';
 import { HINT_COST, slipsBySlot } from './puzzle.js';
 
 /** The board's fixed size: every measurement below is in these board pixels. */
-export const BOARD = { w: 1314, h: 640 };
-/** How much the 476x470 plate is enlarged to fill one sheet on the board. */
-export const SCALE = 1.11;
-/** One printed sheet on the board, after scaling. */
-export const SHEET = { w: Math.round(PLATE.w * SCALE), h: Math.round(PLATE.h * SCALE) };
+export const BOARD = { w: 1280, h: 764 };
+/** One printed sheet on the board, at the plate's own size. */
+export const SHEET = { w: PLATE.w, h: PLATE.h };
 
-const GUTTER = 24;
-/** The top-left corner of each plate: the pair centred on the board, a gutter between. */
-export const LEFT = { x: Math.round((BOARD.w - (SHEET.w * 2 + GUTTER)) / 2), y: 58 };
-export const RIGHT = { x: LEFT.x + SHEET.w + GUTTER, y: 58 };
+const GUTTER = 26;
+export const LEFT = { x: Math.round((BOARD.w - (SHEET.w * 2 + GUTTER)) / 2), y: 108 };
+export const RIGHT = { x: LEFT.x + SHEET.w + GUTTER, y: LEFT.y };
 
 const SANS = '"Trebuchet MS", "DejaVu Sans", "Segoe UI", system-ui, sans-serif';
 const SERIF = 'Georgia, "DejaVu Serif", "Times New Roman", serif';
-const CREAM = '#f4ecda';
-const BRASS = '#d9b783';
-const CAPTION = '#8fa3a9';
+const CREAM = '#f6ead2';
+const BRASS = '#e0b878';
+const MUTED = '#96a7a3';
+const AMBER = '#f7c86a';
 const FOOT_Y = 592;
+const DARK = '#10201f';
+const DARKER = '#0a1615';
 
 /** The clock as minutes and seconds, rounded up and never below zero. */
 export function clockText(seconds) {
@@ -30,22 +30,10 @@ export function clockText(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** One counter: a rounded dark box, an 11px caption over a 34px bold figure. */
-function chip(ctx, x, y, caption, figure, fill) {
-  rr(ctx, x, y, 96, 48, 9);
-  ctx.fillStyle = '#16222b';
-  ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(244, 236, 218, 0.2)';
-  ctx.stroke();
-  caps(ctx, caption, x + 12, y + 17, 11, BRASS);
-  type(ctx, figure, x + 12, y + 45, 34, fill, { weight: 700, font: SANS });
-}
-
-/** Type that shrinks until it fits `maxW`, so a long name never runs under its neighbours. */
+/** Type that shrinks until it fits `maxW`, so a long line never runs under its neighbours. */
 function fitSize(ctx, text, size, maxW, font, weight) {
   let s = size;
-  while (s > 9) {
+  while (s > 8) {
     ctx.font = `${weight || 400} ${s}px ${font}`;
     if (ctx.measureText(text).width <= maxW) break;
     s -= 0.5;
@@ -53,194 +41,201 @@ function fitSize(ctx, text, size, maxW, font, weight) {
   return s;
 }
 
-/** The strip along the top: the game's name, the print in play, the counters and the pass bar. */
-function masthead(ctx, state) {
-  const clock = state.clock;
-  const shown = state.clockText || clockText(clock);
-  const print = state.prints[state.printIndex] || state.prints[0];
-  const t = state.tally || { foundHere: 0, leftHere: 0 };
-
-  ctx.fillStyle = '#0e181e';
-  ctx.fillRect(0, 0, BOARD.w, 54);
-
-  type(ctx, 'TWICE THE ATTIC', 34, 26, 27, CREAM, { weight: 800, spacing: 2, font: SANS });
-  caps(ctx, 'SPOT THE DIFFERENCES', 34, 44, 9.5, BRASS);
-
-  caps(ctx, `PRINT ${state.printIndex + 1} OF ${state.prints.length}`, 344, 22, 10, BRASS);
-  const name = print ? print.name : '';
-  const nameSize = fitSize(ctx, name, 17, 232, SERIF, 400);
-  type(ctx, name, 344, 44, nameSize, CREAM, { weight: 400, font: SERIF });
-
-  chip(ctx, 590, 3, 'FOUND', String(t.foundHere), '#a8d6b0');
-  chip(ctx, 696, 3, 'LEFT', String(t.leftHere), '#f5c273');
-  chip(ctx, 802, 3, 'CLOCK', shown, clock < 20 ? '#ef7d6a' : CREAM);
-
-  caps(ctx, 'PASSES LEFT', 916, 21, 10, BRASS);
-  rr(ctx, 916, 27, 270, 9, 4.5);
-  ctx.fillStyle = 'rgba(244, 236, 218, 0.12)';
+/** The brass dial in the masthead: a face, a sweeping hand, and the digital read under it. */
+function dial(ctx, cx, cy, r, seconds, total) {
+  disc(ctx, cx, cy, r + 5, DARKER);
+  ring(ctx, cx, cy, r + 5, 1.4, 'rgba(224,184,120,0.35)');
+  disc(ctx, cx, cy, r, '#17282a');
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    const lit = seconds / total > 1 - i / 12;
+    disc(ctx, cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6), i % 3 === 0 ? 1.9 : 1.2, lit ? BRASS : 'rgba(224,184,120,0.25)');
+  }
+  const frac = Math.max(0, Math.min(1, seconds / total));
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, r - 9, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+  ctx.closePath();
+  ctx.fillStyle = seconds < 20 ? 'rgba(191,70,48,0.35)' : 'rgba(224,184,120,0.16)';
   ctx.fill();
-  const ratio = Math.max(0, Math.min(1, state.clockTotal ? clock / state.clockTotal : 0));
-  if (ratio > 0) {
+  ctx.restore();
+  const hand = -Math.PI / 2 + frac * Math.PI * 2;
+  line(ctx, cx, cy, cx + Math.cos(hand) * (r - 11), cy + Math.sin(hand) * (r - 11), seconds < 20 ? '#ef7d6a' : AMBER, 2.6);
+  disc(ctx, cx, cy, 3, CREAM);
+}
+
+/** The strip along the top: the game's name, the sitting in play and the clock. */
+function masthead(ctx, state) {
+  ctx.fillStyle = DARK;
+  ctx.fillRect(0, 0, BOARD.w, 78);
+  ctx.fillStyle = 'rgba(224,184,120,0.35)';
+  ctx.fillRect(0, 77, BOARD.w, 1.2);
+
+  type(ctx, 'TIDE & TEA', 28, 44, 40, CREAM, { weight: 800, spacing: 2.4, font: SANS });
+  caps(ctx, 'spot the differences', 30, 66, 12, BRASS);
+
+  const sitting = state.sittings[state.sittingIndex] || state.sittings[0];
+  caps(ctx, `SITTING ${state.sittingIndex + 1} OF ${state.sittings.length}`, 336, 28, 13, BRASS);
+  type(ctx, SITTINGS[state.sittingIndex].name, 336, 56, 28, CREAM, { weight: 400, font: SERIF, spacing: 0.6 });
+  for (let i = 0; i < state.sittings.length; i += 1) {
+    const x = 588 + i * 24;
+    const done = i < state.sittingIndex;
+    disc(ctx, x, 48, done ? 6 : 5, done ? BRASS : i === state.sittingIndex ? AMBER : 'rgba(246,234,210,0.18)');
+    if (i === state.sittingIndex) ring(ctx, x, 48, 9, 1.6, AMBER);
+  }
+
+  // The clock, its bar and the sitting's own score.
+  const total = state.clockTotal || 1;
+  const frac = Math.max(0, Math.min(1, state.clock / total));
+  caps(ctx, 'CLOCK', 946, 28, 13, BRASS);
+  rr(ctx, 946, 38, 196, 14, 7);
+  ctx.fillStyle = 'rgba(246,234,210,0.12)';
+  ctx.fill();
+  if (frac > 0) {
     ctx.save();
-    rr(ctx, 916, 27, 270, 9, 4.5);
+    rr(ctx, 946, 38, 196, 14, 7);
     ctx.clip();
-    const bar = ctx.createLinearGradient(916, 0, 1186, 0);
-    if (ratio < 0.25) {
+    const bar = ctx.createLinearGradient(946, 0, 1142, 0);
+    if (state.clock < 20) {
       bar.addColorStop(0, '#a72f27');
       bar.addColorStop(1, '#ef7d6a');
     } else {
-      bar.addColorStop(0, '#f5c273');
+      bar.addColorStop(0, '#f7c86a');
       bar.addColorStop(1, '#c98f52');
     }
     ctx.fillStyle = bar;
-    ctx.fillRect(916, 27, 270 * ratio, 9);
+    ctx.fillRect(946, 38, 196 * frac, 14);
     ctx.restore();
   }
-  for (let i = 0; i < state.prints.length; i += 1) {
-    const x = 1214 + i * 26;
-    const current = i === state.printIndex;
-    disc(ctx, x, 31.5, 5.5, i < state.printIndex ? BRASS : current ? '#f5c273' : 'rgba(244, 236, 218, 0.18)');
-    if (current) ring(ctx, x, 31.5, 9.5, 1.8, '#f5c273');
-    else ring(ctx, x, 31.5, 5.5, 1, 'rgba(10, 6, 4, 0.5)');
-  }
-
-  ctx.fillStyle = 'rgba(217, 183, 131, 0.5)';
-  ctx.fillRect(0, 53, BOARD.w, 1.2);
+  caps(ctx, `${Math.round(frac * 100)} per cent of the day left`, 946, 68, 11, MUTED);
+  type(ctx, clockText(state.clock), 1246, 62, 34, state.clock < 20 ? '#ef7d6a' : CREAM, {
+    weight: 700,
+    align: 'right',
+    font: SANS,
+  });
 }
 
 /** The two mats, both drawn before either plate so the paper's shadow never crosses a print. */
 function papers(ctx) {
-  drawPapier(ctx, LEFT.x, LEFT.y, SHEET.w, SHEET.h, 10);
-  drawPapier(ctx, RIGHT.x, RIGHT.y, SHEET.w, SHEET.h, 10);
+  drawMat(ctx, LEFT.x, LEFT.y, SHEET.w, SHEET.h);
+  drawMat(ctx, RIGHT.x, RIGHT.y, SHEET.w, SHEET.h);
+  plateLabel(ctx, LEFT.x, LEFT.y - 30, 196, 'original print', { bg: '#20363a', fg: CREAM });
+  plateLabel(ctx, RIGHT.x, RIGHT.y - 30, 258, 'changed print · click it', { bg: '#8a4a22', fg: '#ffe6bd' });
+  caps(ctx, 'one room, printed twice', LEFT.x + 210, LEFT.y - 15, 10.5, MUTED);
 }
 
-/** One plate, clipped to its sheet and drawn through the shared plate painter. */
+/** One plate, drawn through the shared plate painter, clipped to its sheet. */
 function sheet(ctx, corner, print, slips) {
   ctx.save();
   ctx.beginPath();
   ctx.rect(corner.x, corner.y, SHEET.w, SHEET.h);
   ctx.clip();
   ctx.translate(corner.x, corner.y);
-  ctx.scale(SCALE, SCALE);
-  drawPlate(ctx, print.print, slips);
+  drawPlate(ctx, print, slips);
   ctx.restore();
 }
 
-/** Every find on the print in play gets one number, counted in slate order, so the two sheets keep
- *  the same numbers and the counter on each ring matches the count in the masthead. */
-function findNumbers(print) {
+/** Every find on the sitting in play gets the number the ledger gave it, on both sheets: the walk
+ *  keeps going across sittings, so the ring on a print matches the ledger line at the foot. */
+function findNumbers(state) {
   const numbers = new Map();
   let n = 0;
-  for (const slip of print.slips || []) {
-    if (!slip.found) continue;
-    n += 1;
-    numbers.set(slip, n);
-  }
+  state.sittings.forEach((each, i) => {
+    for (const slip of each.slips) {
+      if (!slip.found) continue;
+      n += 1;
+      if (i === state.sittingIndex) numbers.set(slip, n);
+    }
+  });
   return numbers;
 }
 
 /** The numbered ring around one caught slip, drawn on a sheet at its board position. */
-function drawFind(ctx, corner, slip, number) {
-  const cx = corner.x + slip.x * SCALE;
-  const cy = corner.y + slip.y * SCALE;
-  const rx = (slip.hw + 6) * SCALE;
-  const ry = (slip.hh + 6) * SCALE;
+function drawFind(ctx, corner, slip, number, fresh) {
+  const cx = corner.x + slip.x;
+  const cy = corner.y + slip.y;
+  const rx = slip.hw + 5;
+  const ry = slip.hh + 5;
   ctx.save();
+  if (fresh > 0 && fresh < 700) {
+    const p = fresh / 700;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + 26 * (1 - p), ry + 26 * (1 - p), 0, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = `rgba(247,200,106,${0.7 * (1 - p)})`;
+    ctx.stroke();
+  }
   ctx.beginPath();
   ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-  ctx.lineWidth = 11;
-  ctx.strokeStyle = 'rgba(8, 5, 3, 0.5)';
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = 'rgba(10,22,21,0.45)';
   ctx.stroke();
-  ctx.lineWidth = 3.6;
-  ctx.strokeStyle = 'rgba(12, 8, 6, 0.95)';
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(12,26,24,0.9)';
   ctx.stroke();
   ctx.beginPath();
-  ctx.ellipse(cx, cy, Math.max(4, rx - 4.4), Math.max(4, ry - 4.4), 0, 0, Math.PI * 2);
-  ctx.lineWidth = 6.4;
+  ctx.ellipse(cx, cy, Math.max(4, rx - 4), Math.max(4, ry - 4), 0, 0, Math.PI * 2);
+  ctx.lineWidth = 5.4;
   ctx.strokeStyle = '#ffeec2';
   ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, Math.max(3, rx - 8.4), Math.max(3, ry - 8.4), 0, 0, Math.PI * 2);
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = 'rgba(12, 8, 6, 0.9)';
-  ctx.stroke();
-  const bx = cx + rx * 0.72;
-  const by = cy - ry * 0.72;
-  disc(ctx, bx, by, 11.5, '#c0402a');
-  ring(ctx, bx, by, 11.5, 2, '#ffeec2');
-  type(ctx, String(number), bx, by + 0.5, 13, '#ffeec2', {
-    weight: 700,
-    align: 'center',
-    baseline: 'middle',
-  });
+  const bx = cx + rx * 0.74;
+  const by = cy - ry * 0.74;
+  disc(ctx, bx, by, 10.5, PAL.red);
+  ring(ctx, bx, by, 10.5, 1.8, '#ffeec2');
+  type(ctx, String(number), bx, by + 0.5, 12, '#ffeec2', { weight: 700, align: 'center', baseline: 'middle' });
   ctx.restore();
 }
 
-/** A false mark: two red strokes, fading over the second after the click. */
+/** A false mark: two red strokes left where a wrong click landed, fading over the second. */
 function drawMiss(ctx, corner, miss, now) {
   const age = Math.max(0, now - miss.at);
-  if (age >= 1000) return;
-  const x = corner.x + miss.x * SCALE;
-  const y = corner.y + miss.y * SCALE;
+  if (age >= 1100) return;
+  const x = corner.x + miss.x;
+  const y = corner.y + miss.y;
   ctx.save();
-  ctx.globalAlpha = 1 - age / 1000;
-  ctx.strokeStyle = '#e0503a';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  line(ctx, x - 15, y - 15, x + 15, y + 15);
-  line(ctx, x - 15, y + 15, x + 15, y - 15);
+  ctx.globalAlpha = 1 - age / 1100;
+  line(ctx, x - 13, y - 13, x + 13, y + 13, '#e0503a', 4);
+  line(ctx, x - 13, y + 13, x + 13, y - 13, '#e0503a', 4);
   ctx.restore();
 }
 
 /** A lens sweeping outward round the hinted slip: a dashed ellipse that grows and fades. */
 function drawLens(ctx, corner, hint, hintAt, now) {
   const age = now - hintAt;
-  if (age < 0 || age > 1400) return;
-  const p = Math.min(1, age / 1400);
-  const grow = 0.65 + p * 0.8;
-  const cx = corner.x + hint.x * SCALE;
-  const cy = corner.y + hint.y * SCALE;
-  const rx = (hint.hw + 10) * SCALE * grow;
-  const ry = (hint.hh + 10) * SCALE * grow;
+  if (age < 0 || age > 1600) return;
+  const p = Math.min(1, age / 1600);
+  const grow = 0.6 + p * 0.9;
+  const cx = corner.x + hint.x;
+  const cy = corner.y + hint.y;
   ctx.save();
-  ctx.globalAlpha = 0.85 * (1 - p);
+  ctx.globalAlpha = 0.9 * (1 - p);
   ctx.setLineDash([7, 6]);
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.6;
   ctx.strokeStyle = '#8fc7b6';
   ctx.beginPath();
-  ctx.ellipse(cx, cy, Math.max(4, rx), Math.max(4, ry), 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, Math.max(5, (hint.hw + 9) * grow), Math.max(5, (hint.hh + 9) * grow), 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
 
-/** Two small brass chevrons in the gutter between the sheets, pointing at one another. The mats
- *  leave only a sliver of dark between the two prints, so the marks read against the paper margin,
- *  the way a printer would set a registration mark between two impressions of one plate.
- *  One chevron faces right on the left sheet, one faces left on the right sheet. */
-function chevrons(ctx) {
-  const gx = (LEFT.x + SHEET.w + RIGHT.x) / 2;
-  const gy = LEFT.y + SHEET.h / 2;
+/** The keyboard crosshair, so the whole hunt can be played without the mouse. */
+function drawCursor(ctx, state) {
+  if (!state.cursor) return;
+  const { x, y, onRight } = state.cursor;
+  const corner = onRight ? RIGHT : LEFT;
+  const cx = corner.x + x;
+  const cy = corner.y + y;
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#7a4f1e';
-  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#ffd27d';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(gx - 9, gy - 7);
-  ctx.lineTo(gx - 2, gy);
-  ctx.lineTo(gx - 9, gy + 7);
-  ctx.moveTo(gx + 9, gy - 7);
-  ctx.lineTo(gx + 2, gy);
-  ctx.lineTo(gx + 9, gy + 7);
+  ctx.arc(cx, cy, 15, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255, 232, 180, 0.5)';
-  ctx.lineWidth = 0.9;
-  ctx.beginPath();
-  ctx.moveTo(gx - 8, gy - 7);
-  ctx.lineTo(gx - 1.6, gy);
-  ctx.moveTo(gx + 8, gy - 7);
-  ctx.lineTo(gx + 1.6, gy);
-  ctx.stroke();
+  line(ctx, cx - 22, cy, cx - 8, cy, '#ffd27d', 2);
+  line(ctx, cx + 8, cy, cx + 22, cy, '#ffd27d', 2);
+  line(ctx, cx, cy - 22, cx, cy - 8, '#ffd27d', 2);
+  line(ctx, cx, cy + 8, cx, cy + 22, '#ffd27d', 2);
   ctx.restore();
 }
 
@@ -248,210 +243,190 @@ function chevrons(ctx) {
 function lamp(ctx, x, y, lit) {
   if (lit) {
     ctx.save();
-    ctx.shadowColor = 'rgba(255, 217, 138, 0.9)';
+    ctx.shadowColor = 'rgba(255,217,138,0.9)';
     ctx.shadowBlur = 10;
-    disc(ctx, x, y, 5.5, '#ffd98a');
+    disc(ctx, x, y, 5.4, '#ffd98a');
     ctx.restore();
     return;
   }
-  disc(ctx, x, y, 5.5, 'rgba(244, 236, 218, 0.1)');
-  ring(ctx, x, y, 5.5, 1.2, 'rgba(244, 236, 218, 0.25)');
+  disc(ctx, x, y, 5.4, 'rgba(246,234,210,0.09)');
+  ring(ctx, x, y, 5.4, 1.1, 'rgba(246,234,210,0.22)');
 }
 
-/** A key cap and its word, on the foot's right; returns the x after it. */
+/** A key cap and its word; returns the x after it. */
 function keyCap(ctx, x, y, key, name) {
-  rr(ctx, x, y, 24, 22, 5);
-  ctx.fillStyle = '#182630';
+  rr(ctx, x, y, 26, 24, 6);
+  ctx.fillStyle = '#1d3234';
   ctx.fill();
   ctx.lineWidth = 1.4;
-  ctx.strokeStyle = 'rgba(244, 236, 218, 0.32)';
+  ctx.strokeStyle = 'rgba(246,234,210,0.34)';
   ctx.stroke();
-  type(ctx, key, x + 12, y + 15, 12, CREAM, { weight: 700, font: SANS, align: 'center' });
-  caps(ctx, name, x + 32, y + 15.5, 10, '#c3ccc8');
-  ctx.font = `600 10px ${SANS}`;
-  ctx.letterSpacing = '1.4px';
-  const wide = ctx.measureText(name).width;
-  ctx.letterSpacing = '0px';
-  return x + 24 + 8 + wide + 18;
+  type(ctx, key, x + 13, y + 17, 13, CREAM, { weight: 700, font: SANS, align: 'center' });
+  caps(ctx, name, x + 33, y + 17, 11, '#c3ccc8');
+  return x + 26 + 8 + measure(ctx, name.toUpperCase(), 11, SANS, 600) * 1.12 + 15;
 }
 
-/** The foot: the ledger's last two notes, the lens rack, the keys and the warning pulse. */
-function foot(ctx, state) {
-  ctx.fillStyle = '#0b141a';
-  ctx.fillRect(0, FOOT_Y, BOARD.w, BOARD.h - FOOT_Y);
-  ctx.fillStyle = 'rgba(244, 236, 218, 0.08)';
-  ctx.fillRect(0, FOOT_Y, BOARD.w, 1);
+/** The big counter: how many slips are still hiding on this print, in the board's loudest type. The
+ *  figure sits in a fixed column so a two-digit count never runs into the words beside it. */
+function counter(ctx, state) {
+  const t = state.tally;
+  caps(ctx, 'STILL HIDING', 30, FOOT_Y + 24, 15, BRASS);
+  caps(ctx, 'ON THIS PRINT', 30, FOOT_Y + 46, 12, MUTED);
+  const figure = String(t.leftHere);
+  type(ctx, figure, 118, FOOT_Y + 152, 100, AMBER, { weight: 800, font: SANS, align: 'right' });
+  caps(ctx, `${t.foundHere} of ${t.here} found`, 140, FOOT_Y + 110, 17, '#a8d6b0');
+  caps(ctx, `${t.left} of ${t.total} left in all`, 140, FOOT_Y + 138, 12.5, CREAM);
+}
 
-  caps(ctx, 'LEDGER', 34, FOOT_Y + 24, 10, CAPTION);
-  const notes = (state.ledger || []).slice(-2);
+/** The ledger: the last notes the hunt wrote, so the judge sees what the differences are. */
+function ledger(ctx, state) {
+  const x = 400;
+  caps(ctx, 'FOUND SO FAR', x, FOOT_Y + 24, 14, BRASS);
+  const notes = state.ledger.slice(-6);
   if (notes.length === 0) {
-    type(ctx, 'no marks yet', 104, FOOT_Y + 27, 13, 'rgba(244, 236, 218, 0.35)', {
+    type(ctx, 'no marks yet — the two prints are identical', x, FOOT_Y + 58, 18, 'rgba(246,234,210,0.5)', {
       weight: 400,
       font: SERIF,
     });
+    caps(ctx, 'click a change on either print', x, FOOT_Y + 88, 12, MUTED);
+    return;
   }
-  notes.forEach((note, i) => {
-    const x = 104 + i * 226;
-    disc(ctx, x + 3, FOOT_Y + 22, 3, '#4fb3a0');
-    const size = fitSize(ctx, note, 13, 208, SERIF, 400);
-    type(ctx, note, x + 13, FOOT_Y + 27, size, CREAM, { weight: 400, font: SERIF });
+  notes.forEach((entry, i) => {
+    const col = i < 3 ? 0 : 1;
+    const row = i % 3;
+    const cx = x + col * 226;
+    const cy = FOOT_Y + 52 + row * 33;
+    disc(ctx, cx + 9, cy - 6, 11, '#2c4a43');
+    type(ctx, String(entry.n), cx + 9, cy - 5.5, 12.5, '#ffeec2', { weight: 700, align: 'center', baseline: 'middle' });
+    const size = fitSize(ctx, entry.note, 18, 190, SERIF, 400);
+    type(ctx, entry.note, cx + 26, cy, size, CREAM, { weight: 400, font: SERIF });
   });
+}
 
-  caps(ctx, 'LENSES', 576, FOOT_Y + 24, 10, CAPTION);
-  for (let i = 0; i < 3; i += 1) lamp(ctx, 644 + i * 24, FOOT_Y + 22, i < state.hintsLeft);
+/** The foot: the counter, the ledger, the lens rack and the keys. */
+function foot(ctx, state) {
+  ctx.fillStyle = DARKER;
+  ctx.fillRect(0, FOOT_Y, BOARD.w, BOARD.h - FOOT_Y);
+  ctx.fillStyle = 'rgba(224,184,120,0.3)';
+  ctx.fillRect(0, FOOT_Y, BOARD.w, 1);
+  counter(ctx, state);
+  ledger(ctx, state);
 
-  let kx = 740;
-  kx = keyCap(ctx, kx, FOOT_Y + 11, 'H', 'LENS');
-  kx = keyCap(ctx, kx, FOOT_Y + 11, 'R', 'REPRINT');
-  keyCap(ctx, kx, FOOT_Y + 11, 'P', 'PAUSE');
-  if (state.status === 'play' && state.clock < 30) {
+  const x = 872;
+  caps(ctx, 'LENSES', x, FOOT_Y + 24, 14, BRASS);
+  for (let i = 0; i < state.hints; i += 1) lamp(ctx, x + 13 + i * 30, FOOT_Y + 52, i < state.hintsLeft);
+  caps(ctx, `each costs ${HINT_COST}s of the clock`, x + 108, FOOT_Y + 56, 11.5, MUTED);
+
+  let kx = x;
+  kx = keyCap(ctx, kx, FOOT_Y + 78, 'H', 'lens');
+  kx = keyCap(ctx, kx, FOOT_Y + 78, 'R', 'reprint');
+  keyCap(ctx, kx, FOOT_Y + 78, 'P', 'pause');
+
+  let y = FOOT_Y + 110;
+  kx = keyCap(ctx, x, y, '', 'arrows aim');
+  kx = keyCap(ctx, kx, y, '', 'enter marks');
+  keyCap(ctx, kx, y, '', 'tab swaps');
+  y += 32;
+  kx = keyCap(ctx, x, y, '', 'click either print');
+
+  if (state.status === 'play' && state.clock < 21) {
     ctx.save();
     ctx.globalAlpha = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(state.now / 240));
-    caps(ctx, 'THE LIGHT IS GOING', BOARD.w - 34, FOOT_Y + 27, 12, '#ef7d6a', 'right');
+    caps(ctx, 'THE LIGHT IS GOING', BOARD.w - 30, FOOT_Y + 24, 14, '#ef7d6a', 'right');
     ctx.restore();
   }
 }
 
-const EDGE = {
-  intro: '#d9b783',
-  paused: '#8fc7b6',
-  break: '#f5c273',
-  won: '#a8d6b0',
-  lost: '#ef7d6a',
-};
-
-/** The words each overlay carries, or null while the hunt is in play. */
-function overlayWords(state) {
-  const t = state.tally || { total: 0, left: 0, foundHere: 0, here: 0, leftHere: 0 };
-  const shown = state.clockText || clockText(state.clock);
-  const misses = (state.misses || []).length;
-  switch (state.status) {
-    case 'intro':
-      return {
-        title: 'TWICE THE ATTIC',
-        lines: [
-          'the attic was printed three times, and each run let a few details slip',
-          'catch every slip on both sheets by clicking it once on either print',
-          'a slip you miss costs three seconds, and the light runs out in under two minutes',
-          'click a print or press Space to begin',
-        ],
-      };
-    case 'paused':
-      return {
-        title: 'PAUSED',
-        lines: ['the attic waits where you left it', 'press P, or click a print, to carry on'],
-      };
-    case 'break':
-      return {
-        title: 'PRINT SWEPT',
-        lines: [
-          `${shown} left on the clock`,
-          'the next print is darker and carries one more slip',
-        ],
-      };
-    case 'won':
-      return {
-        title: 'EVERY SLIP CAUGHT',
-        lines: [
-          `all ${t.total} slips caught on both sheets`,
-          `the clock stopped at ${shown}`,
-          `${misses} false ${misses === 1 ? 'mark' : 'marks'} on the prints`,
-        ],
-      };
-    case 'lost':
-      return {
-        title: 'THE LIGHT WENT OUT',
-        lines: [
-          `${t.total - t.left} of ${t.total} slips caught`,
-          `${t.left} still hiding on the plates`,
-          `the lens cost ${HINT_COST} seconds apiece`,
-        ],
-      };
-    default:
-      return null;
-  }
-}
-
-/** The dim wash and the card: one screen per status that is not play. */
-function overlay(ctx, state) {
-  const words = overlayWords(state);
-  if (!words) return;
-  const edge = EDGE[state.status] || BRASS;
-
-  ctx.fillStyle = 'rgba(9, 15, 19, 0.8)';
+/** A full-board wash with the message over it: the door, a caught up, a win, a loss, a pause. */
+function overlay(ctx, title, lines, tint, accent) {
+  ctx.save();
+  ctx.fillStyle = tint;
   ctx.fillRect(0, 0, BOARD.w, BOARD.h);
-
-  const w = 800;
-  const lineH = 28;
-  const h = 150 + (words.lines.length - 1) * lineH;
-  const x = Math.round((BOARD.w - w) / 2);
-  const y = Math.round((BOARD.h - h) / 2);
-  rr(ctx, x, y, w, h, 18);
-  ctx.fillStyle = '#132029';
+  const bx = 250;
+  const by = 250;
+  const bw = BOARD.w - 500;
+  const bh = 250;
+  rr(ctx, bx, by, bw, bh, 10);
+  ctx.fillStyle = 'rgba(10,22,21,0.96)';
   ctx.fill();
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = edge;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = accent;
   ctx.stroke();
-
-  type(ctx, words.title, BOARD.w / 2, y + 64, 32, CREAM, {
-    weight: 800,
-    spacing: 2.8,
-    font: SANS,
-    align: 'center',
-  });
-  ctx.strokeStyle = 'rgba(217, 183, 131, 0.35)';
-  ctx.lineWidth = 1.2;
-  line(ctx, x + 70, y + 86, x + w - 70, y + 86);
-  words.lines.forEach((text, i) => {
-    const size = fitSize(ctx, text, 16.5, w - 120, SERIF, 400);
-    type(ctx, text, BOARD.w / 2, y + 120 + i * lineH, size, '#e9e0cd', {
-      weight: 400,
-      font: SERIF,
-      align: 'center',
+  caps(ctx, title, bx + 40, by + 62, 13, accent);
+  lines.forEach((l, i) => {
+    type(ctx, l, bx + 40, by + 108 + i * 30, i === 0 ? 30 : 16, i === 0 ? CREAM : '#cfd8d2', {
+      weight: i === 0 ? 800 : 400,
+      font: i === 0 ? SANS : SERIF,
     });
   });
+  ctx.restore();
 }
 
-/** Paint one whole state on the board: the only drawing entry point main.js needs. */
+/** The whole board for one state: masthead, the pair, the marks, the crosshair and the foot. */
 export function drawBoard(ctx, state) {
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.lineCap = 'butt';
-  ctx.lineJoin = 'miter';
-  ctx.setLineDash([]);
-  ctx.clearRect(0, 0, BOARD.w, BOARD.h);
-  ctx.fillStyle = '#0b1418';
+  ctx.fillStyle = '#0d1b1a';
   ctx.fillRect(0, 0, BOARD.w, BOARD.h);
-
-  // The paper goes down before the masthead, so neither mat's shadow can fall on the strip and the
-  // strip's edge runs clean across the top of both mats. Both mats precede both plates.
-  papers(ctx);
   masthead(ctx, state);
+  papers(ctx);
 
-  const print = state.prints[state.printIndex] || state.prints[0];
-  sheet(ctx, LEFT, print, new Map());
-  sheet(ctx, RIGHT, print, slipsBySlot(print));
+  const sitting = state.sittings[state.sittingIndex];
+  const numbers = findNumbers(state);
+  sheet(ctx, LEFT, state.prints[state.sittingIndex], new Map());
+  sheet(ctx, RIGHT, state.prints[state.sittingIndex], slipsBySlot(sitting));
 
-  const numbers = findNumbers(print);
-  for (const slip of print.slips || []) {
-    if (!slip.found) continue;
-    const n = numbers.get(slip) || 0;
-    drawFind(ctx, LEFT, slip, n);
-    drawFind(ctx, RIGHT, slip, n);
+  numbers.forEach((number, slip) => {
+    const fresh = state.foundAt ? state.now - (state.foundAt.get(slip) || 0) : 999;
+    drawFind(ctx, LEFT, slip, number, fresh);
+    drawFind(ctx, RIGHT, slip, number, fresh);
+  });
+  for (const miss of state.misses) {
+    drawMiss(ctx, LEFT, miss, state.now);
+    drawMiss(ctx, RIGHT, miss, state.now);
   }
-
-  for (const miss of state.misses || []) {
-    drawMiss(ctx, miss.side === 'right' ? RIGHT : LEFT, miss, state.now);
-  }
-
   if (state.hint) {
     drawLens(ctx, LEFT, state.hint, state.hintAt, state.now);
     drawLens(ctx, RIGHT, state.hint, state.hintAt, state.now);
   }
-
-  chevrons(ctx);
+  drawCursor(ctx, state);
   foot(ctx, state);
-  overlay(ctx, state);
-  ctx.restore();
+
+  if (state.status === 'intro') {
+    overlay(
+      ctx,
+      'TIDE & TEA · A HARBOUR CAFE, PRINTED TWICE',
+      ['Find every slip in the reprint.', 'Click a difference on either print. Three sittings, one clock:'],
+      'rgba(6,14,13,0.62)',
+      BRASS,
+    );
+    caps(ctx, 'PRESS ENTER TO OPEN THE CAFE', BOARD.w / 2, 470, 12, AMBER, 'center');
+  } else if (state.status === 'break') {
+    overlay(
+      ctx,
+      `SITTING ${state.sittingIndex} CLEARED`,
+      [`All ${state.tally.here} slips found. +${state.bonus} seconds on the clock.`, `Next: ${SITTINGS[state.sittingIndex + 1].name}`],
+      'rgba(6,14,13,0.66)',
+      '#a8d6b0',
+    );
+  } else if (state.status === 'paused') {
+    overlay(ctx, 'PAUSED', ['The cafe waits.'], 'rgba(6,14,13,0.6)', '#8fc7b6');
+    caps(ctx, 'PRESS P TO GO ON', BOARD.w / 2, 470, 12, AMBER, 'center');
+  } else if (state.status === 'won') {
+    overlay(
+      ctx,
+      'THE PRINTS MATCH AGAIN',
+      ['Every slip caught.', `${state.tally.total} differences in ${clockText(state.spent)} of the day.`],
+      'rgba(6,14,13,0.7)',
+      '#a8d6b0',
+    );
+    caps(ctx, 'PRESS R TO PRINT ANOTHER DAY', BOARD.w / 2, 470, 12, AMBER, 'center');
+  } else if (state.status === 'lost') {
+    overlay(
+      ctx,
+      'THE LIGHT WENT OUT',
+      ['The reprints were never checked.', `${state.tally.foundHere} of ${state.tally.here} slips found this sitting.`],
+      'rgba(18,6,4,0.72)',
+      '#ef7d6a',
+    );
+    caps(ctx, 'PRESS R TO TRY ANOTHER DAY', BOARD.w / 2, 470, 12, AMBER, 'center');
+  }
 }

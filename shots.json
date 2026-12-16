@@ -1,5 +1,5 @@
 [
-  { "name": "1-the-sweep.jpg", "query": "?shot=play&seed=7" },
-  { "name": "2-the-last-print.jpg", "query": "?shot=end&seed=7" },
+  { "name": "1-the-noon-sweep.jpg", "query": "?shot=play&seed=7" },
+  { "name": "2-the-last-orders.jpg", "query": "?shot=end&seed=7" },
   { "name": "3-the-first-look.jpg", "query": "?shot=early&seed=7" }
 ]

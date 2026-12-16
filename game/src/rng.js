@@ -1,8 +1,5 @@
-/**
- * Seeded randomness for the attic: one 32-bit seed drives every print, so a picture can be restored exactly.
- */
-
-/** A mulberry32 generator: `next()` returns floats in [0, 1) from a 32-bit seed, the same order every run. */
+// rng.js -- one small seeded generator, so a seed deals the same hunt and prints the same grain on
+// every machine. Nothing here depends on the clock.
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return function next() {
@@ -14,17 +11,7 @@ export function mulberry32(seed) {
   };
 }
 
-/** One element of `list`, chosen by `rng()`: the way a slip, a prop or a hiding place is drawn. */
-export function pick(rng, list) {
-  return list[Math.floor(rng() * list.length)];
-}
-
-/** A whole number from `low` to `high`, both ends included: positions, counts and small jitters. */
-export function between(rng, low, high) {
-  return low + Math.floor(rng() * (high - low + 1));
-}
-
-/** A Fisher-Yates copy of `list` shuffled by `rng`, leaving the original alone: the order slips are laid down. */
+/** A copy of `list` shuffled by `rng`, leaving the original alone. */
 export function shuffled(rng, list) {
   const out = list.slice();
   for (let i = out.length - 1; i > 0; i -= 1) {

@@ -1,136 +1,81 @@
-/**
- * The attic's sound: every cue is synthesised with the Web Audio API at the moment it is asked for, so there
- * are no audio files to load and nothing to download. A browser without Web Audio just stays silent.
- */
-
-/** A soft bell note: one oscillator into one gain, a short attack so nothing clicks, an exponential release. */
-function note(ctx, freq, at, dur, wave, level) {
-  const t0 = ctx.currentTime + at;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = wave;
-  osc.frequency.setValueAtTime(freq, t0);
-  gain.gain.setValueAtTime(0.0001, t0);
-  gain.gain.exponentialRampToValueAtTime(level, t0 + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
-}
-
-/** A sweep: the same pair of nodes, but the pitch climbs (or falls) across the note instead of holding. */
-function sweep(ctx, from, to, at, dur, wave, level) {
-  const t0 = ctx.currentTime + at;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = wave;
-  osc.frequency.setValueAtTime(from, t0);
-  osc.frequency.exponentialRampToValueAtTime(to, t0 + dur);
-  gain.gain.setValueAtTime(0.0001, t0);
-  gain.gain.exponentialRampToValueAtTime(level, t0 + 0.04);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
-}
-
-/** The cues the game plays back, each a no-op until `unlock` has opened the AudioContext. */
-export function createSound() {
+// audio.js -- three small sounds, all synthesised: a chime for a find, a dull knock for a miss and a
+// low swell for the clock running out. The context is made on the first gesture, as browsers ask,
+// and every call is safe before then.
+export function createAudio() {
   let ctx = null;
-  let silenced = false;
+  let master = null;
 
-  /** The context, made on first use; a browser that refuses or lacks Web Audio leaves `silenced` set. */
-  function context() {
-    if (silenced) return null;
-    if (ctx === null) {
-      try {
-        const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
-        if (typeof Ctor !== 'function') {
-          silenced = true;
-          return null;
-        }
-        ctx = new Ctor();
-      } catch {
-        silenced = true;
-        return null;
-      }
+  function ensure() {
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
     }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = 0.5;
+    master.connect(ctx.destination);
     return ctx;
   }
 
-  /** Everything below tolerates a closed or missing context: a failed cue is never a failed game. */
-  function ready() {
-    const c = context();
-    if (c === null) return null;
-    if (c.state === 'suspended') {
-      try {
-        void c.resume();
-      } catch {
-        return null;
-      }
+  /** One shaped note: an oscillator with a short envelope, panned by `pan`. */
+  function note(freq, at, length, gain, shape, pan) {
+    const c = ensure();
+    if (!c) return;
+    const t = c.currentTime + at;
+    const osc = c.createOscillator();
+    const env = c.createGain();
+    const panner = c.createStereoPanner ? c.createStereoPanner() : null;
+    osc.type = shape || 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    osc.connect(env);
+    if (panner) {
+      panner.pan.value = pan || 0;
+      env.connect(panner);
+      panner.connect(master);
+    } else {
+      env.connect(master);
     }
-    if (c.state === 'closed') return null;
-    return c;
+    osc.start(t);
+    osc.stop(t + length + 0.05);
   }
 
   return {
-    /** Call on the first gesture: browsers only start audio from one, and a suspended context is resumed. */
-    unlock() {
-      ready();
+    /** A find: a bright two-note rise, higher for the last slip on a print. */
+    find(last) {
+      note(880, 0, 0.18, 0.22, 'triangle', -0.2);
+      note(last ? 1320 : 1174, 0.07, 0.26, 0.18, 'sine', 0.2);
+      if (last) note(1760, 0.16, 0.34, 0.12, 'sine', 0);
     },
-
-    /** A slip found: a bell that climbs with the ledger's length, so the hunt rises as it goes. */
-    caught(n) {
-      const c = ready();
-      if (c === null) return;
-      const step = Math.min(Math.max(n | 0, 1), 12);
-      const base = 523.25 * Math.pow(2, (step - 1) / 12);
-      note(c, base, 0, 0.32, 'triangle', 0.09);
-      note(c, base * 1.5, 0.06, 0.28, 'sine', 0.05);
+    /** A miss: one dull knock, low and short. */
+    miss() {
+      note(196, 0, 0.14, 0.2, 'square', 0);
+      note(146, 0.04, 0.16, 0.12, 'sawtooth', 0.1);
     },
-
-    /** A slip missed: a dry low knock, short and dull, no pitch to speak of. */
-    missed() {
-      const c = ready();
-      if (c === null) return;
-      note(c, 110, 0, 0.12, 'triangle', 0.1);
-      note(c, 82, 0.01, 0.1, 'sine', 0.06);
-    },
-
-    /** The lens taken up: a soft rising sweep, low enough to sit under the picture. */
+    /** The lens: a soft upward sweep that says a hint was spent. */
     lens() {
-      const c = ready();
-      if (c === null) return;
-      sweep(c, 320, 720, 0, 0.34, 'sine', 0.05);
+      note(523, 0, 0.22, 0.13, 'sine', -0.3);
+      note(784, 0.08, 0.3, 0.1, 'sine', 0.3);
     },
-
-    /** The three prints compared: three quick rising notes. */
-    swept() {
-      const c = ready();
-      if (c === null) return;
-      note(c, 392, 0, 0.16, 'triangle', 0.07);
-      note(c, 493.88, 0.09, 0.16, 'triangle', 0.07);
-      note(c, 587.33, 0.18, 0.22, 'triangle', 0.07);
+    /** A print cleared: three rising notes. */
+    clear() {
+      note(587, 0, 0.2, 0.18, 'triangle', -0.2);
+      note(784, 0.1, 0.22, 0.17, 'triangle', 0);
+      note(1174, 0.2, 0.36, 0.14, 'sine', 0.2);
     },
-
-    /** The ledger closed: four rising notes, the attic's one flourish. */
-    won() {
-      const c = ready();
-      if (c === null) return;
-      note(c, 392, 0, 0.2, 'triangle', 0.08);
-      note(c, 523.25, 0.11, 0.2, 'triangle', 0.08);
-      note(c, 659.25, 0.22, 0.22, 'triangle', 0.08);
-      note(c, 783.99, 0.34, 0.42, 'sine', 0.09);
+    /** The day is over: a slow fall to a low hum. */
+    fade() {
+      note(392, 0, 0.5, 0.16, 'sine', 0);
+      note(294, 0.22, 0.7, 0.14, 'sine', 0);
+      note(196, 0.48, 1.1, 0.1, 'triangle', 0);
     },
-
-    /** The clock run out: two falling notes, the second left to fade. */
-    lost() {
-      const c = ready();
-      if (c === null) return;
-      note(c, 392, 0, 0.3, 'triangle', 0.08);
-      note(c, 261.63, 0.18, 0.55, 'sine', 0.08);
+    /** Start the context from a gesture; returns nothing. */
+    wake() {
+      ensure();
     },
   };
 }

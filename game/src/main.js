@@ -1,331 +1,315 @@
-// The program: it reads the seed and the shot from the URL, builds one hunt, runs a fixed-step
-// clock, turns clicks and keys into finds and misses, and paints every frame through drawBoard.
-// Screens, sound and the live region all follow the same state object, so the board and what a
-// screen reader hears never disagree.
-import {
-  BOARD,
-  LEFT,
-  RIGHT,
-  SCALE,
-  SHEET,
-  clockText,
-  drawBoard,
-} from './frame.js';
+// main.js -- the loop, the clock, the input and the DOM. The world advances in real seconds; the
+// frame only paints what the state holds. Four screens: the door, a hunt, a pause and a result.
+//
+// ?seed=N fixes the hunt. ?shot=start|play|end|early (with &seed=N) stages that frame instead of
+// running, paints it twice and sets window.__shotReady for a screenshot.
+import { BOARD, LEFT, RIGHT, SHEET, drawBoard } from './frame.js';
+import { createAudio } from './audio.js';
 import {
   CLOCK_SECONDS,
-  HINTS,
   HINT_COST,
+  HINTS,
   MISS_PENALTY,
+  SITTING_BONUS,
   buildHunt,
   nextSlipless,
   slipAt,
   tally,
 } from './puzzle.js';
-import { createSound } from './audio.js';
 import { stageShot } from './shots.js';
 
-const canvas = document.getElementById('board');
-const stage = document.getElementById('stage');
-const live = document.getElementById('live');
-const ctx = canvas.getContext('2d');
+const STEP = 1 / 60;
 
 const params = new URLSearchParams(window.location.search);
-const seedArg = params.get('seed');
-const seed = seedArg !== null && seedArg.trim() !== ''
-  ? (Number(seedArg) >>> 0)
-  : (Math.floor(Math.random() * 4294967296) >>> 0);
 const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
-/** The hunt at its door: print 0, the full clock, three lenses and nothing marked yet. */
-function freshState() {
+const canvas = document.getElementById('game');
+const status = document.getElementById('status');
+const ctx = canvas.getContext('2d');
+const audio = createAudio();
+
+/** The board is drawn at its own size and fitted to the window once a frame: it shrinks to fit a
+ *  small window and never grows past its own 1280x764, so the painted frame is the same everywhere. */
+function fit() {
+  const scale = Math.min(1, window.innerWidth / BOARD.w, window.innerHeight / BOARD.h);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(BOARD.w * scale * dpr);
+  canvas.height = Math.round(BOARD.h * scale * dpr);
+  canvas.style.width = `${Math.round(BOARD.w * scale)}px`;
+  canvas.style.height = `${Math.round(BOARD.h * scale)}px`;
+  ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+}
+
+/** A point in client coordinates as a point on the board. */
+function toBoard(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) / rect.width) * BOARD.w,
+    y: ((event.clientY - rect.top) / rect.height) * BOARD.h,
+  };
+}
+
+/** Which print a board point falls on, and where it is inside that print. */
+function onSheet(point) {
+  const inside = (corner) =>
+    point.x >= corner.x && point.x <= corner.x + SHEET.w && point.y >= corner.y && point.y <= corner.y + SHEET.h;
+  if (inside(LEFT)) return { side: 'left', x: point.x - LEFT.x, y: point.y - LEFT.y };
+  if (inside(RIGHT)) return { side: 'right', x: point.x - RIGHT.x, y: point.y - RIGHT.y };
+  return null;
+}
+
+/** A whole game: one hunt, its clock and the marks it has taken. */
+function newGame() {
   const hunt = buildHunt(seed);
-  const counts = tally(hunt, 0);
-  counts.found = counts.total - counts.left;
-  counts.foundBefore = counts.found - counts.foundHere;
+  hunt.prints = hunt.sittings.map((s, i) => ({ seed: seed + i * 977, sitting: i }));
   return {
     hunt,
     seed,
-    printIndex: 0,
     status: 'intro',
+    sittingIndex: 0,
     clock: CLOCK_SECONDS,
-    clockTotal: CLOCK_SECONDS,
-    clockText: clockText(CLOCK_SECONDS),
-    prints: hunt.prints,
-    hints: HINTS,
+    spent: 0,
     hintsLeft: HINTS,
     hint: null,
     hintAt: 0,
     misses: [],
     ledger: [],
-    found: 0,
+    foundAt: new Map(),
     now: 0,
-    tally: counts,
+    bonus: SITTING_BONUS,
+    cursor: { x: 260, y: 210, onRight: true },
+    flash: 0,
   };
 }
 
-let state = freshState();
-const sound = createSound();
-const warned = new Set();
+const game = newGame();
 
-/** The board is fixed; the stage around it is scaled whole so both prints fit any window. */
-function fitStage() {
-  const fit = Math.min(window.innerWidth / BOARD.w, window.innerHeight / BOARD.h);
-  const k = Math.max(0.2, Math.min(1.4, fit));
-  stage.style.transform = `scale(${k})`;
+/** The state object the frame reads: the game plus a fresh tally for the sitting in play. */
+function frameState(now) {
+  const sitting = game.hunt.sittings[game.sittingIndex];
+  return {
+    status: game.status,
+    sittingIndex: game.sittingIndex,
+    sitting,
+    sittings: game.hunt.sittings,
+    prints: game.hunt.prints,
+    clock: game.clock,
+    clockTotal: CLOCK_SECONDS,
+    hints: HINTS,
+    hintsLeft: game.hintsLeft,
+    hint: game.hint,
+    hintAt: game.hintAt,
+    misses: game.misses,
+    ledger: game.ledger,
+    tally: tally(game.hunt, game.sittingIndex),
+    foundAt: game.foundAt,
+    cursor: game.status === 'play' ? game.cursor : null,
+    now,
+    spent: game.spent,
+    bonus: game.bonus,
+  };
 }
 
-/** What a screen reader hears: the latest line replaces the last, politely. */
 function say(text) {
-  live.textContent = text;
+  status.textContent = text;
 }
 
-/** Recount the hunt after a find, a print change or a restart. */
-function refreshTally() {
-  const counts = tally(state.hunt, state.printIndex);
-  counts.found = counts.total - counts.left;
-  counts.foundBefore = counts.found - counts.foundHere;
-  state.tally = counts;
-  state.found = counts.foundHere;
-}
-
-function begin() {
-  state.status = 'play';
-  state.now = 0;
-  state.hint = null;
-  warned.clear();
-  say(`The hunt begins. ${state.clockText} on the clock.`);
-}
-
-function lose() {
-  state.clock = 0;
-  state.clockText = clockText(0);
-  state.status = 'lost';
-  sound.lost();
-  const caught = state.tally.total - state.tally.left;
-  say(`The light went out. ${caught} of ${state.tally.total} slips caught.`);
-}
-
-function nextPrint() {
-  state.printIndex += 1;
-  state.status = 'play';
-  state.hint = null;
-  warned.clear();
-  refreshTally();
-  say(`Print ${state.printIndex + 1}, ${state.prints[state.printIndex].name}. ${state.clockText} left on the clock.`);
-}
-
-function togglePause() {
-  if (state.status === 'play') {
-    state.status = 'paused';
-    say('Paused.');
-  } else if (state.status === 'paused') {
-    state.status = 'play';
-    say('The hunt carries on.');
-  }
-}
-
-/** A reprint from the same plates: a new count of the same slips, a full clock. */
-function reprint() {
-  sound.unlock();
-  state = freshState();
-  state.status = 'play';
-  warned.clear();
-  say('Reprinted from the same plates. The clock is full again.');
-}
-
-/** One lens on the current print, at the price of five seconds. */
-function spendLens() {
-  if (state.status !== 'play') return;
-  if (state.hintsLeft <= 0) {
-    say('No lenses left.');
+/** Move on from a cleared print, or finish the day when the last one is cleared. */
+function afterSitting() {
+  const total = tally(game.hunt, game.sittingIndex).total;
+  if (game.sittingIndex >= game.hunt.sittings.length - 1) {
+    game.status = 'won';
+    audio.clear();
+    say(`Every print matches again: all ${total} slips found.`);
     return;
   }
-  const slip = nextSlipless(state.prints[state.printIndex]);
+  game.status = 'break';
+  game.clock = Math.min(CLOCK_SECONDS, game.clock + SITTING_BONUS);
+  game.hint = null;
+  audio.clear();
+  say(`Sitting cleared. ${SITTING_BONUS} seconds added. Press Enter for the next sitting.`);
+}
+
+/** Mark a slip found at a board point; returns what happened. */
+function tryMark(x, y) {
+  const sitting = game.hunt.sittings[game.sittingIndex];
+  const slip = slipAt(sitting, x, y);
   if (!slip) {
-    say('Nothing left hiding on this print.');
+    game.misses.push({ x, y, at: game.now });
+    game.clock = Math.max(0, game.clock - MISS_PENALTY);
+    audio.miss();
+    say(`Nothing there. ${MISS_PENALTY} seconds gone.`);
     return;
   }
-  state.hintsLeft -= 1;
-  state.hint = slip;
-  state.hintAt = state.now;
-  state.clock = Math.max(0, state.clock - HINT_COST);
-  state.clockText = clockText(state.clock);
-  sound.lens();
-  if (state.clock <= 0) lose();
-  else say(`A lens sweeps the print; ${HINT_COST} seconds gone, ${state.clockText} left.`);
-}
-
-/** A false mark on the sheet that was clicked, at the price of three seconds. */
-function miss(x, y, side) {
-  state.misses.push({ x, y, at: state.now, side });
-  state.clock = Math.max(0, state.clock - MISS_PENALTY);
-  state.clockText = clockText(state.clock);
-  sound.missed();
-  if (state.clock <= 0) lose();
-  else say(`Nothing there. ${MISS_PENALTY} seconds gone; ${state.clockText} left.`);
-}
-
-/** The sheet a board point lands on, with its corner, or null for the margins. */
-function sheetAt(x, y) {
-  if (x >= LEFT.x && x <= LEFT.x + SHEET.w && y >= LEFT.y && y <= LEFT.y + SHEET.h) {
-    return { side: 'left', corner: LEFT };
-  }
-  if (x >= RIGHT.x && x <= RIGHT.x + SHEET.w && y >= RIGHT.y && y <= RIGHT.y + SHEET.h) {
-    return { side: 'right', corner: RIGHT };
-  }
-  return null;
-}
-
-function catchSlip(slip) {
   slip.found = true;
-  state.ledger.push(slip.note);
-  state.hint = null;
-  refreshTally();
-  sound.caught(state.tally.foundHere);
-  if (state.tally.leftHere === 0) {
-    if (state.printIndex >= state.prints.length - 1) {
-      state.status = 'won';
-      sound.won();
-      const falseMarks = state.misses.length;
-      const word = falseMarks === 1 ? 'false mark' : 'false marks';
-      say(`Every slip caught: ${state.tally.total} in all, ${state.clockText} on the clock, ${falseMarks} ${word}.`);
-    } else {
-      state.status = 'break';
-      sound.swept();
-      say(`Print swept. ${state.clockText} left on the clock. Press Space for the next print.`);
-    }
-    return;
-  }
-  say(`Caught: ${slip.note}. ${state.tally.leftHere} left on this print.`);
+  game.foundAt.set(slip, game.now);
+  game.ledger.push({ n: game.ledger.length + 1, note: slip.note });
+  game.hint = null;
+  game.misses = [];
+  audio.find(tally(game.hunt, game.sittingIndex).leftHere === 0);
+  say(`Found: ${slip.note}.`);
+  if (tally(game.hunt, game.sittingIndex).leftHere === 0) afterSitting();
 }
 
-function onPointer(event) {
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  const x = (event.clientX - rect.left) * (BOARD.w / rect.width);
-  const y = (event.clientY - rect.top) * (BOARD.h / rect.height);
-  if (x < 0 || y < 0 || x > BOARD.w || y > BOARD.h) return;
-  sound.unlock();
+/** Spend a lens on the first slip still hiding: it costs time and shows for a moment. */
+function useHint() {
+  if (game.status !== 'play' || game.hintsLeft <= 0) return;
+  const sitting = game.hunt.sittings[game.sittingIndex];
+  const slip = nextSlipless(sitting);
+  if (!slip) return;
+  game.hintsLeft -= 1;
+  game.clock = Math.max(0, game.clock - HINT_COST);
+  game.hint = slip;
+  game.hintAt = game.now;
+  game.cursor = { x: slip.x, y: slip.y, onRight: true };
+  audio.lens();
+  say(`The lens found one: ${HINT_COST} seconds gone.`);
+}
 
-  if (state.status === 'intro') {
+/** The keyboard crosshair, moved by the arrows; it can be nudged onto either print. */
+function moveCursor(dx, dy) {
+  const c = game.cursor;
+  c.x = Math.max(12, Math.min(508, c.x + dx));
+  c.y = Math.max(14, Math.min(456, c.y + dy));
+}
+
+/** A click or a tap on either print. */
+function markAt(point) {
+  const hit = onSheet(point);
+  if (!hit) return;
+  tryMark(hit.x, hit.y);
+  if (hit.side === 'right') game.cursor = { x: hit.x, y: hit.y, onRight: true };
+  else game.cursor = { x: hit.x, y: hit.y, onRight: false };
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  audio.wake();
+  if (game.status === 'intro') {
     begin();
     return;
   }
-  if (state.status === 'paused') {
-    togglePause();
-    return;
-  }
-  if (state.status !== 'play') return;
+  if (game.status !== 'play') return;
+  markAt(toBoard(event));
+});
 
-  const hit = sheetAt(x, y);
-  if (!hit) return;
-  const px = (x - hit.corner.x) / SCALE;
-  const py = (y - hit.corner.y) / SCALE;
-  const slip = slipAt(state.prints[state.printIndex], px, py);
-  if (slip) {
-    if (!slip.found) catchSlip(slip);
-    return;
-  }
-  miss(px, py, hit.side);
+canvas.addEventListener('pointermove', (event) => {
+  if (game.status !== 'play') return;
+  const hit = onSheet(toBoard(event));
+  if (hit) game.cursor = { x: hit.x, y: hit.y, onRight: hit.side === 'right' };
+});
+
+function begin() {
+  game.status = 'play';
+  game.clock = CLOCK_SECONDS;
+  audio.wake();
+  say('Find every difference between the two prints.');
 }
 
-function advance() {
-  if (state.status === 'intro') begin();
-  else if (state.status === 'break') nextPrint();
-  else if (state.status === 'paused') togglePause();
-  else if (state.status === 'won' || state.status === 'lost') reprint();
+function restart() {
+  const fresh = newGame();
+  for (const key of Object.keys(fresh)) game[key] = fresh[key];
+  game.status = 'play';
+  audio.wake();
+  say('A new day at the cafe.');
 }
 
-function onKey(event) {
-  if (event.repeat) {
-    if (event.key === ' ' || event.key === 'Spacebar') event.preventDefault();
-    return;
-  }
+window.addEventListener('keydown', (event) => {
   const key = event.key;
-  if (key === ' ' || key === 'Spacebar' || key === 'Space' || key === 'Enter') {
-    if (key === ' ' || key === 'Spacebar' || key === 'Space') event.preventDefault();
-    sound.unlock();
-    advance();
+  if (key === 'Enter') {
+    if (game.status === 'intro') begin();
+    else if (game.status === 'break') {
+      game.sittingIndex += 1;
+      game.status = 'play';
+      say(`Sitting ${game.sittingIndex + 1}.`);
+    }
+    else if (game.status === 'won' || game.status === 'lost') restart();
+    else if (game.status === 'play') tryMark(game.cursor.x, game.cursor.y);
+    event.preventDefault();
     return;
   }
-  const lower = key.length === 1 ? key.toLowerCase() : key;
-  sound.unlock();
-  if (lower === 'h') spendLens();
-  else if (lower === 'r') reprint();
-  else if (lower === 'p') togglePause();
-}
-
-/** One fixed step of the world: the clock runs only while the hunt is in play, and a pause freezes
- *  everything the frame animates, so no ring, mark or lens ages behind the pause card. */
-function step(dt) {
-  if (state.status !== 'paused') state.now += dt * 1000;
-  if (state.status === 'play') {
-    state.clock -= dt;
-    if (state.clock <= 0) {
-      state.clock = 0;
-      state.clockText = clockText(0);
-      state.status = 'lost';
-      sound.lost();
-      const caught = state.tally.total - state.tally.left;
-      say(`The light went out. ${caught} of ${state.tally.total} slips caught.`);
-    } else {
-      state.clockText = clockText(state.clock);
-      if (state.clock <= 30 && !warned.has(30)) {
-        warned.add(30);
-        say(`Half a minute left: ${state.clockText} on the clock.`);
-      } else if (state.clock <= 10 && !warned.has(10)) {
-        warned.add(10);
-        say(`The light is going: ${state.clockText} left.`);
-      }
+  if (key === 'r' || key === 'R') {
+    if (game.status === 'won' || game.status === 'lost') restart();
+    else {
+      game.hint = null;
+      game.hintAt = 0;
+      say('Print again from seed ' + seed + '.');
     }
+    return;
   }
-  if (state.hint && state.now - state.hintAt > 1400) state.hint = null;
+  if (key === 'p' || key === 'P' || key === 'Escape') {
+    if (game.status === 'play') game.status = 'paused';
+    else if (game.status === 'paused') game.status = 'play';
+    return;
+  }
+  if (key === 'h' || key === 'H') {
+    useHint();
+    return;
+  }
+  if (key === 'Tab') {
+    game.cursor.onRight = !game.cursor.onRight;
+    event.preventDefault();
+    return;
+  }
+  const step = event.shiftKey ? 2 : 7;
+  if (key === 'ArrowLeft') moveCursor(-step, 0);
+  else if (key === 'ArrowRight') moveCursor(step, 0);
+  else if (key === 'ArrowUp') moveCursor(0, -step);
+  else if (key === 'ArrowDown') moveCursor(0, step);
+  else return;
+  event.preventDefault();
+});
+
+window.addEventListener('resize', fit);
+
+/** Advance the clock and the fades by the seconds that really passed. */
+function advance(dt) {
+  game.now += dt * 1000;
+  game.misses = game.misses.filter((m) => game.now - m.at < 1100);
+  if (game.hint && game.now - game.hintAt > 1600) game.hint = null;
+  if (game.status !== 'play') return;
+  game.clock -= dt;
+  game.spent += dt;
+  if (game.clock <= 0) {
+    game.clock = 0;
+    game.status = 'lost';
+    audio.fade();
+    say('The light went out. Press R to try another day.');
+  }
 }
 
-const STEP = 1 / 60;
-let last = 0;
-let acc = 0;
-
-function tick(nowMs) {
-  if (!last) last = nowMs;
-  let dt = (nowMs - last) / 1000;
-  last = nowMs;
-  if (dt > 0.25) dt = 0.25;
-  acc += dt;
-  while (acc >= STEP) {
-    step(STEP);
-    acc -= STEP;
-  }
-  drawBoard(ctx, state);
-  window.requestAnimationFrame(tick);
-}
-
-canvas.width = BOARD.w;
-canvas.height = BOARD.h;
-fitStage();
-
-window.addEventListener('resize', fitStage);
-
-if (shot) {
-  // A screenshot: the state is staged, painted on two successive frames, then held still so the
-  // same shot and seed always give the very same frame. Input stays off so nothing can disturb it.
-  state = stageShot(shot, seed);
-  window.requestAnimationFrame(() => {
+/** The staged frames the camera asks for: paint twice, then say the frame is ready. */
+function runShot(name) {
+  fit();
+  const state = stageShot(name, seed);
+  let painted = 0;
+  function paint() {
     drawBoard(ctx, state);
-    window.requestAnimationFrame(() => {
-      drawBoard(ctx, state);
-      window.__shotReady = true;
-    });
-  });
-} else {
-  window.addEventListener('pointerdown', onPointer);
-  window.addEventListener('keydown', onKey);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && state.status === 'play') {
-      state.status = 'paused';
-      say('Paused while the tab is hidden.');
-    }
-  });
-  say('Twice the Attic. Two prints of one attic: spot every difference. Click a print or press Space to begin.');
-  window.requestAnimationFrame(tick);
+    painted += 1;
+    if (painted < 2) requestAnimationFrame(paint);
+    else window.__shotReady = true;
+  }
+  requestAnimationFrame(paint);
 }
+
+function runGame() {
+  fit();
+  let last = performance.now();
+  let acc = 0;
+  function tick(now) {
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    acc += dt;
+    while (acc >= STEP) {
+      advance(STEP);
+      acc -= STEP;
+    }
+    drawBoard(ctx, frameState(performance.now()));
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+if (shot) runShot(shot);
+else runGame();
