@@ -85,9 +85,10 @@ function masthead(ctx, state) {
     if (i === state.sittingIndex) ring(ctx, x, 48, 9, 1.6, AMBER);
   }
 
-  // The clock, its bar and the sitting's own score.
+  // The clock: a brass dial that sweeps as the day goes, and the bar and figure beside it.
   const total = state.clockTotal || 1;
   const frac = Math.max(0, Math.min(1, state.clock / total));
+  dial(ctx, 806, 39, 25, state.clock, total);
   caps(ctx, 'CLOCK', 946, 28, 13, BRASS);
   rr(ctx, 946, 38, 196, 14, 7);
   ctx.fillStyle = 'rgba(246,234,210,0.12)';
