@@ -1,80 +1,64 @@
-import { RECTS } from './scene.js';
-import { makeRng, pick } from './random.js';
-import { PULLS, KINDS, NAMES } from './content.js';
+// Dealing a night: for each print, pick the slips it hides from every object that can take them,
+// and keep the kinds in balance so a print never hides three copies of one kind.
+import { OBJECTS, shownBox } from './scene.js';
+import { PRINTS, KINDS, KIND_WORD } from './content.js';
+import { makeRng, shuffled } from './rng.js';
 
-export const KINDS_BY_PULL = [
-  ['gone', 'moved', 'recolour', 'extra'],
-  ['gone', 'moved', 'recolour', 'lit', 'extra', 'turned'],
-  ['gone', 'moved', 'recolour', 'lit', 'count', 'flipped', 'turned', 'extra'],
-];
-const IDS = Object.keys(RECTS);
-const NO_GONE = new Set(['window', 'oven', 'lamp', 'mouse', 'knife', 'spill', 'pin', 'roll']);
-export const ALLOWED = {
-  gone: IDS.filter((id) => !NO_GONE.has(id)),
-  extra: ['mouse', 'spoon', 'herbs', 'crock'],
-  moved: ['jar-a', 'jar-b', 'jar-c', 'jug', 'bowl', 'starter', 'plates', 'tin', 'scoop', 'loaf', 'pin', 'cloth', 'cat', 'roll', 'knife', 'crock', 'spoon', 'spill'],
-  recolour: ['window', 'jar-a', 'jar-b', 'jar-c', 'scale', 'oven', 'jug', 'starter', 'tin', 'loaf', 'basket', 'cloth', 'cat', 'roll', 'knife', 'crock', 'spill'],
-  lit: ['window', 'lamp', 'oven'],
-  flipped: ['jug', 'scoop', 'cat', 'scale', 'knife'],
-  turned: ['window', 'lamp', 'peel', 'tin', 'scoop', 'pin', 'basket', 'cloth', 'herbs', 'knife'],
-  count: ['tally', 'plates', 'basket'],
-};
-const SUBTLE = { recolour: 3, lit: 3, count: 3, flipped: 3, turned: 2, moved: 1, gone: 0, extra: 0 };
-const STORY = {
-  gone: (n) => `${n} is gone from the second print`, extra: (n) => `${n} is new in the second print`,
-  moved: (n) => `${n} has been shifted along the table`, recolour: (n) => `${n} has changed colour`,
-  lit: (n) => `${n} has changed its light`, flipped: (n) => `${n} now faces the other way`,
-  turned: (n) => `${n} now sits at another angle`, count: (n) => `${n} is counted differently`,
-};
-export const storyOf = (id, kind) => (STORY[kind] || STORY.recolour)(NAMES[id] || id);
-
-function shuffle(rng, list) {
-  const a = list.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+// Every (object, kind) pair the scene can show, as a flat list the rng can shuffle.
+function allTickets() {
+  const tickets = [];
+  for (const obj of OBJECTS) {
+    for (const kind of obj.kinds) tickets.push({ id: obj.id, kind });
   }
-  return a;
+  return tickets;
 }
-const slip = (id, kind) => ({ id, kind, rect: RECTS[id].slice(), story: storyOf(id, kind) });
 
-export function buildPull(index, seed) {
-  const spec = PULLS[index], kinds = KINDS_BY_PULL[index];
-  const rng = makeRng(seed * 7919 + index * 104729 + 13);
+function slipFrom(ticket) {
+  const obj = OBJECTS.find((o) => o.id === ticket.id);
+  const words = obj.lines[ticket.kind];
+  return {
+    id: ticket.id,
+    kind: ticket.kind,
+    kindWord: KIND_WORD[ticket.kind],
+    story: words[0],
+    tag: words[1],
+    home: obj.rect,
+    rect: shownBox(obj.rect, ticket.kind, ticket.id),
+  };
+}
+
+// Deal one night: a list of slips per print, at most one slip per object in a print.
+function dealPrint(count, tickets, rng) {
+  const order = shuffled(tickets, rng);
   const used = new Set();
-  const out = [];
-  let deck = [], guard = 0;
-  while (out.length < spec.slips && guard++ < 600) {
-    if (!deck.length) deck = shuffle(rng, kinds);
-    const kind = deck.pop();
-    const free = (ALLOWED[kind] || []).filter((id) => RECTS[id] && !used.has(id));
-    if (!free.length) continue;
-    const id = pick(rng, free);
-    used.add(id);
-    out.push(slip(id, kind));
+  const byKind = new Map(KINDS.map((k) => [k, 0]));
+  const picked = [];
+  // First pass: take one of each kind in turn, so every print can show its variety.
+  for (const kind of shuffled(KINDS, rng)) {
+    if (picked.length >= count) break;
+    const t = order.find((x) => x.kind === kind && !used.has(x.id));
+    if (!t) continue;
+    used.add(t.id); picked.push(t); byKind.set(kind, byKind.get(kind) + 1);
   }
-  if (out.length < spec.slips) {
-    outer: for (const kind of kinds) for (const id of ALLOWED[kind] || []) {
-      if (out.length >= spec.slips) break outer;
-      if (!RECTS[id] || used.has(id)) continue;
-      used.add(id);
-      out.push(slip(id, kind));
-    }
+  // Second pass: fill up, but never a third of one kind and never a second slip on one object.
+  for (const t of order) {
+    if (picked.length >= count) break;
+    if (used.has(t.id) || byKind.get(t.kind) >= 2) continue;
+    used.add(t.id); picked.push(t); byKind.set(t.kind, byKind.get(t.kind) + 1);
   }
-  out.sort((a, b) => (SUBTLE[a.kind] || 0) - (SUBTLE[b.kind] || 0));
-  return out.slice(0, spec.slips);
+  return picked.map(slipFrom);
 }
 
-export function kindsTotal(slips) {
-  const m = new Map();
-  for (const s of slips) m.set(s.kind, (m.get(s.kind) || 0) + 1);
-  return m;
+// The whole night: PRINTS.length prints, each with its own slips, all from one seed.
+export function dealNight(seed) {
+  const rng = makeRng(seed * 7919 + 13);
+  const tickets = allTickets();
+  return PRINTS.map((print) => dealPrint(print.slips, tickets, rng));
 }
-export function kindsLeft(slips, found) {
-  const m = new Map();
-  slips.forEach((s, i) => { if (!found.has(i)) m.set(s.kind, (m.get(s.kind) || 0) + 1); });
-  return m;
-}
-export function kindMeta(kind) {
-  return KINDS[kind] || { label: String(kind || '').toUpperCase(), tint: '#a8927a' };
+
+// How many slips of each kind a print still hides.
+export function kindsHiding(slips, found) {
+  const left = new Map(KINDS.map((k) => [k, 0]));
+  slips.forEach((s, i) => { if (!found.has(i)) left.set(s.kind, left.get(s.kind) + 1); });
+  return left;
 }

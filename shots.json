@@ -1,5 +1,5 @@
 [
-  { "name": "1-hunt.jpg", "query": "?shot=play&seed=1" },
-  { "name": "2-first-pull.jpg", "query": "?shot=start&seed=1" },
-  { "name": "3-third-pull.jpg", "query": "?shot=end&seed=1" }
+  { "name": "1-watch.jpg", "query": "?shot=play&seed=1" },
+  { "name": "2-glass.jpg", "query": "?shot=glass&seed=1" },
+  { "name": "3-proved.jpg", "query": "?shot=end&seed=1" }
 ]

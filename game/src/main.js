@@ -1,182 +1,194 @@
-import { createRun, SCREEN } from './session.js';
-import { LAYOUT, panelBox, artToPanel, drawBackdrop, drawHeader, drawPanel, drawFooter, drawLegend } from './hud.js';
+// Boot, input and the one loop. The night advances in real time; a click in either print marks a
+// slip, a key drives the tools. ?seed=N fixes the deal, ?shot=start|play|end stages a frame.
+import { createNight, SCREEN } from './hunt.js';
+import { drawFrame, LAYOUT, panelBox, panelToArt } from './frame.js';
 import { ART } from './scene.js';
-import { PULLS } from './content.js';
-import * as sound from './audio.js';
 import { stageShot } from './shots.js';
+import * as sound from './audio.js';
 
-const canvas = document.getElementById('frame'), read = document.getElementById('read'), ctx = canvas.getContext('2d');
-const q = new URLSearchParams(location.search), seed = Number(q.get('seed')) || 1, shot = q.get('shot');
+const canvas = document.getElementById('frame');
+const read = document.getElementById('read');
+const ctx = canvas.getContext('2d');
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed')) || 1;
+const shot = params.get('shot');
 const staged = shot ? stageShot(shot, seed) : null;
-const run = staged ? staged.run : createRun(seed);
-const cursor = { x: ART.w / 2, y: ART.h / 2 };
-let lastScreen = run.screen, lastWhole = Math.ceil(run.timeLeft), usingKeys = false;
+const night = staged ? staged.night : createNight(seed);
 
-function announce(msg) { read.textContent = ''; read.textContent = msg; }
+const cursor = { side: 1, ax: ART.w / 2, ay: ART.h / 2 };
+const glass = { on: false };
+let keysOn = false;
+let lastScreen = night.screen;
 
-function ring(ctx, x, y, r, color, width) {
-  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+function announce(text) {
+  read.textContent = '';
+  read.textContent = text;
 }
 
-function at(e) {
+// Which print the pointer is over, and where in that print's art it points.
+function atPoint(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
-  const px = (e.clientX - r.left) * (LAYOUT.w / r.width), py = (e.clientY - r.top) * (LAYOUT.h / r.height);
-  const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const px = (clientX - r.left) * (LAYOUT.w / r.width);
+  const py = (clientY - r.top) * (LAYOUT.h / r.height);
   for (const side of [1, 2]) {
     const b = panelBox(side);
-    if (px < b.x || px > b.x + b.w || py < b.y || py > b.y + b.h) continue;
-    const o = artToPanel(side, 0, 0);
-    return { side, ax: clamp((px - o.x) / o.k, ART.w), ay: clamp((py - o.y) / o.k, ART.h) };
+    if (px < b.ix || px > b.ix + b.w - 12 || py < b.iy || py > b.iy + b.h - 12) continue;
+    const p = panelToArt(side, px, py);
+    return { side, ax: p.ax, ay: p.ay };
   }
   return null;
 }
 
-function statusLine(res) {
-  if (res === 'found') {
-    const tail = run.screen === SCREEN.CLEARED ? ' All three pulls proved.' : run.remaining().length === 0 ? ' That pull is clean.' : ` ${run.remaining().length} still hiding.`;
-    return `Marked: ${run.lastStory}.${tail}`;
+function soundFor(result) {
+  if (result === 'found') sound.chime(Math.min(6, night.streak - 1));
+  if (result === 'miss') sound.thud();
+  if (night.screen !== lastScreen) {
+    if (night.screen === SCREEN.PROVED) sound.fanfare();
+    if (night.screen === SCREEN.OVER) sound.fail();
+    lastScreen = night.screen;
   }
-  if (res === 'miss') return `Nothing changed there. ${run.misses} false marks, ${Math.ceil(run.timeLeft)} seconds of light left.`;
-  return 'Already marked.';
+}
+
+function say(result) {
+  if (result === 'found') {
+    const left = night.remaining().length;
+    announce(left === 0 ? `${night.message} The print is clean.` : `${night.message} ${left} still hiding.`);
+  } else if (result === 'miss') {
+    announce(night.message);
+  }
 }
 
 function mark(ax, ay) {
-  const res = run.markAt(ax, ay);
-  if (res === 'again') return announce(run.paused ? 'Paused.' : run.screen === SCREEN.PLAY ? 'Already marked.' : run.message);
-  if (res === 'found') sound.chime(Math.max(0, run.foundOrder.length - 1));
-  if (res === 'miss') sound.thud();
-  if (run.screen === SCREEN.CLEARED && lastScreen !== SCREEN.CLEARED) sound.fanfare();
-  if (run.screen === SCREEN.OVER && lastScreen !== SCREEN.OVER) sound.fail();
-  lastScreen = run.screen;
-  announce(statusLine(res));
-}
-
-function moveCursor(dx, dy) {
-  usingKeys = true;
-  cursor.x = Math.max(0, Math.min(ART.w, cursor.x + dx));
-  cursor.y = Math.max(0, Math.min(ART.h, cursor.y + dy));
-}
-
-function drawCursor() {
-  if (!usingKeys || run.paused || run.screen !== SCREEN.PLAY) return;
-  const c = artToPanel(run.focus, cursor.x, cursor.y), arm = 11, gap = 4;
-  ctx.save(); ctx.strokeStyle = '#f2b53f'; ctx.lineWidth = 1.4; ctx.beginPath();
-  ctx.moveTo(c.x - arm, c.y); ctx.lineTo(c.x - gap, c.y); ctx.moveTo(c.x + gap, c.y); ctx.lineTo(c.x + arm, c.y);
-  ctx.moveTo(c.x, c.y - arm); ctx.lineTo(c.x, c.y - gap); ctx.moveTo(c.x, c.y + gap); ctx.lineTo(c.x, c.y + arm); ctx.stroke();
-  ring(ctx, c.x, c.y, 16, 'rgba(242,181,63,0.35)', 1);
-  ctx.restore();
-}
-
-function card(title, kicker, lines, foot) {
-  const x = 360, y = 180, w = 560, h = 300, cx = x + w / 2;
-  ctx.save(); ctx.fillStyle = 'rgba(6,5,4,0.62)'; ctx.fillRect(0, LAYOUT.panelY, LAYOUT.w, LAYOUT.panelH);
-  ctx.fillStyle = '#171310'; ctx.strokeStyle = '#f2b53f'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, 8) : ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke();
-  ctx.textAlign = 'center'; ctx.fillStyle = '#a8927a'; ctx.font = '600 12px ui-sans-serif, sans-serif'; ctx.fillText(kicker, cx, y + 34);
-  ctx.fillStyle = '#f0e3c8'; ctx.font = '600 27px Georgia, serif'; ctx.fillText(title, cx, y + 70);
-  ctx.font = '14px ui-sans-serif, sans-serif';
-  lines.forEach((l, i) => { ctx.fillStyle = i === lines.length - 1 ? '#f2b53f' : '#cbbba4'; ctx.fillText(l, cx, y + 112 + i * 26); });
-  ctx.fillStyle = '#7c6a58'; ctx.font = '600 11px ui-sans-serif, sans-serif'; ctx.fillText(foot, cx, y + h - 24);
-  ctx.restore();
-}
-
-function drawOverlays() {
-  if (run.screen === SCREEN.CLEARED) {
-    card('ALL THREE PULLS PROVED', 'THE SECOND PROOF', ['THE NIGHT IS ACCOUNTED FOR',
-      `${run.totalSlips} slips marked · ${run.misses} false marks · best streak ${run.bestStreak}`,
-      `PROOF TIME ${Math.round(run.totalTime)}s`, run.verdict()], 'R TO PULL ANOTHER NIGHT');
-  } else if (run.screen === SCREEN.OVER) {
-    card('OUT OF LIGHT', 'THE DAWN REACHED THE WINDOW', [
-      `${run.marked} of ${run.totalSlips} slips marked before the light went`,
-      `pull ${run.pull + 1} of 3 · ${run.misses} false marks`,
-      `PROOF TIME ${Math.round(run.totalTime)}s`], 'R TO TRY THE NIGHT AGAIN');
+  const result = night.markAt(ax, ay);
+  if (result === 'again') {
+    announce(night.paused ? 'Paused.' : 'Already marked.');
+    return;
   }
-  if (!run.paused || run.screen !== SCREEN.PLAY) return;
-  ctx.save(); ctx.fillStyle = 'rgba(8,7,5,0.66)'; ctx.fillRect(0, LAYOUT.panelY, LAYOUT.w, LAYOUT.panelH);
-  ctx.textAlign = 'center'; ctx.fillStyle = '#f2b53f'; ctx.font = '600 30px Georgia, serif'; ctx.fillText('PAUSED', LAYOUT.w / 2, 330);
-  ctx.fillStyle = '#a8927a'; ctx.font = '600 12px ui-sans-serif, sans-serif'; ctx.fillText('P TO GO ON · M FOR SOUND', LAYOUT.w / 2, 358);
-  ctx.restore();
-}
-
-function drawFrame() {
-  drawBackdrop(ctx); drawHeader(ctx, run);
-  drawPanel(ctx, run, 1); drawPanel(ctx, run, 2);
-  drawCursor(); drawFooter(ctx, run); drawLegend(ctx, run); drawOverlays();
-}
-function restart() {
-  run.restart();
-  lastScreen = run.screen; lastWhole = Math.ceil(run.timeLeft);
-  announce(`${PULLS[0].hour}. A new night. ${run.current.length} slips in the first print.`);
+  soundFor(result);
+  say(result);
 }
 
 function togglePause() {
-  if (run.screen !== SCREEN.PLAY) return;
-  run.paused = !run.paused;
-  announce(run.paused ? 'Paused.' : 'Playing on.');
+  if (night.screen !== SCREEN.PLAY) return;
+  night.paused = !night.paused;
+  announce(night.paused ? 'Paused.' : 'Watching again.');
 }
+
 function toggleMute() {
-  run.muted = !run.muted;
-  sound.setMuted(run.muted);
-  announce(run.muted ? 'Sound off.' : 'Sound on.');
+  night.muted = !night.muted;
+  sound.setMuted(night.muted);
+  announce(night.muted ? 'Sound off.' : 'Sound on.');
 }
 
-function hint() {
-  if (!run.useHint()) return announce(run.hints <= 0 ? 'No hints left.' : 'Nothing left to hint at.');
-  sound.tick();
-  announce(run.message);
-  if (run.screen === SCREEN.OVER) { sound.fail(); lastScreen = run.screen; }
+function takeHint() {
+  if (!night.useHint()) {
+    announce(night.hints <= 0 ? 'No hints left tonight.' : 'Nothing left to hint at.');
+    return;
+  }
+  sound.blip();
+  announce(night.message);
+  if (night.screen === SCREEN.OVER) lastScreen = night.screen;
 }
 
-function track(e, fire) {
-  const p = at(e);
+function toggleGlass() {
+  glass.on = !glass.on;
+  announce(glass.on ? 'The glass is out: it follows the pointer.' : 'The glass is put away.');
+}
+
+function restart() {
+  night.restart();
+  lastScreen = night.screen;
+  cursor.side = 1;
+  announce('A new night. Five slips between the two prints.');
+}
+
+function drawCursor() {
+  if (!keysOn || glass.on || night.paused || night.screen !== SCREEN.PLAY) return;
+  const b = panelBox(cursor.side);
+  const x = b.ix + cursor.ax * b.k;
+  const y = b.iy + cursor.ay * b.k;
+  ctx.save();
+  ctx.strokeStyle = '#f2b53f'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x - 15, y); ctx.lineTo(x - 5, y); ctx.moveTo(x + 5, y); ctx.lineTo(x + 15, y);
+  ctx.moveTo(x, y - 15); ctx.lineTo(x, y - 5); ctx.moveTo(x, y + 5); ctx.lineTo(x, y + 15);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(242,181,63,0.35)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x, y, 19, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
+function paint() {
+  const ui = glass.on && night.screen === SCREEN.PLAY && !night.paused
+    ? { glass: { side: cursor.side, ax: cursor.ax, ay: cursor.ay } }
+    : {};
+  drawFrame(ctx, night, ui);
+  drawCursor();
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  const p = atPoint(e.clientX, e.clientY);
   if (!p) return;
-  run.focus = p.side; cursor.x = p.ax; cursor.y = p.ay; usingKeys = false;
-  if (fire) mark(p.ax, p.ay);
-}
+  keysOn = false;
+  cursor.side = p.side; cursor.ax = p.ax; cursor.ay = p.ay;
+  if (glass.on && !staged) paint();
+});
 
-canvas.addEventListener('pointerdown', (e) => track(e, true));
-canvas.addEventListener('pointermove', (e) => track(e, false));
+canvas.addEventListener('pointerdown', (e) => {
+  const p = atPoint(e.clientX, e.clientY);
+  if (!p) return;
+  keysOn = false;
+  cursor.side = p.side; cursor.ax = p.ax; cursor.ay = p.ay;
+  // With the glass out, the first click lifts it to look rather than marks the print, so a
+  // player can hunt with it and then click a change once they see it.
+  if (glass.on && e.button === 0) { if (!staged) paint(); return; }
+  mark(p.ax, p.ay);
+});
 
 window.addEventListener('keydown', (e) => {
-  const k = e.key, lower = k.toLowerCase();
+  const k = e.key;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab', 'Enter'].includes(k)) e.preventDefault();
-  if (lower === 'p') return togglePause();
-  if (lower === 'm') return toggleMute();
-  if (lower === 'r') { if (run.screen !== SCREEN.PLAY) restart(); return; }
-  if (run.paused) return;
-  if (k === 'Tab') { run.focus = run.focus === 1 ? 2 : 1; usingKeys = true; return; }
-  if (lower === 'h') return hint();
-  if (run.screen !== SCREEN.PLAY) return;
-  const step = e.shiftKey ? 46 : 22;
-  if (k === 'ArrowUp') moveCursor(0, -step);
-  else if (k === 'ArrowDown') moveCursor(0, step);
-  else if (k === 'ArrowLeft') moveCursor(-step, 0);
-  else if (k === 'ArrowRight') moveCursor(step, 0);
-  else if (k === ' ' || k === 'Enter') { usingKeys = true; mark(cursor.x, cursor.y); }
+  const lower = k.toLowerCase();
+  if (lower === 'p') { togglePause(); if (!staged) paint(); return; }
+  if (lower === 'm') { toggleMute(); if (!staged) paint(); return; }
+  if (lower === 'g') { toggleGlass(); if (!staged) paint(); return; }
+  if (lower === 'r') { if (night.screen !== SCREEN.PLAY || night.paused) { restart(); if (!staged) paint(); } return; }
+  if (night.paused) return;
+  if (k === 'Tab') { keysOn = true; cursor.side = cursor.side === 1 ? 2 : 1; if (!staged) paint(); return; }
+  if (lower === 'h') { takeHint(); if (!staged) paint(); return; }
+  if (night.screen !== SCREEN.PLAY) return;
+  const step = e.shiftKey ? 44 : 20;
+  if (k === 'ArrowUp') cursor.ay = Math.max(0, cursor.ay - step);
+  else if (k === 'ArrowDown') cursor.ay = Math.min(ART.h, cursor.ay + step);
+  else if (k === 'ArrowLeft') cursor.ax = Math.max(0, cursor.ax - step);
+  else if (k === 'ArrowRight') cursor.ax = Math.min(ART.w, cursor.ax + step);
+  else if (k === ' ' || k === 'Enter') { keysOn = true; mark(cursor.ax, cursor.ay); }
+  else return;
+  keysOn = true;
+  if (!staged) paint();
 });
 
 if (staged) {
-  drawFrame();
-  announce(`${PULLS[run.pull].hour}. Staged frame. ${run.remaining().length} slips still hiding.`);
+  if (staged.glass) { glass.on = true; cursor.side = staged.glass.side; cursor.ax = staged.glass.ax; cursor.ay = staged.glass.ay; }
+  paint();
+  window.__shotReady = true;
+  announce(night.message);
 } else {
+  // A handle for tests and for a curious player: the night behind the frame, read-only in practice.
+  window.__lantern = night;
   let last = performance.now();
   const loop = (now) => {
-    const dt = Math.min(50, Math.max(0, now - last));
+    const dt = Math.min(60, Math.max(0, now - last));
     last = now;
-    run.tick(dt);
-    const whole = Math.ceil(run.timeLeft);
-    if (whole !== lastWhole) {
-      if (whole > 0 && whole <= 10 && run.screen === SCREEN.PLAY) sound.tick();
-      lastWhole = whole;
+    night.tick(dt);
+    if (night.screen !== lastScreen) {
+      if (night.screen === SCREEN.PROVED) { sound.fanfare(); announce('All three prints proved. The harbour is accounted for.'); }
+      if (night.screen === SCREEN.OVER) { sound.fail(); announce('The oil ran out. The harbour goes dark.'); }
+      lastScreen = night.screen;
     }
-    if (run.screen !== lastScreen) {
-      if (run.screen === SCREEN.OVER) { sound.fail(); announce('The light ran out. The dawn reached the window.'); }
-      if (run.screen === SCREEN.CLEARED) { sound.fanfare(); announce('All three pulls proved. The night is accounted for.'); }
-      lastScreen = run.screen;
-    }
-    drawFrame();
+    paint();
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
-  announce(`${PULLS[0].hour}. The first print is on the table. ${run.current.length} slips to prove.`);
+  announce(`${night.message} ${night.current.length} slips between the two prints.`);
 }
