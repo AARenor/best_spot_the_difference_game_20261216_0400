@@ -394,16 +394,17 @@ export function drawBoard(ctx, state) {
     overlay(
       ctx,
       'TIDE & TEA · A HARBOUR CAFE, PRINTED TWICE',
-      ['Find every slip in the reprint.', 'Click a difference on either print. Three sittings, one clock:'],
+      ['Find every slip in the reprint.', 'Click a difference on either print. Three sittings, one clock, 18 slips in all.'],
       'rgba(6,14,13,0.62)',
       BRASS,
     );
     caps(ctx, 'PRESS ENTER TO OPEN THE CAFE', BOARD.w / 2, 470, 12, AMBER, 'center');
   } else if (state.status === 'break') {
+    const next = SITTINGS[state.sittingIndex + 1] || SITTINGS[0];
     overlay(
       ctx,
-      `SITTING ${state.sittingIndex} CLEARED`,
-      [`All ${state.tally.here} slips found. +${state.bonus} seconds on the clock.`, `Next: ${SITTINGS[state.sittingIndex + 1].name}`],
+      `SITTING ${state.sittingIndex + 1} CLEARED`,
+      [`All ${state.tally.here} slips found. +${state.bonus} seconds on the clock.`, `Next: ${next.name}`],
       'rgba(6,14,13,0.66)',
       '#a8d6b0',
     );

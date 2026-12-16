@@ -126,10 +126,12 @@ function afterSitting() {
     return;
   }
   game.status = 'break';
+  const before = game.clock;
   game.clock = Math.min(CLOCK_SECONDS, game.clock + SITTING_BONUS);
+  game.bonus = Math.max(0, Math.round(game.clock - before));
   game.hint = null;
   audio.clear();
-  say(`Sitting cleared. ${SITTING_BONUS} seconds added. Press Enter for the next sitting.`);
+  say(`Sitting cleared. ${game.bonus} seconds added. Press Enter for the next sitting.`);
 }
 
 /** Mark a slip found at a board point; returns what happened. */
