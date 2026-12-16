@@ -1,20 +1,16 @@
-// The slips between the two prints: which object carries which kind of change in each pull,
-// chosen from the seeded generator so a pull is fair (never two slips on one object, never a
-// kind the batch has not introduced yet) and gets harder from the first pull to the third.
-import { makeRng, pick, spread } from './random.js';
 import { RECTS } from './scene.js';
-import { KINDS, NAMES, PULLS } from './content.js';
+import { makeRng, pick } from './random.js';
+import { PULLS, KINDS, NAMES } from './content.js';
 
-/** The kinds each pull may use: the first batch only the broadest changes, the third every kind. */
-const KINDS_BY_PULL = [
+export const KINDS_BY_PULL = [
   ['gone', 'moved', 'recolour', 'extra'],
   ['gone', 'moved', 'recolour', 'lit', 'extra', 'turned'],
   ['gone', 'moved', 'recolour', 'lit', 'count', 'flipped', 'turned', 'extra'],
 ];
-
-/** Objects that a given kind can honestly be put on. */
-const ALLOWED = {
-  gone: ['jar-a', 'jar-b', 'jar-c', 'scale', 'plates', 'tin', 'scoop', 'cloth', 'cat', 'peel', 'tally', 'herbs', 'crock', 'spoon'],
+const IDS = Object.keys(RECTS);
+const NO_GONE = new Set(['window', 'oven', 'lamp', 'mouse', 'knife', 'spill', 'pin', 'roll']);
+export const ALLOWED = {
+  gone: IDS.filter((id) => !NO_GONE.has(id)),
   extra: ['mouse', 'spoon', 'herbs', 'crock'],
   moved: ['jar-a', 'jar-b', 'jar-c', 'jug', 'bowl', 'starter', 'plates', 'tin', 'scoop', 'loaf', 'pin', 'cloth', 'cat', 'roll', 'knife', 'crock', 'spoon', 'spill'],
   recolour: ['window', 'jar-a', 'jar-b', 'jar-c', 'scale', 'oven', 'jug', 'starter', 'tin', 'loaf', 'basket', 'cloth', 'cat', 'roll', 'knife', 'crock', 'spill'],
@@ -23,106 +19,62 @@ const ALLOWED = {
   turned: ['window', 'lamp', 'peel', 'tin', 'scoop', 'pin', 'basket', 'cloth', 'herbs', 'knife'],
   count: ['tally', 'plates', 'basket'],
 };
+const SUBTLE = { recolour: 3, lit: 3, count: 3, flipped: 3, turned: 2, moved: 1, gone: 0, extra: 0 };
+const STORY = {
+  gone: (n) => `${n} is gone from the second print`, extra: (n) => `${n} is new in the second print`,
+  moved: (n) => `${n} has been shifted along the table`, recolour: (n) => `${n} has changed colour`,
+  lit: (n) => `${n} has changed its light`, flipped: (n) => `${n} now faces the other way`,
+  turned: (n) => `${n} now sits at another angle`, count: (n) => `${n} is counted differently`,
+};
+export const storyOf = (id, kind) => (STORY[kind] || STORY.recolour)(NAMES[id] || id);
 
-/** A spot's own rectangle, with the small extras the scene paints at other coordinates. */
-export const SPOT_RECTS = { ...RECTS };
-
-/** The label a find gets in the proof book, with the change written plainly beside it. */
-export function storyOf(id, kind) {
-  const base = NAMES[id] || id;
-  const tail = {
-    gone: 'is gone from the second print',
-    extra: 'is new in the second print',
-    moved: 'has been shifted along the table',
-    recolour: 'has changed colour',
-    lit: 'has changed its light',
-    flipped: 'now faces the other way',
-    turned: 'now sits at another angle',
-    count: 'is counted differently',
-  }[kind];
-  return `${base} ${tail}`;
-}
-
-/** A shuffled copy of `list`, drawn from the seeded generator. */
-function shuffled(list, rng) {
-  const out = list.slice();
-  for (let i = out.length - 1; i > 0; i -= 1) {
+function shuffle(rng, list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
+    [a[i], a[j]] = [a[j], a[i]];
   }
-  return out;
+  return a;
 }
+const slip = (id, kind) => ({ id, kind, rect: RECTS[id].slice(), story: storyOf(id, kind) });
 
-/**
- * One pull's slips: an ordered list of { id, kind, rect, story }. The kinds are dealt from a
- * shuffled deck so a pull holds a mix of changes rather than one repeated kind, and the two
- * last slips of a pull come from the subtler end of its deck.
- */
 export function buildPull(index, seed) {
-  const rng = makeRng(seed * 977 + index * 131 + 7);
-  const pool = KINDS_BY_PULL[index];
-  const wanted = PULLS[index].slips;
-  const taken = new Set();
-  const slips = [];
-  let deck = shuffled(pool, rng);
-  let guard = 0;
-  while (slips.length < wanted && guard < 6000) {
-    guard += 1;
-    // The last two slips come from the back of the deck: the subtlest kinds the pull allows.
-    let kind;
-    if (slips.length >= wanted - 2 && deck.length > 2) {
-      deck = shuffled(pool.slice(-3), rng);
-      kind = deck[slips.length % deck.length];
-    } else {
-      kind = deck[slips.length % deck.length];
+  const spec = PULLS[index], kinds = KINDS_BY_PULL[index];
+  const rng = makeRng(seed * 7919 + index * 104729 + 13);
+  const used = new Set();
+  const out = [];
+  let deck = [], guard = 0;
+  while (out.length < spec.slips && guard++ < 600) {
+    if (!deck.length) deck = shuffle(rng, kinds);
+    const kind = deck.pop();
+    const free = (ALLOWED[kind] || []).filter((id) => RECTS[id] && !used.has(id));
+    if (!free.length) continue;
+    const id = pick(rng, free);
+    used.add(id);
+    out.push(slip(id, kind));
+  }
+  if (out.length < spec.slips) {
+    outer: for (const kind of kinds) for (const id of ALLOWED[kind] || []) {
+      if (out.length >= spec.slips) break outer;
+      if (!RECTS[id] || used.has(id)) continue;
+      used.add(id);
+      out.push(slip(id, kind));
     }
-    const spots = ALLOWED[kind].filter((id) => !taken.has(id));
-    if (spots.length === 0) {
-      deck = deck.filter((k) => k !== kind);
-      if (deck.length === 0) deck = shuffled(pool, rng);
-      continue;
-    }
-    const id = pick(rng, spots);
-    taken.add(id);
-    slips.push(makeSlip(id, kind, rng));
   }
-  return slips;
+  out.sort((a, b) => (SUBTLE[a.kind] || 0) - (SUBTLE[b.kind] || 0));
+  return out.slice(0, spec.slips);
 }
 
-function makeSlip(id, kind, rng) {
-  const rect = SPOT_RECTS[id] || [0, 0, 40, 40];
-  const jitter = { dx: 0, dy: 0 };
-  if (kind === 'moved' || kind === 'extra') {
-    jitter.dx = Math.round(spread(rng, 10));
-    jitter.dy = Math.round(spread(rng, 6));
-  }
-  return { id, kind, rect: rect.slice(), ...jitter, story: storyOf(id, kind) };
-}
-
-/** The kinds a pull is still hiding, and how many of each: the footer's ledger. */
-export function kindsLeft(slips, found) {
-  const out = new Map();
-  for (let i = 0; i < slips.length; i += 1) {
-    if (found.has(i)) continue;
-    const kind = slips[i].kind;
-    out.set(kind, (out.get(kind) || 0) + 1);
-  }
-  return out;
-}
-
-/** How many of each kind a pull holds at all, found or not. */
 export function kindsTotal(slips) {
-  const out = new Map();
-  for (const slip of slips) out.set(slip.kind, (out.get(slip.kind) || 0) + 1);
-  return out;
+  const m = new Map();
+  for (const s of slips) m.set(s.kind, (m.get(s.kind) || 0) + 1);
+  return m;
 }
-
+export function kindsLeft(slips, found) {
+  const m = new Map();
+  slips.forEach((s, i) => { if (!found.has(i)) m.set(s.kind, (m.get(s.kind) || 0) + 1); });
+  return m;
+}
 export function kindMeta(kind) {
-  return KINDS[kind] || { label: String(kind).toUpperCase(), tint: '#f2b53f', line: '' };
-}
-
-export function allKindsUsed(pulls) {
-  const set = new Set();
-  for (const pull of pulls) for (const slip of pull) set.add(slip.kind);
-  return set;
+  return KINDS[kind] || { label: String(kind || '').toUpperCase(), tint: '#a8927a' };
 }

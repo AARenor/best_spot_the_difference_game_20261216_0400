@@ -1,1016 +1,619 @@
-// The bakehouse itself, painted twice from one set of shapes. Every object on the table or on the
-// wall is drawn by its own named painter, and each painter is given the slip it carries (or none)
-// and which print it is drawing, so the two prints stay near-identical except where a slip says
-// otherwise. Art space is 1000 by 700, scaled into a panel by the frame.
-import { PAL } from './theme.js';
-import { circle, fillCircle, fillRR, glow, grain, rr } from './paint.js';
+// The bakehouse at four in the morning. Drawn once, then drawn again with eight changes.
+import { FONT } from './theme.js';
+import { fillRR, fillCircle, glow, grain } from './paint.js';
 
 export const ART = { w: 1000, h: 700 };
 
-// Where each object sits in art space: x, y, w, h. A marker is drawn round this on both prints.
 export const RECTS = {
-  window: [26, 20, 250, 200],
-  tally: [292, 28, 220, 150],
-  oven: [528, 58, 300, 232],
-  herbs: [844, 26, 74, 120],
-  lamp: [936, 0, 64, 196],
-  jug: [40, 332, 96, 120],
-  starter: [150, 344, 66, 108],
-  plates: [228, 352, 74, 100],
-  tin: [314, 336, 66, 116],
-  'jar-a': [392, 330, 76, 122],
-  'jar-b': [480, 330, 76, 122],
-  'jar-c': [568, 330, 76, 122],
-  scale: [656, 318, 66, 134],
-  bowl: [740, 340, 104, 100],
-  basket: [856, 318, 122, 122],
-  peel: [16, 430, 80, 210],
-  pin: [104, 458, 140, 64],
-  cat: [258, 420, 80, 150],
-  scoop: [352, 486, 100, 66],
-  loaf: [464, 462, 110, 100],
-  cloth: [586, 470, 96, 80],
-  roll: [694, 486, 80, 58],
-  mouse: [786, 492, 60, 44],
-  spoon: [858, 462, 64, 88],
-  knife: [104, 556, 176, 44],
-  crock: [316, 552, 76, 76],
+  window: [26, 20, 250, 200], tally: [292, 28, 220, 150], oven: [528, 58, 300, 232],
+  herbs: [844, 26, 74, 120], lamp: [936, 0, 64, 196],
+  jug: [40, 332, 96, 120], starter: [150, 344, 66, 108], plates: [228, 352, 74, 100],
+  tin: [314, 336, 66, 116], 'jar-a': [392, 330, 76, 122], 'jar-b': [480, 330, 76, 122],
+  'jar-c': [568, 330, 76, 122], scale: [656, 318, 66, 134], bowl: [740, 340, 104, 100],
+  basket: [856, 318, 122, 122], peel: [16, 430, 80, 210], pin: [104, 458, 140, 64],
+  cat: [258, 420, 80, 150], scoop: [352, 486, 100, 66], loaf: [464, 462, 110, 100],
+  cloth: [586, 470, 96, 80], roll: [694, 486, 80, 58], mouse: [786, 492, 60, 44],
+  spoon: [858, 462, 64, 88], knife: [104, 556, 176, 44], crock: [316, 552, 76, 76],
   spill: [430, 566, 150, 60],
 };
 
-/** True when the object is drawn at all on this print. */
-function shown(kind, isB) {
-  if (kind === 'gone') return !isB;
-  if (kind === 'extra') return isB;
-  return true;
-}
-
-function paintBackWall(ctx) {
-  const g = ctx.createLinearGradient(0, 0, 0, 330);
-  g.addColorStop(0, '#836344');
-  g.addColorStop(1, '#6b4f38');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, ART.w, 330);
-  ctx.save();
-  ctx.globalAlpha = 0.09;
-  ctx.fillStyle = '#2a1d13';
-  for (let x = 0; x < ART.w; x += 46) ctx.fillRect(x, 0, 18, 330);
-  ctx.restore();
-  // the tiled dado behind the table, in two greys so the wall has a second colour
-  ctx.fillStyle = '#7d6a52';
-  ctx.fillRect(0, 296, ART.w, 40);
-  ctx.save();
-  ctx.strokeStyle = 'rgba(52,38,26,0.55)';
-  ctx.lineWidth = 2;
-  for (let x = 0; x < ART.w; x += 34) {
-    ctx.beginPath();
-    ctx.moveTo(x, 296);
-    ctx.lineTo(x, 336);
-    ctx.stroke();
-  }
-  ctx.restore();
-  ctx.fillStyle = PAL.wood;
-  ctx.fillRect(0, 288, ART.w, 12);
-  ctx.fillStyle = '#a3763f';
-  ctx.fillRect(0, 288, ART.w, 4);
-}
-
-/** The work table: a broad top in slight perspective, and its dark front edge below. */
-function paintTable(ctx) {
-  const top = ctx.createLinearGradient(0, 336, 0, 640);
-  top.addColorStop(0, '#9d6d43');
-  top.addColorStop(0.3, '#b98a58');
-  top.addColorStop(1, '#8e6039');
-  ctx.fillStyle = top;
-  ctx.beginPath();
-  ctx.moveTo(6, 336);
-  ctx.lineTo(994, 336);
-  ctx.lineTo(1000, 640);
-  ctx.lineTo(0, 640);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#c79a66';
-  ctx.fillRect(4, 330, 992, 10);
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(6, 342);
-  ctx.lineTo(994, 342);
-  ctx.lineTo(1000, 636);
-  ctx.lineTo(0, 636);
-  ctx.closePath();
-  ctx.clip();
-  grain(ctx, -20, 380, 1040, 60, '#94643c', 3);
-  grain(ctx, -20, 500, 1040, 70, '#94643c', 4);
-  grain(ctx, -20, 592, 1040, 44, '#94643c', 2);
-  ctx.restore();
-  ctx.fillStyle = '#5d3f26';
-  ctx.fillRect(0, 640, ART.w, 60);
-  ctx.fillStyle = '#7b5533';
-  ctx.fillRect(0, 640, ART.w, 8);
-}
-
-/** The window: night over the quay, a moon, rooftops and a curtain each side. */
-function paintWindow(ctx, kind, isB) {
-  const [x, y, w, h] = RECTS.window;
-  fillRR(ctx, x - 10, y - 10, w + 20, h + 20, 5, PAL.woodDark);
-  const sky = ctx.createLinearGradient(0, y, 0, y + h);
-  if (kind === 'recolour' && isB) {
-    sky.addColorStop(0, '#32456c');
-    sky.addColorStop(1, '#56688a');
-  } else {
-    sky.addColorStop(0, '#1e2c4a');
-    sky.addColorStop(1, '#2f3f5e');
-  }
-  ctx.fillStyle = sky;
-  ctx.fillRect(x, y, w, h);
-  ctx.save();
-  ctx.globalAlpha = 0.8;
-  ctx.fillStyle = '#151d2f';
-  for (let i = 0; i < 8; i += 1) {
-    const bx = x + 4 + i * 27;
-    const bh = 28 + ((i * 41) % 46);
-    ctx.fillRect(bx, y + h - bh, 23, bh);
-  }
-  ctx.restore();
-  const moonOut = kind === 'lit' && isB;
-  if (moonOut) {
-    fillCircle(ctx, x + w * 0.32, y + h * 0.6, 20, PAL.moon);
-    ctx.save();
-    ctx.globalAlpha = 0.4;
-    fillCircle(ctx, x + w * 0.32, y + h * 0.6, 40, PAL.moon);
-    ctx.globalAlpha = 1;
-    // The moon has come out from behind the chimney: a hard bright disc, no halo.
-    ctx.strokeStyle = 'rgba(244,231,189,0.9)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x + w * 0.32, y + h * 0.6, 30, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  } else if (!(kind === 'gone' && isB)) {
-    fillCircle(ctx, x + w * 0.32, y + h * 0.6, 20, PAL.moon);
-    ctx.save();
-    ctx.globalAlpha = 0.15;
-    fillCircle(ctx, x + w * 0.32, y + h * 0.6, 32, PAL.moon);
-    ctx.restore();
-  }
-  ctx.fillStyle = '#2a211a';
-  ctx.fillRect(x + w / 2 - 4, y, 8, h);
-  ctx.fillRect(x, y + h * 0.5 - 4, w, 8);
-  ctx.fillStyle = PAL.woodDark;
-  ctx.fillRect(x - 16, y + h + 4, w + 32, 12);
-  const swing = kind === 'turned' && isB ? 46 : 0;
-  ctx.save();
-  ctx.fillStyle = PAL.clothAlt;
-  ctx.globalAlpha = 0.95;
-  ctx.beginPath();
-  ctx.moveTo(x - 26 + swing, y - 14);
-  ctx.lineTo(x + 34 + swing, y - 14);
-  ctx.quadraticCurveTo(x + 10 + swing, y + h * 0.6, x + 40 + swing, y + h + 12);
-  ctx.lineTo(x - 26 + swing, y + h + 12);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-/** The slate tally: the night's count in chalk. The one slip that changes a written number. */
-function paintSlateTally(ctx, kind, isB) {
-  const [x, y, w, h] = RECTS.tally;
-  fillRR(ctx, x + 5, y + 7, w, h, 4, 'rgba(0,0,0,0.4)');
-  fillRR(ctx, x, y, w, h, 4, PAL.woodDark);
-  fillRR(ctx, x + 9, y + 9, w - 18, h - 18, 2, '#26302e');
-  ctx.save();
-  ctx.globalAlpha = 0.3;
-  ctx.fillStyle = '#6b7873';
-  ctx.fillRect(x + 9, y + 9, w - 18, 3);
-  ctx.restore();
-  ctx.fillStyle = PAL.cream;
-  ctx.font = '700 13px "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('NIGHT COUNT', x + 22, y + 34);
-  ctx.font = '700 56px Georgia, serif';
-  ctx.fillText(kind === 'count' && isB ? '37' : '42', x + 22, y + 92);
-  ctx.font = '600 14px Georgia, serif';
-  ctx.globalAlpha = 0.8;
-  ctx.fillText('loaves proved', x + 24, y + 116);
-  ctx.fillText('oven at 232', x + 24, y + 136);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = '#cfd6cd';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 5; i += 1) {
-    const t = i * 7;
-    ctx.beginPath();
-    ctx.moveTo(x + w - 62 + t, y + 36 + t);
-    ctx.lineTo(x + w - 36 + t, y + 30 + t);
-    ctx.stroke();
-  }
-}
-
-/** A string of dried herbs hung on the wall, one of the few things that can simply be absent. */
-function paintHerbs(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.herbs;
-  ctx.save();
-  ctx.strokeStyle = '#c9b98d';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x + w / 2, y);
-  ctx.lineTo(x + w / 2, y + h * 0.6);
-  ctx.stroke();
-  const sway = kind === 'turned' && isB ? 0.44 : 0;
-  ctx.translate(x + w / 2, y + h * 0.55);
-  ctx.rotate(sway);
-  for (const s of [-1, 1]) {
-    ctx.fillStyle = s < 0 ? '#6f7a46' : '#5d6b3d';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(s * 26, h * 0.18, s * 12, h * 0.46);
-    ctx.lineTo(0, h * 0.4);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/** One jar on the table: apricot, honey and caraway, each with its own lid and label. */
-function paintJar(ctx, id, kind, isB) {
-  const [x, y, w, h] = RECTS[id];
-  if (!shown(kind, isB)) return;
-  const shift = kind === 'moved' && isB ? 34 : 0;
-  const fills = { 'jar-a': '#c8663f', 'jar-b': '#c69a3c', 'jar-c': '#6d7a4a' };
-  let hue = fills[id];
-  if (kind === 'recolour' && isB) hue = id === 'jar-a' ? '#7a4a86' : '#3f7d78';
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.24)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  fillRR(ctx, x + 6, y + 26, w - 12, h - 26, 8, hue);
-  const gloss = ctx.createLinearGradient(x, y, x + w, y);
-  gloss.addColorStop(0, 'rgba(255,255,255,0.22)');
-  gloss.addColorStop(0.4, 'rgba(255,255,255,0.03)');
-  gloss.addColorStop(1, 'rgba(0,0,0,0.26)');
-  fillRR(ctx, x + 6, y + 26, w - 12, h - 26, 8, gloss);
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
-  ctx.fillRect(x + 12, y + 34, 6, h - 46);
-  ctx.fillStyle = PAL.brassDark;
-  fillRR(ctx, x + 2, y + 12, w - 4, 16, 5, PAL.brassDark);
-  ctx.fillStyle = PAL.brass;
-  ctx.fillRect(x + 10, y + 15, w - 20, 4);
-  ctx.fillStyle = PAL.paper;
-  fillRR(ctx, x + 15, y + 50, w - 30, 28, 3, PAL.paper);
-  ctx.fillStyle = PAL.ink;
-  ctx.font = '700 11px "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  const label = { 'jar-a': 'APRICOT', 'jar-b': 'HONEY', 'jar-c': 'CARAWAY' }[id];
-  ctx.fillText(label, x + w / 2, y + 68);
-  ctx.restore();
-}
-
-/** The balance scale: two pans on a beam that can be left at another tilt. */
-function paintBalanceScale(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.scale;
-  const tilt = kind === 'flipped' && isB ? 0.18 : 0;
-  const beam = kind === 'recolour' && isB ? PAL.brassDark : PAL.brass;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h - 4);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 26, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  fillRR(ctx, -24, -10, 48, 12, 3, PAL.woodDark);
-  ctx.fillStyle = beam;
-  ctx.fillRect(-3, -92, 6, 84);
-  ctx.translate(0, -92);
-  ctx.rotate(tilt);
-  fillRR(ctx, -42, -4, 84, 8, 4, beam);
-  for (const s of [-1, 1]) {
-    ctx.strokeStyle = beam;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(s * 38, 2);
-    ctx.lineTo(s * 38, 26);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(s * 38, 28, 20, 7, 0, 0, Math.PI * 2);
-    ctx.fillStyle = kind === 'moved' && isB && s < 0 ? PAL.cloth : beam;
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/** The hanging lamp: the one thing whose going out changes the whole light of the print. */
-function paintHangingLamp(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.lamp;
-  const cx = x + w / 2;
-  const sway = kind === 'turned' && isB ? 52 : 0;
-  const lit = !(kind === 'lit' && isB);
-  ctx.save();
-  ctx.strokeStyle = '#241c15';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx, y);
-  ctx.lineTo(cx + sway, y + 92);
-  ctx.stroke();
-  ctx.fillStyle = lit ? PAL.brass : PAL.brassDark;
-  ctx.beginPath();
-  ctx.moveTo(cx + sway - 46, y + 148);
-  ctx.lineTo(cx + sway + 46, y + 148);
-  ctx.lineTo(cx + sway + 13, y + 84);
-  ctx.lineTo(cx + sway - 13, y + 84);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = lit ? '#ffd489' : '#6a5a44';
-  ctx.beginPath();
-  ctx.ellipse(cx + sway, y + 152, 42, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (lit) {
-    glow(ctx, cx + sway, y + 160, 140, 'rgba(255,196,96,0.9)', 0.7);
-    glow(ctx, cx + sway, y + 160, 330, 'rgba(255,170,70,0.32)', 0.4);
-  }
-  ctx.restore();
-}
-
-/** The oven: brick arch, arched mouth, and the fire in it that dies between the prints. */
-function paintOvenMouth(ctx, kind, isB) {
-  const [x, y, w, h] = RECTS.oven;
-  fillRR(ctx, x, y, w, h, 10, '#54423a');
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  ctx.strokeStyle = '#2b201a';
-  ctx.lineWidth = 2;
-  for (let r = 0; r < 5; r += 1) {
-    const yy = y + 24 + r * 26;
-    ctx.beginPath();
-    ctx.moveTo(x + 6, yy);
-    ctx.lineTo(x + w - 6, yy);
-    ctx.stroke();
-  }
-  ctx.restore();
-  const mx = x + w / 2;
-  const my = y + h - 16;
-  ctx.fillStyle = '#191210';
-  ctx.beginPath();
-  ctx.moveTo(mx - 92, my);
-  ctx.lineTo(mx - 92, my - 58);
-  ctx.quadraticCurveTo(mx, my - 132, mx + 92, my - 58);
-  ctx.lineTo(mx + 92, my);
-  ctx.closePath();
-  ctx.fill();
-  const fireOut = kind === 'lit' && isB;
-  const cooled = kind === 'recolour' && isB;
-  if (!fireOut && !cooled) {
-    const fg = ctx.createLinearGradient(0, my, 0, my - 74);
-    fg.addColorStop(0, PAL.fire);
-    fg.addColorStop(1, 'rgba(255,120,40,0)');
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.moveTo(mx - 74, my);
-    ctx.quadraticCurveTo(mx - 50, my - 58, mx - 14, my);
-    ctx.quadraticCurveTo(mx + 4, my - 80, mx + 32, my);
-    ctx.quadraticCurveTo(mx + 56, my - 46, mx + 74, my);
-    ctx.closePath();
-    ctx.fill();
-    fillCircle(ctx, mx - 4, my - 18, 12, PAL.fireCore);
-    glow(ctx, mx, my - 30, 160, 'rgba(255,150,60,0.85)', 0.65);
-  } else {
-    ctx.fillStyle = '#241b16';
-    ctx.fillRect(mx - 74, my - 10, 148, 10);
-    for (let i = 0; i < 5; i += 1) fillCircle(ctx, mx - 58 + i * 29, my - 4, 3, '#4a3a2e');
-  }
-  ctx.fillStyle = '#6b4a34';
-  fillRR(ctx, mx - 100, my - 2, 200, 12, 4, '#6b4a34');
-  ctx.fillStyle = PAL.brassDark;
-  fillRR(ctx, x + 14, y + 12, 48, 20, 4, PAL.brassDark);
-  ctx.fillStyle = PAL.brass;
-  ctx.font = '700 11px "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('OVEN 2', x + 38, y + 27);
-}
-
-/** The bread peel leaning against the table, handle up. */
-function paintBreadPeel(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.peel;
-  const lean = kind === 'turned' && isB ? -0.34 : 0.1;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h);
-  ctx.rotate(lean);
-  ctx.fillStyle = PAL.woodLight;
-  fillRR(ctx, -6, -h + 44, 12, h - 44, 4, PAL.woodLight);
-  fillRR(ctx, -w / 2, -h, w, 66, 9, PAL.woodLight);
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  fillRR(ctx, -w / 2 + 6, -h + 6, 11, 54, 4, 'rgba(255,255,255,0.16)');
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  fillRR(ctx, w / 2 - 18, -h + 6, 12, 54, 4, 'rgba(0,0,0,0.16)');
-  ctx.restore();
-}
-
-/** The milk jug, its spout one way and its handle the other, so it can be turned round. */
-function paintMilkJug(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.jug;
-  const turn = kind === 'flipped' && isB ? -1 : 1;
-  const shift = kind === 'moved' && isB ? 26 : 0;
-  const body = kind === 'recolour' && isB ? '#cfd8d2' : '#eee6d6';
-  ctx.save();
-  ctx.translate(x + w / 2 + shift, y + h);
-  ctx.scale(turn, 1);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(0, 2, 30, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(-26, 0);
-  ctx.lineTo(-32, -64);
-  ctx.quadraticCurveTo(-8, -78, 8, -80);
-  ctx.lineTo(28, -80);
-  ctx.lineTo(24, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.14)';
-  ctx.fillRect(8, -76, 16, 66);
-  fillRR(ctx, -42, -78, 20, 50, 9, body);
-  ctx.fillStyle = '#2a2118';
-  ctx.beginPath();
-  ctx.ellipse(18, -80, 15, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PAL.cloth;
-  ctx.fillRect(-10, -46, 28, 9);
-  ctx.restore();
-}
-
-/** The proving bowl with the cloth over it. */
-function paintProvingBowl(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.bowl;
-  const shift = kind === 'moved' && isB ? 26 : 0;
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = PAL.clothAlt;
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + 18, w / 2 - 3, 22, 0, Math.PI, 0);
-  ctx.fill();
-  ctx.fillStyle = PAL.paper;
-  ctx.beginPath();
-  ctx.moveTo(x + 4, y + 18);
-  ctx.quadraticCurveTo(x + w / 2, y + h + 14, x + w - 4, y + 18);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.13)';
-  ctx.beginPath();
-  ctx.moveTo(x + w - 28, y + 18);
-  ctx.quadraticCurveTo(x + w - 18, y + h - 4, x + w - 4, y + 18);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = PAL.clothAlt;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x + 14, y + 24);
-  ctx.quadraticCurveTo(x + w / 2, y + 36, x + w - 14, y + 24);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** The starter jar: live dough, its level and its bubbles. */
-function paintStarterJar(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.starter;
-  const shift = kind === 'moved' && isB ? 24 : 0;
-  const level = kind === 'recolour' && isB ? 0.34 : 0.66;
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  fillRR(ctx, x + 4, y + 14, w - 8, h - 14, 10, 'rgba(220,230,226,0.32)');
-  ctx.fillStyle = kind === 'recolour' && isB ? '#b9873f' : '#d8c48c';
-  ctx.fillRect(x + 7, y + 14 + (h - 20) * (1 - level), w - 14, (h - 20) * level);
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  for (let i = 0; i < 5; i += 1) fillCircle(ctx, x + 16 + ((i * 13) % (w - 24)), y + 34 + ((i * 11) % 40), 2.6, '#f2e7c4');
-  ctx.restore();
-  fillRR(ctx, x + 2, y + 2, w - 4, 15, 5, PAL.brassDark);
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x + 12, y + 22);
-  ctx.lineTo(x + 12, y + h - 12);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** The stack of plates beside the counter. */
-function paintPlateStack(ctx, kind, isB) {
-  if (kind === 'gone' && isB) return;
-  const [x, y, w, h] = RECTS.plates;
-  const shift = kind === 'moved' && isB ? 22 : 0;
-  const count = kind === 'count' && isB ? 2 : 7;
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  for (let i = 0; i < count; i += 1) {
-    const yy = y + h - 8 - i * 9;
-    ctx.fillStyle = i % 2 === 0 ? PAL.paper : '#dbcbae';
-    ctx.beginPath();
-    ctx.ellipse(x + w / 2, yy, w / 2 - 4, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/** The tin of cinnamon, lid and label. */
-function paintSpiceTin(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.tin;
-  const shift = kind === 'moved' && isB ? 24 : 0;
-  const tilt = kind === 'turned' && isB ? -0.62 : 0;
-  ctx.save();
-  ctx.translate(x + w / 2 + shift, y + h);
-  ctx.rotate(tilt);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(0, 2, w / 2, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const body = kind === 'recolour' && isB ? PAL.clothAlt : '#a8523a';
-  fillRR(ctx, -w / 2 + 6, -h + 16, w - 12, h - 18, 4, body);
-  ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.fillRect(-w / 2 + 11, -h + 22, 7, h - 30);
-  ctx.fillStyle = PAL.brassDark;
-  fillRR(ctx, -w / 2 + 3, -h + 2, w - 6, 16, 4, PAL.brassDark);
-  ctx.fillStyle = PAL.paper;
-  fillRR(ctx, -w / 2 + 12, -h + 40, w - 24, 32, 2, PAL.paper);
-  ctx.fillStyle = PAL.ink;
-  ctx.font = '700 9px "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('CINNA', 0, -h + 54);
-  ctx.fillText('MON', 0, -h + 66);
-  ctx.restore();
-}
-
-/** The flour scoop, lying by the bowl, its handle to one side. */
-function paintFlourScoop(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.scoop;
-  const flip = kind === 'flipped' && isB ? -1 : 1;
-  const turn = kind === 'turned' && isB ? 0.6 : 0;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h / 2);
-  ctx.rotate(turn);
-  ctx.scale(flip, 1);
-  ctx.fillStyle = PAL.brass;
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, 10);
-  ctx.quadraticCurveTo(-w / 2 + 10, -18, -w / 2 + 40, -14);
-  ctx.lineTo(-w / 2 + 40, 12);
-  ctx.quadraticCurveTo(-w / 2 + 14, 16, -w / 2, 10);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = PAL.brassDark;
-  fillRR(ctx, w / 2 - 50, -3, 50, 10, 5, PAL.brassDark);
-  ctx.fillStyle = '#f4ecd8';
-  ctx.beginPath();
-  ctx.ellipse(-w / 2 + 21, -7, 17, 7, -0.15, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** The round loaf on the table, slashed across the top. */
-function paintRoundLoaf(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.loaf;
-  const shift = kind === 'moved' && isB ? 30 : 0;
-  const crust = kind === 'recolour' && isB ? '#8d5a2c' : '#cf9a5c';
-  const slashes = kind === 'flipped' && isB ? 2 : 3;
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.26)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2 - 2, 9, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const body = ctx.createLinearGradient(0, y, 0, y + h);
-  body.addColorStop(0, crust);
-  body.addColorStop(1, '#9a6a3c');
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h / 2, w / 2 - 4, h / 2 - 6, 0, 0, Math.PI * 2);
-  ctx.fillStyle = body;
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,240,210,0.42)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2 - 12, y + 20, 19, 8, -0.4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#f0d8ab';
-  ctx.lineWidth = 4;
-  for (let i = 0; i < slashes; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(x + 26 + i * 19, y + 20);
-    ctx.quadraticCurveTo(x + 34 + i * 19, y + 38, x + 44 + i * 19, y + 52);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/** The basket of baguettes, standing end up like sheaves. */
-function paintBaguetteBasket(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.basket;
-  const lean = kind === 'turned' && isB ? 0.4 : 0;
-  const sticks = kind === 'count' && isB ? 2 : 4;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h);
-  ctx.fillStyle = 'rgba(0,0,0,0.24)';
-  ctx.beginPath();
-  ctx.ellipse(0, -2, w / 2 - 6, 9, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.rotate(lean);
-  for (let i = 0; i < sticks; i += 1) {
-    const t = (i - (sticks - 1) / 2) * 18;
-    ctx.save();
-    ctx.translate(t, -26);
-    ctx.rotate(t * 0.007);
-    ctx.fillStyle = kind === 'recolour' && isB && i === 1 ? '#8d5a2c' : '#d9a55f';
-    fillRR(ctx, -9, -76, 18, 84, 9, ctx.fillStyle);
-    ctx.fillStyle = 'rgba(255,240,210,0.45)';
-    fillRR(ctx, -4, -70, 4, 60, 2, 'rgba(255,240,210,0.45)');
-    ctx.restore();
-  }
-  ctx.fillStyle = PAL.wood;
-  ctx.beginPath();
-  ctx.moveTo(-w / 2 + 4, -30);
-  ctx.lineTo(w / 2 - 4, -30);
-  ctx.lineTo(w / 2 - 12, 2);
-  ctx.lineTo(-w / 2 + 12, 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = PAL.woodDark;
-  ctx.lineWidth = 2;
-  for (let i = 1; i < 4; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(-w / 2 + 6, -30 + i * 9);
-    ctx.lineTo(w / 2 - 6, -30 + i * 9);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/** The rolling pin, lying across the table. */
-function paintRollingPin(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.pin;
-  const turn = kind === 'turned' && isB ? 0.72 : 0;
-  const shift = kind === 'moved' && isB ? 20 : 0;
-  ctx.save();
-  ctx.translate(x + w / 2 + shift, y + h / 2);
-  ctx.rotate(turn);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  fillRR(ctx, -w / 2, 4, w, 16, 8, 'rgba(0,0,0,0.2)');
-  ctx.fillStyle = PAL.woodLight;
-  fillRR(ctx, -w / 2, -10, w, 20, 10, PAL.woodLight);
-  ctx.fillStyle = PAL.woodDark;
-  fillRR(ctx, -w / 2, -10, 22, 20, 10, PAL.woodDark);
-  fillRR(ctx, w / 2 - 22, -10, 22, 20, 10, PAL.woodDark);
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
-  fillRR(ctx, -w / 2 + 26, -6, w - 52, 4, 2, 'rgba(255,255,255,0.22)');
-  ctx.restore();
-}
-
-/** The folded cloth at the end of the table. */
-function paintFoldedCloth(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.cloth;
-  const color = kind === 'recolour' && isB ? PAL.clothAlt : PAL.cloth;
-  const lean = kind === 'turned' && isB ? 0.4 : 0;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, w / 2, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.rotate(lean);
-  fillRR(ctx, -w / 2, -h + 10, w, h - 12, 4, color);
-  ctx.fillStyle = 'rgba(0,0,0,0.17)';
-  ctx.fillRect(-w / 2 + 6, -h + 38, w - 12, 6);
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  ctx.fillRect(-w / 2 + 6, -h + 18, w - 12, 5);
-  ctx.restore();
-}
-
-/** A small proved roll, the kind that would still be warm on the table. */
-function paintFlourRoll(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.roll;
-  const shift = kind === 'moved' && isB ? 24 : 0;
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2 - 2, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const crust = kind === 'recolour' && isB ? '#8d5a2c' : '#cf9a5c';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h / 2 - 2, w / 2 - 3, h / 2 - 6, 0, 0, Math.PI * 2);
-  ctx.fillStyle = crust;
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,240,210,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2 - 8, y + 14, 11, 5, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** The tabby on the table end, tail curled. */
-function paintTabbyCat(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.cat;
-  const face = kind === 'flipped' && isB ? -1 : 1;
-  const shift = kind === 'moved' && isB ? -14 : 0;
-  const body = kind === 'recolour' && isB ? '#9aa2a8' : PAL.cat;
-  ctx.save();
-  ctx.translate(x + w / 2 + shift, y + h);
-  ctx.fillStyle = 'rgba(0,0,0,0.24)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 30, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.scale(face, 1);
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(-20, 0);
-  ctx.quadraticCurveTo(-30, -50, -7, -70);
-  ctx.lineTo(7, -84);
-  ctx.quadraticCurveTo(29, -86, 29, -56);
-  ctx.quadraticCurveTo(29, -20, 18, 0);
-  ctx.closePath();
-  ctx.fill();
-  fillCircle(ctx, 4, -90, 17, body);
-  ctx.beginPath();
-  ctx.moveTo(-9, -100);
-  ctx.lineTo(-4, -116);
-  ctx.lineTo(5, -103);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(9, -103);
-  ctx.lineTo(18, -116);
-  ctx.lineTo(20, -98);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = PAL.catDark;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(-16, -6);
-  ctx.quadraticCurveTo(16, -14, 34, -4);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(40,30,20,0.5)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 3; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(-6 + i * 10, -56 - i * 6);
-    ctx.lineTo(-2 + i * 10, -38 - i * 6);
-    ctx.stroke();
-  }
-  fillCircle(ctx, -2, -92, 2.6, 'rgba(30,24,18,0.9)');
-  fillCircle(ctx, 12, -92, 2.6, 'rgba(30,24,18,0.9)');
-  ctx.fillStyle = '#b07a6a';
-  ctx.beginPath();
-  ctx.moveTo(4, -86);
-  ctx.lineTo(8, -86);
-  ctx.lineTo(6, -83);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-/** A mouse on the table: the one thing that can arrive between the prints. */
-function paintMouse(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.mouse;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 22, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#a29788';
-  ctx.beginPath();
-  ctx.ellipse(0, -14, 20, 12, -0.12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#b8ad9c';
-  fillCircle(ctx, 5, -25, 5, '#b8ad9c');
-  fillCircle(ctx, 15, -27, 5, '#b8ad9c');
-  ctx.fillStyle = '#b3a89a';
-  ctx.beginPath();
-  ctx.ellipse(14, -18, 9, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#8a7f74';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(-18, -12);
-  ctx.quadraticCurveTo(-30, -8, -26, 0);
-  ctx.stroke();
-  fillCircle(ctx, 18, -19, 1.9, '#231c16');
-  ctx.restore();
-}
-
-/** A wooden spoon laid down: one of the small things that can arrive on the table. */
-function paintWoodenSpoon(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.spoon;
-  ctx.save();
-  ctx.translate(x + w / 2, y + h);
-  ctx.rotate(-0.62);
-  ctx.fillStyle = 'rgba(0,0,0,0.24)';
-  fillRR(ctx, -6, 2, 13, 74, 6, 'rgba(0,0,0,0.24)');
-  ctx.fillStyle = '#d9b481';
-  fillRR(ctx, -7, -62, 14, 68, 6, '#d9b481');
-  ctx.beginPath();
-  ctx.ellipse(0, -72, 18, 23, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#e2c092';
-  ctx.fill();
-  ctx.fillStyle = 'rgba(120,80,40,0.35)';
-  ctx.beginPath();
-  ctx.ellipse(0, -72, 10, 15, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** The bread knife, blade and dark handle, lying in front of the loaves. */
-function paintBreadKnife(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.knife;
-  const turn = kind === 'turned' && isB ? 0.6 : 0;
-  const shift = kind === 'moved' && isB ? 22 : 0;
-  ctx.save();
-  ctx.translate(x + w / 2 + shift, y + h - 6);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)';
-  fillRR(ctx, -w / 2, 2, w, 7, 3, 'rgba(0,0,0,0.2)');
-  ctx.rotate(turn);
-  const blade = kind === 'recolour' && isB ? '#8e9aa6' : '#ccd3d8';
-  ctx.fillStyle = blade;
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, -3);
-  ctx.lineTo(w / 2 - 40, -3);
-  ctx.quadraticCurveTo(w / 2 - 30, 5, w / 2 - 44, 6);
-  ctx.lineTo(-w / 2, 6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  fillRR(ctx, -w / 2 + 6, -1, w - 58, 2, 1, 'rgba(255,255,255,0.5)');
-  ctx.fillStyle = PAL.woodDark;
-  fillRR(ctx, w / 2 - 42, -6, 42, 13, 6, PAL.woodDark);
-  ctx.fillStyle = PAL.brassDark;
-  fillCircle(ctx, w / 2 - 30, 0, 2.2, PAL.brassDark);
-  ctx.restore();
-}
-
-/** The salt crock: a squat pot with a wooden lid, in the foreground. */
-function paintSaltCrock(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.crock;
-  const shift = kind === 'moved' && isB ? 20 : 0;
-  const body = kind === 'recolour' && isB ? '#7fa6a0' : '#c9bda3';
-  ctx.save();
-  ctx.translate(shift, 0);
-  ctx.fillStyle = 'rgba(0,0,0,0.24)';
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h - 2, w / 2, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(x + 8, y + h);
-  ctx.quadraticCurveTo(x - 2, y + h * 0.4, x + 14, y + 20);
-  ctx.lineTo(x + w - 14, y + 20);
-  ctx.quadraticCurveTo(x + w + 2, y + h * 0.4, x + w - 8, y + h);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  ctx.beginPath();
-  ctx.moveTo(x + w - 26, y + 20);
-  ctx.quadraticCurveTo(x + w - 6, y + h * 0.5, x + w - 8, y + h);
-  ctx.lineTo(x + w - 22, y + h);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = PAL.wood;
-  fillRR(ctx, x + 8, y + 8, w - 16, 16, 5, PAL.wood);
-  ctx.fillStyle = PAL.woodDark;
-  fillCircle(ctx, x + w / 2, y + 12, 5, PAL.woodDark);
-  ctx.fillStyle = PAL.ink;
-  ctx.font = '700 9px "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('SALT', x + w / 2, y + h - 18);
-  ctx.restore();
-}
-
-/** A pat of flour spilt on the table: a scatter of pale grains, cheap to draw and easy to see. */
-function paintFlourSpill(ctx, kind, isB) {
-  if (!shown(kind, isB)) return;
-  const [x, y, w, h] = RECTS.spill;
-  ctx.save();
-  ctx.globalAlpha = kind === 'recolour' && isB ? 0.5 : 0.85;
-  const g = ctx.createRadialGradient(x + w / 2, y + h / 2, 2, x + w / 2, y + h / 2, w / 2);
-  g.addColorStop(0, '#f6eeda');
-  g.addColorStop(1, 'rgba(246,238,218,0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** Everything standing on the table, back row first so overlaps read right. */
-const TABLE = [
-  ['peel', paintBreadPeel],
-  ['jug', paintMilkJug],
-  ['bowl', paintProvingBowl],
-  ['starter', paintStarterJar],
-  ['plates', paintPlateStack],
-  ['tin', paintSpiceTin],
-  ['scoop', paintFlourScoop],
-  ['jar-a', (ctx, kind, isB) => paintJar(ctx, 'jar-a', kind, isB)],
-  ['jar-b', (ctx, kind, isB) => paintJar(ctx, 'jar-b', kind, isB)],
-  ['jar-c', (ctx, kind, isB) => paintJar(ctx, 'jar-c', kind, isB)],
-  ['scale', paintBalanceScale],
-  ['loaf', paintRoundLoaf],
-  ['basket', paintBaguetteBasket],
-  ['pin', paintRollingPin],
-  ['roll', paintFlourRoll],
-  ['cloth', paintFoldedCloth],
-  ['cat', paintTabbyCat],
-  ['roll', paintFlourRoll],
-  ['mouse', paintMouse],
-  ['spoon', paintWoodenSpoon],
-  ['spill', paintFlourSpill],
-  ['knife', paintBreadKnife],
-  ['crock', paintSaltCrock],
-];
-
-/**
- * Draw the whole bakehouse. `deltas` maps an object id to the kind of slip it carries on this
- * print (or omits it), `isB` says which print this is drawing, and `light` is the pull's hour.
- */
-export function paintBakehouse(ctx, deltas, isB, light = null) {
-  paintBackWall(ctx);
-  paintWindow(ctx, deltas.window, isB);
-  paintSlateTally(ctx, deltas.tally, isB);
-  paintOvenMouth(ctx, deltas.oven, isB);
-  paintHerbs(ctx, deltas.herbs, isB);
-  paintTable(ctx);
-  for (const [id, painter] of TABLE) painter(ctx, deltas[id], isB);
-  paintHangingLamp(ctx, deltas.lamp, isB);
-  if (deltas.lamp !== 'gone') {
-    ctx.save();
-    ctx.globalAlpha = deltas.lamp === 'lit' && isB ? 0.08 : 0.16;
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = '#4a2c10';
-    ctx.fillRect(0, 0, ART.w, ART.h);
-    ctx.restore();
-  }
-  if (light) {
-    // The hour's own light, multiplied over the paint: one tint for both prints of a pull, a
-    // different tint for each pull, so the ladder reads as three hours and not three copies.
-    const wash = ctx.createLinearGradient(0, 0, ART.w * 0.35, ART.h);
-    wash.addColorStop(0, light.top);
-    wash.addColorStop(1, light.bottom);
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = light.alpha;
-    ctx.fillStyle = wash;
-    ctx.fillRect(0, 0, ART.w, ART.h);
-    ctx.restore();
-  }
-  // A little light lifted back in, so the dark end of the table never reads as an empty hole.
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.1;
-  ctx.fillStyle = '#5a3a1a';
-  ctx.fillRect(0, 0, ART.w, ART.h);
-  ctx.restore();
-  ctx.save();
-  const vig = ctx.createRadialGradient(500, 340, 300, 500, 340, 720);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.34)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, ART.w, ART.h);
-  ctx.restore();
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  ctx.fillStyle = '#f0d2a0';
-  ctx.fillRect(0, 0, ART.w, 3);
-  ctx.restore();
-}
-
 export const SPOTS = Object.keys(RECTS);
-export const _primitives = { rr, circle, glow };
+
+// --- pigments, warm browns with one amber accent
+const C = {
+  wall: '#5a3a25', wallDk: '#3f2718', tileTop: '#c6b18b', wood: '#46301f',
+  woodDk: '#33220f', woodLt: '#6b4a2d', slate: '#26302c', brass: '#b0833f',
+  brassDk: '#7c5726', brassLt: '#dcb268', cream: '#efe2c4', paper: '#e6d7b4',
+  fire: '#f0842a', fireDk: '#c8541c', sky: '#131c30', skyLt: '#2a3866',
+  moon: '#f6ecc6', milk: '#efe1c6', glass: '#2c3a3a', dough: '#d9c08d',
+  wicker: '#7d5530', wickerLt: '#a4763f', fur: '#b08453', furDk: '#7d5933',
+  steel: '#b9c2c4', mouse: '#8f8c85', flour: '#e8dbb9', red: '#c9563f',
+};
+
+const FF = typeof FONT === 'string' ? FONT : 'sans-serif';
+
+// --- helpers: two-stop vertical ramp across a band of the art space.
+function ramp(ctx, y0, y1, top, bot, x0 = 0, x1 = ART.w) {
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, top); g.addColorStop(1, bot);
+  ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+}
+// Contact shadow: the flat ink ellipse every table prop stands on.
+function ground(ctx, cx, cy, rx, ry = rx * 0.26) {
+  ctx.save(); ctx.globalAlpha = 0.4; ctx.fillStyle = '#1a100a';
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.284); ctx.fill(); ctx.restore();
+}
+// Text that never grows wider than its box: shrink until it fits.
+function fitText(ctx, s, x, y, size, w, col, align = 'center') {
+  ctx.save(); ctx.font = `${size}px ${FF}`; ctx.textAlign = align;
+  const m = ctx.measureText(s).width;
+  if (m > w) ctx.font = `${Math.max(7, Math.floor(size * w / m))}px ${FF}`;
+  ctx.fillStyle = col; ctx.fillText(s, x, y); ctx.restore();
+}
+// Rotate about a pivot inside a drawing, so tilts stay close to the bbox.
+function tilt(ctx, ox, oy, cx, cy, rot, draw) {
+  ctx.save(); ctx.translate(ox + cx, oy + cy); ctx.rotate(rot);
+  ctx.translate(-cx, -cy); draw(ctx); ctx.restore();
+}
+// Mirror a drawing about its own vertical centre line.
+function flip(ctx, ox, oy, cx, cy, f, draw) {
+  ctx.save(); ctx.translate(ox + cx, oy + cy); ctx.scale(f, 1);
+  ctx.translate(-cx, -cy); draw(ctx); ctx.restore();
+}
+
+// --- back wall: dark plaster over a tiled dado
+function paintWall(ctx) {
+  ramp(ctx, 0, 290, C.wall, C.wallDk);
+  for (let r = 0, y = 30; y < 284; y += 30, r++)               // courses
+    for (let x = r % 2 ? -44 : 0; x < 1000; x += 88) {
+      ctx.globalAlpha = 0.05; ctx.fillStyle = r % 2 ? '#000' : '#fff'; ctx.fillRect(x + 2, y + 2, 84, 26);
+    }
+  ctx.globalAlpha = 1; ctx.fillStyle = '#2a1a0e'; ctx.fillRect(0, 290, 1000, 14);
+  ramp(ctx, 304, 436, '#74613f', '#3c2e1b');                   // tiled dado
+  ctx.globalAlpha = 0.18; ctx.fillStyle = C.tileTop;
+  for (let y = 304; y < 434; y += 22) ctx.fillRect(0, y, 1000, 2);
+  ctx.globalAlpha = 1; ctx.fillStyle = '#2e2415';
+  for (let y = 304, r = 0; y < 434; y += 22, r++)
+    for (let x = r % 2 ? -28 : 0; x < 1000; x += 56) ctx.fillRect(x + 28, y, 2, 20);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, 304, 1000, 10);
+}
+
+// --- window: night sky, moon, dark rooftops, cross muntins, curtain each side
+function paintWindow(ctx, o, k) {
+  const [x, y, w, h] = RECTS.window, lit = k.has('lit'), skyUp = k.has('recolour');
+  fillRR(ctx, x - 8, y - 8, w + 16, h + 16, 4, C.woodDk);         // outer casing
+  fillRR(ctx, x, y, w, h, 2, C.wood);
+  ramp(ctx, y + 6, y + h - 6, skyUp ? '#4a5c94' : C.skyLt, skyUp ? '#1f2b4c' : C.sky, x + 7, x + w - 7);
+  ctx.save(); ctx.beginPath(); ctx.rect(x + 7, y + 7, w - 14, h - 14); ctx.clip();
+  ctx.fillStyle = '#1b1410';                                   // rooftops
+  ctx.beginPath(); ctx.moveTo(x, y + 132); ctx.lineTo(x + 44, y + 104); ctx.lineTo(x + 90, y + 132);
+  ctx.lineTo(x + 90, y + h); ctx.lineTo(x, y + h); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + 96, y + 150); ctx.lineTo(x + 144, y + 118); ctx.lineTo(x + 194, y + 150);
+  ctx.lineTo(x + 194, y + h); ctx.lineTo(x + 96, y + h); ctx.fill();
+  ctx.fillRect(x + 200, y + 126, 58, h);
+  ctx.fillStyle = lit ? '#ffd489' : '#7a5a33';                 // one lit pane, one dark
+  ctx.fillRect(x + 116, y + 158, 14, 16);
+  ctx.fillStyle = '#10151b'; ctx.fillRect(x + 166, y + 152, 14, 16); ctx.fillRect(x + 214, y + 142, 12, 14);
+  const mx = lit ? x + w - 86 : x + w - 56, my = lit ? y + 46 : y + 60, mr = lit ? 25 : 19;
+  fillCircle(ctx, mx, my, mr + 22, lit ? 'rgba(255,238,190,0.16)' : 'rgba(246,236,198,0.08)');
+  fillCircle(ctx, mx, my, mr, C.moon);
+  fillCircle(ctx, mx + 8, my - 6, mr, lit ? '#2b3550' : C.skyLt); // the bite out of the disc
+  ctx.restore();
+  ctx.strokeStyle = C.woodDk; ctx.lineWidth = 8; ctx.beginPath(); // muntins
+  ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w / 2, y + h);
+  ctx.moveTo(x, y + h / 2); ctx.lineTo(x + w, y + h / 2); ctx.stroke();
+  ctx.fillStyle = C.red;                                        // curtains, tied back
+  ctx.beginPath(); ctx.moveTo(x + 2, y + 2); ctx.quadraticCurveTo(x + 40, y + 4, x + 34, y + 96);
+  ctx.quadraticCurveTo(x + 40, y + h - 6, x + 2, y + h - 2); ctx.fill();
+  ctx.fillStyle = '#a3402f';
+  ctx.beginPath(); ctx.moveTo(x + w - 2, y + 2); ctx.quadraticCurveTo(x + w - 40, y + 4, x + w - 34, y + 96);
+  ctx.quadraticCurveTo(x + w - 40, y + h - 6, x + w - 2, y + h - 2); ctx.fill();
+  ctx.fillStyle = C.brass; ctx.fillRect(x + 6, y + 92, 24, 5); ctx.fillRect(x + w - 30, y + 92, 24, 5);
+}
+
+// --- tally: slate in a wood frame, dark slate, cream chalk reading NIGHT COUNT, a big number 42
+function paintTally(ctx, o, k) {
+  const [x, y, w, h] = RECTS.tally;
+  fillRR(ctx, x - 7, y - 7, w + 14, h + 14, 3, C.wood);
+  fillRR(ctx, x, y, w, h, 1, C.slate);
+  ctx.globalAlpha = 0.16; ctx.fillStyle = '#9fd0bd';
+  ctx.beginPath(); ctx.ellipse(x + 62, y + 54, 48, 20, -0.5, 0, 6.284); ctx.fill(); ctx.globalAlpha = 1;
+  fitText(ctx, 'NIGHT COUNT', x + 20, y + 40, 19, w - 40, C.cream, 'left');
+  ctx.globalAlpha = 0.8; ctx.fillStyle = C.cream; ctx.fillRect(x + 20, y + 48, w - 40, 2); ctx.globalAlpha = 1;
+  fitText(ctx, k.has('count') ? '37' : '42', x + 24, y + 120, 74, 108, C.cream, 'left');
+  ctx.strokeStyle = 'rgba(239,226,196,0.7)'; ctx.lineWidth = 3; ctx.beginPath();
+  ctx.moveTo(x + 146, y + 102); ctx.lineTo(x + w - 20, y + 102);
+  ctx.moveTo(x + 146, y + 118); ctx.lineTo(x + w - 34, y + 118); ctx.stroke();
+}
+
+// --- oven: brick arch, deep dark mouth, fire inside, brass plate reading OVEN 2
+function paintOven(ctx, o, k) {
+  const [x, y, w, h] = RECTS.oven, out = k.has('lit') || k.has('recolour');
+  const cx = x + w / 2, mx = x + 14, mw = w - 28;
+  fillRR(ctx, x + 106, y, 88, 76, 3, '#6f3a24');                   // chimney breast
+  fillRR(ctx, x + 100, y - 2, 100, 10, 3, '#4a2415');
+  ctx.save(); ctx.beginPath();                                     // brick mass
+  ctx.moveTo(mx, y + h); ctx.lineTo(mx, y + 160);
+  ctx.ellipse(cx, y + 160, mw / 2, 120, 0, Math.PI, 0);
+  ctx.lineTo(mx + mw, y + h); ctx.closePath(); ctx.clip();
+  ramp(ctx, y + 30, y + h, '#8f5233', '#5e331f');
+  ctx.strokeStyle = 'rgba(26,14,8,0.45)'; ctx.lineWidth = 2;
+  for (let r = 0; r < 8; r++) {
+    const yy = y + 34 + r * 24, off = r % 2 ? 18 : 0;
+    ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke();
+    for (let xx = x + off; xx < x + w; xx += 36) {
+      ctx.beginPath(); ctx.moveTo(xx, yy); ctx.lineTo(xx, yy + 24); ctx.stroke();
+    }
+  }
+  // the mouth: warm and blazing, or cold with a bed of ash
+  const ox0 = cx - 70, ow = 140, ot = y + 126, ob = y + h - 8;
+  ctx.beginPath(); ctx.moveTo(ox0, ob); ctx.lineTo(ox0, ot + 34);
+  ctx.quadraticCurveTo(ox0, ot, ox0 + 34, ot); ctx.lineTo(ox0 + ow - 34, ot);
+  ctx.quadraticCurveTo(ox0 + ow, ot, ox0 + ow, ot + 34); ctx.lineTo(ox0 + ow, ob); ctx.closePath();
+  ctx.fillStyle = '#241a15'; ctx.fill();
+  ctx.save(); ctx.clip();
+  if (out) {
+    ramp(ctx, ot, ob, '#574c44', '#211d1a');
+    ctx.fillStyle = '#8a7e73'; ctx.beginPath(); ctx.ellipse(cx, ob - 14, 58, 16, 0, 0, 6.284); ctx.fill();
+    ctx.fillStyle = '#d9d2c8'; ctx.fillRect(cx - 44, ob - 22, 18, 4); ctx.fillRect(cx + 12, ob - 18, 22, 4);
+  } else {
+    ramp(ctx, ot, ob, C.fire, C.fireDk);
+    fillCircle(ctx, cx, ob - 34, 54, 'rgba(255,226,150,0.9)');
+    fillCircle(ctx, cx, ob - 40, 29, '#fff0c0');
+    ctx.fillStyle = '#7a3a17';
+    for (let i = 0; i < 4; i++) {                                  // logs across the fire
+      ctx.save(); ctx.translate(cx - 33 + i * 22, ob - 20); ctx.rotate(-0.25 + i * 0.12);
+      ctx.fillRect(-22, -5, 44, 10); ctx.restore();
+    }
+  }
+  ctx.restore();
+  ctx.fillStyle = 'rgba(30,16,8,0.4)'; ctx.fillRect(mx, y + h - 12, mw, 12);
+  ctx.restore();
+  fillRR(ctx, cx - 52, y + 92, 104, 28, 5, C.brass);              // brass plate
+  fillRR(ctx, cx - 48, y + 96, 96, 20, 3, C.brassDk);
+  fitText(ctx, 'OVEN 2', cx, y + 111, 15, 80, C.brassLt);
+}
+
+// --- herbs: a bunch of thyme hung from a nail
+function paintHerbs(ctx) {
+  const [x, y, w, h] = RECTS.herbs;
+  fillCircle(ctx, x + w / 2, y + 8, 5, C.brass);                   // nail
+  ctx.strokeStyle = '#b6a887'; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.moveTo(x + w / 2, y + 8); ctx.lineTo(x + w / 2 - 20, y + 26);
+  ctx.moveTo(x + w / 2, y + 8); ctx.lineTo(x + w / 2 + 20, y + 26); ctx.stroke();
+  ctx.fillStyle = '#6b6a42'; ctx.fillRect(x + w / 2 - 24, y + 20, 48, 9); // twine wrap
+  ctx.strokeStyle = '#7e8a52'; ctx.lineWidth = 3;
+  for (let i = 0; i < 9; i++) {
+    const tip = x + 5 + i * 7.2;                                   // stems splaying down
+    ctx.beginPath(); ctx.moveTo(x + w / 2 - 16 + i * 4, y + 27);
+    ctx.lineTo(tip, y + h - 8 - (i % 3) * 9); ctx.stroke();
+    for (let j = 0; j < 3; j++) {
+      const t = 0.34 + j * 0.24;
+      fillCircle(ctx, tip - 4, y + 40 + (h - 56) * t, 3.4, i % 2 ? '#8e9a5e' : '#6f7c46');
+    }
+  }
+}
+
+// --- lamp: brass cone shade on a cord, bright underside
+function paintLamp(ctx, o, k) {
+  const [x, y, w] = RECTS.lamp, on = !k.has('lit'), cx = x + w / 2, cy = y + 158;
+  if (on) glow(ctx, cx, cy + 20, 128, 'rgba(255,186,88,0.34)');
+  ctx.strokeStyle = '#2a1d11'; ctx.lineWidth = 3; ctx.beginPath();
+  ctx.moveTo(cx, y); ctx.lineTo(cx, y + 116); ctx.stroke();
+  fillRR(ctx, x + 5, y + 116, w - 10, 11, 4, C.brass);
+  fillCircle(ctx, cx, y + 132, 13, C.brass);                       // brass cone shade
+  ctx.beginPath(); ctx.moveTo(cx - 30, y + 154); ctx.lineTo(cx + 30, y + 154);
+  ctx.lineTo(cx + 12, y + 130); ctx.lineTo(cx - 12, y + 130); ctx.closePath();
+  ctx.fillStyle = C.brass; ctx.fill();
+  ctx.fillStyle = C.brassDk; ctx.fillRect(cx - 12, y + 148, 24, 6);
+  fillCircle(ctx, cx, y + 158, 11, on ? '#ffe6a2' : '#3a3128');    // bright underside
+  ctx.fillStyle = on ? 'rgba(255,232,164,0.35)' : C.brassDk;
+  ctx.beginPath(); ctx.ellipse(cx, y + 162, 26, 7, 0, 0, 6.284); ctx.fill();
+  ctx.globalAlpha = 0.5; ctx.fillStyle = C.brassLt;
+  ctx.beginPath(); ctx.ellipse(cx - 8, y + 140, 4, 9, 0.2, 0, 6.284); ctx.fill(); ctx.globalAlpha = 1;
+}
+
+// --- table: dark work table in slight perspective, lighter top edge
+function paintTable(ctx) {
+  const g = ctx.createLinearGradient(0, 400, 0, 444);
+  g.addColorStop(0, 'rgba(20,10,6,0)'); g.addColorStop(1, 'rgba(20,10,6,0.45)');
+  ctx.fillStyle = g; ctx.fillRect(0, 400, ART.w, 44);                  // contact shadow
+  const top = ctx.createLinearGradient(0, 436, 0, 700);
+  top.addColorStop(0, '#4c3422'); top.addColorStop(1, '#231507');
+  ctx.beginPath(); ctx.moveTo(0, 446); ctx.lineTo(40, 436);            // slight perspective
+  ctx.lineTo(960, 436); ctx.lineTo(1000, 446);
+  ctx.lineTo(1000, 700); ctx.lineTo(0, 700); ctx.closePath();
+  ctx.fillStyle = top; ctx.fill();
+  ctx.strokeStyle = 'rgba(224,187,132,0.12)'; ctx.lineWidth = 2;
+  for (let i = 1; i < 8; i++) {
+    ctx.beginPath(); ctx.moveTo(40 + 920 * i / 8, 440); ctx.lineTo(1000 * i / 8, 700); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(224,187,132,0.08)';
+  for (const yy of [492, 552, 624]) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(1000, yy); ctx.stroke(); }
+  ctx.strokeStyle = '#9a7047'; ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(40, 438); ctx.lineTo(960, 438); ctx.stroke();  // lit top edge
+  ctx.strokeStyle = 'rgba(255,214,150,0.32)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(40, 433); ctx.lineTo(960, 433); ctx.stroke();
+}
+
+// --- jug: pale milk jug, spout one side, handle the other
+function paintJug(ctx, o, k) {
+  const [x, y, w, h] = RECTS.jug, fill = k.has('recolour') ? '#7f9bb0' : C.milk;
+  ground(ctx, o.x + x + 48, o.y + y + h, 34);
+  flip(ctx, o.x, o.y, x + w / 2, y + h, k.has('flipped') ? -1 : 1, g => {
+    g.beginPath(); g.moveTo(x + 16, y + 46); g.lineTo(x - 2, y + 26);  // spout, left
+    g.lineTo(x + 12, y + 32); g.lineTo(x + 18, y + 56); g.closePath(); g.fillStyle = fill; g.fill();
+    g.beginPath(); g.moveTo(x + 14, y + 30); g.lineTo(x + w - 14, y + 30);
+    g.lineTo(x + w - 6, y + h); g.lineTo(x + 6, y + h); g.closePath(); g.fillStyle = fill; g.fill();
+    g.globalAlpha = 0.18; g.fillStyle = '#5a3a25'; g.fillRect(x + w - 24, y + 34, 16, h - 40); g.globalAlpha = 1;
+    g.strokeStyle = fill; g.lineWidth = 7;                            // handle, right
+    g.beginPath(); g.arc(x + w - 15, y + 56, 18, -1.4, 1.4); g.stroke();
+    fillRR(g, x + 12, y + 18, w - 24, 15, 4, '#d8c8a6');              // lip band
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(x + 22, y + 50, 5, h - 64);
+  });
+}
+
+// --- starter: glass jar of pale dough with bubbles and a brass lid
+function paintStarter(ctx, o) {
+  const [x, y, w, h] = RECTS.starter;
+  ground(ctx, o.x + x + 33, o.y + y + h, 22);
+  fillRR(ctx, x + 6, y + 14, w - 12, h - 20, 8, C.glass);           // glass jar
+  ramp(ctx, y + 50, y + h - 8, C.dough, '#bda06e', x + 8, x + w - 8); // pale dough
+  fillCircle(ctx, x + 22, y + 62, 5, '#fff6d8'); fillCircle(ctx, x + 40, y + 78, 4, '#fff6d8');
+  fillCircle(ctx, x + 28, y + 94, 3, '#fff6d8'); fillCircle(ctx, x + 46, y + 58, 3, '#fff6d8');
+  fillCircle(ctx, x + 34, y + 46, 4, '#fff6d8');
+  fillRR(ctx, x + 4, y + 6, w - 8, 14, 4, C.brass);                  // brass lid
+  ctx.fillStyle = C.brassLt; ctx.fillRect(x + 8, y + 8, w - 16, 4);
+  ctx.globalAlpha = 0.22; ctx.fillStyle = '#fff'; ctx.fillRect(x + 12, y + 24, 4, h - 32); ctx.globalAlpha = 1;
+}
+
+// --- plates: a stack of 7 cream plates
+function paintPlates(ctx, o, k) {
+  const [x, y, w, h] = RECTS.plates, n = k.has('count') ? 2 : 7, step = k.has('count') ? 18 : 12;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 4, 32);
+  for (let i = 0; i < n; i++) {
+    const yy = y + h - 14 - i * step;
+    fillRR(ctx, x + 3, yy + 6, w - 6, 9, 4, '#c6b18c');
+    ctx.beginPath(); ctx.ellipse(x + w / 2, yy, w / 2 - 3, 7, 0, 0, 6.284);
+    ctx.fillStyle = i % 2 ? C.cream : '#f6ecd6'; ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillRect(x + 10, y + h - 16 - (n - 1) * step, w - 20, 2);
+}
+
+// --- tin: red-brown spice tin with a paper label
+function paintTin(ctx, o, k) {
+  const [x, y, w, h] = RECTS.tin;
+  ground(ctx, o.x + x + 33, o.y + y + h - 4, 28);
+  fillRR(ctx, x, y, w, h, 2, k.has('recolour') ? '#4f7d78' : '#8d3f2a'); // spice tin
+  ctx.fillStyle = '#6d2c1b'; ctx.fillRect(x, y, w, 7);
+  fillRR(ctx, x + 6, y + 14, w - 12, h - 20, 2, C.paper);               // paper label
+  fitText(ctx, 'SPICE', x + w / 2, y + 40, 16, w - 18, '#6b4a2d');
+  fitText(ctx, 'NUTMEG', x + w / 2, y + 60, 11, w - 18, '#8a6a44');
+  ctx.setLineDash([2, 3]); ctx.strokeStyle = '#a98a5e'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x + 10, y + 72); ctx.lineTo(x + w - 10, y + 72); ctx.stroke(); ctx.setLineDash([]);
+  ctx.globalAlpha = 0.22; ctx.fillStyle = '#fff'; ctx.fillRect(x + 4, y + 14, 3, h - 22); ctx.globalAlpha = 1;
+}
+
+// --- jars: jar with a brass lid and a paper label
+function paintJar(ctx, o, k, rgb, label, alt) {
+  const [x, y, w, h] = RECTS[o.id], hue = k.has('recolour');
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 4, 26);
+  fillRR(ctx, x + 8, y + 30, w - 16, h - 36, 3, hue ? alt : rgb);
+  ctx.globalAlpha = 0.16; ctx.fillStyle = '#fff';
+  ctx.fillRect(x + 12, y + 34, 8, h - 44); ctx.globalAlpha = 1;
+  fillRR(ctx, x + 4, y + 20, w - 8, 13, 3, C.brass);                    // brass lid
+  ctx.fillStyle = C.brassLt; ctx.fillRect(x + 8, y + 22, w - 16, 3);
+  fillRR(ctx, x + 12, y + 52, w - 24, h - 66, 2, C.paper);              // paper label
+  fitText(ctx, label, x + w / 2, y + h - 34, label.length > 6 ? 9 : 11, w - 26, '#5a3a25');
+}
+
+// --- scale: brass balance, two pans on a beam
+function paintScale(ctx, o, k) {
+  const [x, y, w, h] = RECTS.scale, cx = x + w / 2, beam = k.has('flipped') ? -0.17 : 0.1;
+  ground(ctx, o.x + cx, o.y + y + h - 2, 32);
+  fillRR(ctx, x + 6, y + h - 12, w - 12, 12, 3, C.brassDk);             // base
+  fillRR(ctx, cx - 5, y + 34, 10, h - 44, 2, C.brass);                  // column
+  ctx.save(); ctx.translate(cx, y + 36); ctx.rotate(beam);
+  fillRR(ctx, -26, -3, 52, 6, 3, C.brass);
+  fillCircle(ctx, 0, 0, 6, C.brassLt);
+  for (const s of [-1, 1]) {
+    ctx.strokeStyle = '#9a8a68'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(s * 24, 0); ctx.lineTo(s * 24, 54); ctx.stroke();
+    ctx.fillStyle = C.brass; ctx.beginPath(); ctx.ellipse(s * 24, 54, 15, 4, 0, 0, 6.284); ctx.fill();
+    ctx.fillStyle = C.brassDk; ctx.beginPath(); ctx.ellipse(s * 24, 58, 13, 4, 0, 0, 6.284); ctx.fill();
+    ctx.fillStyle = '#5a3a25'; ctx.beginPath(); ctx.ellipse(s * 24, 52, 9, 2.5, 0, 0, 6.284); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// --- bowl: proving bowl with a teal cloth over it
+function paintBowl(ctx, o, k) {
+  const [x, y, w, h] = RECTS.bowl;
+  ground(ctx, o.x + x + w / 2, o.y + y + h, 44);
+  ctx.beginPath(); ctx.moveTo(x + 8, y + 34); ctx.lineTo(x + w - 8, y + 34);
+  ctx.quadraticCurveTo(x + w - 22, y + h, x + w / 2, y + h);
+  ctx.quadraticCurveTo(x + 22, y + h, x + 8, y + 34); ctx.closePath();
+  ctx.fillStyle = C.milk; ctx.fill();
+  ctx.globalAlpha = 0.16; ctx.fillStyle = '#5a3a25'; ctx.fillRect(x + w - 30, y + 38, 22, 44); ctx.globalAlpha = 1;
+  ctx.fillStyle = k.has('recolour') ? '#c97a3f' : '#3f7d78';           // teal cloth
+  ctx.beginPath(); ctx.moveTo(x + 4, y + 30); ctx.quadraticCurveTo(x + w / 2, y + 2, x + w - 4, y + 30);
+  ctx.quadraticCurveTo(x + w / 2, y + 46, x + 4, y + 30); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + 4, y + 30); ctx.lineTo(x - 5, y + 52); ctx.lineTo(x + 18, y + 34); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + w - 4, y + 30); ctx.lineTo(x + w + 3, y + 54); ctx.lineTo(x + w - 20, y + 33); ctx.fill();
+  ctx.strokeStyle = 'rgba(10,30,30,0.25)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x + 24, y + 16); ctx.quadraticCurveTo(x + w / 2, y + 30, x + w - 24, y + 16); ctx.stroke();
+}
+
+// --- basket: wicker basket holding four baguettes standing end-up like sheaves
+function paintBasket(ctx, o, k) {
+  const [x, y, w, h] = RECTS.basket, n = k.has('count') ? 2 : 4;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 2, 52);
+  for (let i = 0; i < n; i++) {                                        // baguettes, end-up
+    const bx = n === 2 ? x + w / 2 + (i ? 26 : -26) : x + 30 + i * (w - 60) / 3;
+    ctx.save(); ctx.translate(bx, y + 46); ctx.rotate(i % 2 ? -0.42 : 0.34);
+    fillRR(ctx, -11, -32, 22, 64, 10, '#c99b5c');
+    ctx.fillStyle = '#a8783f'; ctx.beginPath(); ctx.ellipse(0, -24, 10, 8, 0, 0, 6.284); ctx.fill();
+    ctx.strokeStyle = '#7c5127'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(-6, -8); ctx.lineTo(6, -12); ctx.moveTo(-7, 6); ctx.lineTo(7, 2); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.beginPath(); ctx.moveTo(x + 4, y + 52); ctx.lineTo(x + w - 4, y + 52);
+  ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h); ctx.closePath();
+  ctx.fillStyle = C.wicker; ctx.fill();
+  ctx.strokeStyle = '#5c3b1f'; ctx.lineWidth = 2;
+  for (let i = 1; i < 4; i++) {
+    const yy = y + 52 + i * (h - 52) / 4;
+    ctx.beginPath(); ctx.moveTo(x + 4 + i * 2, yy); ctx.lineTo(x + w - 4 - i * 2, yy); ctx.stroke();
+  }
+  ctx.strokeStyle = C.wickerLt;
+  for (let i = 0; i < 9; i++) {
+    const xx = x + 10 + i * (w - 20) / 8;
+    ctx.beginPath(); ctx.moveTo(xx, y + 54); ctx.lineTo(x + w / 2 + (xx - x - w / 2) * 0.6, y + h); ctx.stroke();
+  }
+  ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 2, y + 52); ctx.lineTo(x + w - 2, y + 52); ctx.stroke();
+}
+
+// --- peel: a long wooden peel leaning
+function paintPeel(ctx, o) {
+  const [x, y, w, h] = RECTS.peel;
+  ground(ctx, o.x + x + 44, o.y + y + h - 6, 20, 6);
+  tilt(ctx, o.x, o.y, x + 44, y + h - 16, -0.18, g => {
+    fillRR(g, x + 36, y + 44, 13, h - 58, 5, C.woodLt);                // handle
+    g.beginPath(); g.moveTo(x + 26, y + 8); g.lineTo(x + 56, y + 8);    // paddle
+    g.lineTo(x + 60, y + 72); g.lineTo(x + 22, y + 72); g.closePath();
+    g.fillStyle = '#8a6239'; g.fill();
+    g.fillStyle = 'rgba(40,20,8,0.22)';
+    g.fillRect(x + 36, y + 16, 3, 50); g.fillRect(x + 46, y + 16, 3, 50);
+  });
+}
+
+// --- pin: a rolling pin lying down with dark handles
+function paintPin(ctx, o) {
+  const [x, y, w, h] = RECTS.pin;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 8, 60, 8);
+  tilt(ctx, o.x, o.y, x + w / 2, y + h / 2, -0.06, g => {
+    fillRR(g, x + 2, y + 20, 24, 17, 4, '#3a2a1a');                    // dark handles
+    fillRR(g, x + w - 26, y + 20, 24, 17, 4, '#3a2a1a');
+    fillRR(g, x + 22, y + 16, w - 44, 25, 11, '#c9a878');              // barrel
+    g.fillStyle = 'rgba(255,246,220,0.45)'; g.fillRect(x + 34, y + 20, w - 68, 4);
+    g.fillStyle = 'rgba(70,40,20,0.22)'; g.fillRect(x + 34, y + 36, w - 68, 4);
+  });
+}
+
+// --- cat: a tabby cat sitting with a curled tail and two dark eyes
+function paintCat(ctx, o, k) {
+  const [x, y, w, h] = RECTS.cat;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 4, 28);
+  flip(ctx, o.x, o.y, x + w / 2, y + h - 6, k.has('flipped') ? -1 : 1, g => {
+    g.fillStyle = C.furDk;                                             // curled tail
+    g.beginPath(); g.ellipse(x + 58, y + 130, 21, 8, 0.2, 0, 6.284); g.fill();
+    g.fillStyle = C.fur;
+    g.beginPath(); g.ellipse(x + 40, y + 104, 23, 31, 0, 0, 6.284); g.fill(); // haunch
+    g.beginPath(); g.ellipse(x + 34, y + 74, 16, 30, -0.08, 0, 6.284); g.fill();
+    g.beginPath(); g.moveTo(x + 17, y + 30); g.lineTo(x + 19, y + 14);
+    g.lineTo(x + 31, y + 27); g.fill();                                // ears
+    g.beginPath(); g.moveTo(x + 43, y + 25); g.lineTo(x + 52, y + 12);
+    g.lineTo(x + 53, y + 31); g.fill();
+    fillCircle(g, x + 35, y + 39, 18, C.fur);                          // head
+    fillCircle(g, x + 28, y + 39, 5, '#efe2c4'); fillCircle(g, x + 44, y + 39, 5, '#efe2c4');
+    fillCircle(g, x + 28, y + 39, 2.4, '#22252a'); fillCircle(g, x + 44, y + 39, 2.4, '#22252a');
+    g.fillStyle = '#e8a08a'; g.beginPath(); g.ellipse(x + 35, y + 47, 3, 2, 0, 0, 6.284); g.fill();
+    g.strokeStyle = 'rgba(60,34,14,0.4)'; g.lineWidth = 3;             // stripes
+    g.beginPath(); g.moveTo(x + 25, y + 94); g.lineTo(x + 36, y + 98);
+    g.moveTo(x + 26, y + 110); g.lineTo(x + 37, y + 114);
+    g.moveTo(x + 29, y + 126); g.lineTo(x + 40, y + 130); g.stroke();
+    g.fillStyle = C.fur; g.beginPath(); g.ellipse(x + 24, y + 138, 12, 5, 0.1, 0, 6.284); g.fill();
+  });
+}
+
+// --- scoop: brass flour scoop with a scoop of flour
+function paintScoop(ctx, o, k) {
+  const [x, y, w] = RECTS.scoop;
+  ground(ctx, o.x + x + 40, o.y + y + 58, 34, 8);
+  flip(ctx, o.x, o.y, x + w / 2, y + 34, k.has('flipped') ? -1 : 1, g => {
+    fillRR(g, x + 54, y + 26, w - 50, 10, 4, C.brassDk);               // handle
+    g.beginPath(); g.moveTo(x + 6, y + 14); g.lineTo(x + 58, y + 20);  // scoop bowl
+    g.lineTo(x + 54, y + 44); g.quadraticCurveTo(x + 20, y + 60, x + 2, y + 40);
+    g.closePath(); g.fillStyle = C.brass; g.fill();
+    g.fillStyle = 'rgba(255,238,190,0.45)';
+    g.beginPath(); g.moveTo(x + 8, y + 18); g.lineTo(x + 50, y + 23); g.lineTo(x + 44, y + 30); g.closePath(); g.fill();
+    g.fillStyle = C.flour;                                             // a scoop of flour
+    g.beginPath(); g.ellipse(x + 26, y + 22, 25, 12, -0.1, 0, 6.284); g.fill();
+    fillCircle(g, x + 12, y + 17, 9, C.flour);
+    fillCircle(g, x + 38, y + 13, 8, '#f2e7c8');
+  });
+}
+
+// --- loaf: a round loaf with three slashes
+function paintLoaf(ctx, o, k) {
+  const [x, y, w, h] = RECTS.loaf;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 4, 44);
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h - 40, w / 2 - 4, 40, 0, 0, 6.284);
+  ctx.fillStyle = k.has('recolour') ? '#7d4523' : '#c58a4a'; ctx.fill();
+  ctx.globalAlpha = 0.38; ctx.fillStyle = '#e6bf84';
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + 26, w / 2 - 24, 12, 0, 0, 6.284); ctx.fill(); ctx.globalAlpha = 1;
+  ctx.strokeStyle = 'rgba(90,50,20,0.6)'; ctx.lineWidth = 4;
+  for (let i = 0; i < 3; i++) {                                        // three slashes
+    const sx = x + 30 + i * 24;
+    ctx.beginPath(); ctx.moveTo(sx, y + 24); ctx.quadraticCurveTo(sx + 10, y + 18, sx + 20, y + 24); ctx.stroke();
+  }
+}
+
+// --- cloth: a folded red cloth
+function paintCloth(ctx, o, k) {
+  const [x, y, w, h] = RECTS.cloth;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 2, 40, 10);
+  fillRR(ctx, x + 4, y + 12, w - 8, h - 16, 4, k.has('recolour') ? '#3f7d78' : C.red);
+  ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fillRect(x + 4, y + 14, w - 8, 8);
+  ctx.fillStyle = 'rgba(0,0,0,0.13)'; ctx.fillRect(x + w / 2 - 2, y + 22, 4, h - 26);
+  ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x + 10, y + h - 12); ctx.lineTo(x + w - 10, y + h - 12); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x + 24, y + 12, 3, h - 18);
+}
+
+// --- roll: a small proved roll
+function paintRoll(ctx, o) {
+  const [x, y, w, h] = RECTS.roll;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 2, 30, 7);
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h - 14, w / 2 - 6, 22, 0, 0, 6.284);
+  ctx.fillStyle = '#d7ab6c'; ctx.fill();
+  ctx.fillStyle = 'rgba(120,76,34,0.3)';
+  ctx.beginPath(); ctx.ellipse(x + w / 2, y + h - 25, 18, 7, 0, 0, 6.284); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,210,0.45)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x + w / 2, y + h - 14, 22, 3.4, 5.6); ctx.stroke();
+}
+
+// --- mouse: a small grey mouse with round ears and a thin tail
+function paintMouse(ctx, o) {
+  const [x, y] = RECTS.mouse;
+  ground(ctx, o.x + x + 34, o.y + y + 40, 19, 5);
+  ctx.strokeStyle = '#7d7364'; ctx.lineWidth = 1.6;                    // thin tail
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 26); ctx.quadraticCurveTo(x + 2, y + 14, x + 8, y + 2); ctx.stroke();
+  fillCircle(ctx, x + 26, y + 15, 9, C.mouse); fillCircle(ctx, x + 37, y + 15, 9, C.mouse); // round ears
+  ctx.fillStyle = C.mouse;
+  ctx.beginPath(); ctx.ellipse(x + 34, y + 26, 22, 14, 0.1, 0, 6.284); ctx.fill();
+  fillCircle(ctx, x + 50, y + 24, 2, '#1e1c1a');                       // eye
+  fillCircle(ctx, x + 55, y + 28, 2, '#d8a09a');
+  ctx.strokeStyle = 'rgba(40,34,28,0.5)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x + 48, y + 22); ctx.lineTo(x + 56, y + 26); ctx.stroke();
+}
+
+// --- spoon: a wooden spoon lying at an angle
+function paintSpoon(ctx, o) {
+  const [x, y, w, h] = RECTS.spoon;
+  ground(ctx, o.x + x + w / 2, o.y + y + h - 10, 26, 7);
+  tilt(ctx, o.x, o.y, x + 32, y + 22, 0.64, g => {
+    fillRR(g, x + 27, y + 18, 11, 58, 5, C.woodLt);                     // handle
+    g.beginPath(); g.ellipse(x + 31, y + 18, 19, 14, 0, 0, 6.284);
+    g.fillStyle = '#9a6c3c'; g.fill();                                  // bowl
+    g.fillStyle = 'rgba(255,240,205,0.35)';
+    g.beginPath(); g.ellipse(x + 27, y + 14, 11, 7, -0.2, 0, 6.284); g.fill();
+  });
+}
+
+// --- knife: a bread knife, pale steel blade, dark wood handle
+function paintKnife(ctx, o, k) {
+  const [x, y, w] = RECTS.knife, by = y + 24;
+  ground(ctx, o.x + x + w / 2, o.y + by + 12, 74, 7);
+  tilt(ctx, o.x, o.y, x + w / 2, by, 0.06, g => {
+    flip(g, 0, 0, x + w / 2, by, k.has('flipped') ? -1 : 1, c => {
+      c.beginPath(); c.moveTo(x + 46, by - 9); c.lineTo(x + w - 6, by - 4);
+      c.lineTo(x + 40, by + 7); c.closePath();
+      c.fillStyle = C.steel; c.fill();                                  // pale blade
+      c.fillStyle = 'rgba(255,255,255,0.55)';
+      c.beginPath(); c.moveTo(x + 54, by - 5); c.lineTo(x + w - 16, by - 3);
+      c.lineTo(x + 52, by); c.closePath(); c.fill();
+      c.fillStyle = 'rgba(60,70,70,0.35)';
+      for (let i = 0; i < 5; i++) c.fillRect(x + 62 + i * 14, by + 1, 6, 2);
+      fillRR(c, x + 4, by - 10, 44, 17, 8, '#3a2a1a');                   // dark wood handle
+      c.fillStyle = C.brass; c.fillRect(x + 42, by - 11, 5, 19);
+    });
+  });
+}
+
+// --- crock: a squat cream salt crock with a wooden lid, chalked SALT
+function paintCrock(ctx, o) {
+  const [x, y, w, h] = RECTS.crock;
+  ground(ctx, o.x + x + w / 2, o.y + y + h, 34);
+  fillRR(ctx, x + 4, y + 16, w - 8, h - 16, 12, C.cream);              // squat cream crock
+  ctx.globalAlpha = 0.18; ctx.fillStyle = '#7a5433'; ctx.fillRect(x + w - 26, y + 24, 18, h - 32); ctx.globalAlpha = 1;
+  fillRR(ctx, x + 1, y + 11, w - 2, 10, 4, '#d6c5a1');
+  fillRR(ctx, x + 5, y + 2, w - 10, 10, 4, C.woodLt);                   // wooden lid
+  ctx.fillStyle = C.woodDk; ctx.fillRect(x + w / 2 - 7, y, 14, 4);
+  fitText(ctx, 'SALT', x + w / 2, y + h - 22, 14, w - 26, '#8a6a44');
+  ctx.strokeStyle = '#b8a582'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x + 14, y + h - 32); ctx.lineTo(x + w - 14, y + h - 32); ctx.stroke();
+}
+
+// --- spill: a soft pale patch of spilt flour on the table
+function paintSpill(ctx, o) {
+  const [x, y] = RECTS.spill;
+  ctx.fillStyle = C.flour; ctx.globalAlpha = 0.8;
+  ctx.beginPath(); ctx.ellipse(x + 70, y + 32, 58, 20, 0, 0, 6.284); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 24, y + 36, 22, 12, 0.2, 0, 6.284); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 108, y + 26, 26, 10, -0.2, 0, 6.284); ctx.fill();
+  ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff6dc';
+  ctx.beginPath(); ctx.ellipse(x + 64, y + 26, 32, 8, 0, 0, 6.284); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+// --- vignette: a soft vignette at the end
+function paintVignette(ctx) {
+  const g = ctx.createRadialGradient(500, 340, 250, 500, 340, 640);
+  g.addColorStop(0, 'rgba(20,10,6,0)'); g.addColorStop(1, 'rgba(16,8,4,0.62)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, ART.w, ART.h);
+}
+
+// --- roster: every spot and the painter that owns it
+const PAINT = {
+  window: paintWindow, tally: paintTally, oven: paintOven, herbs: paintHerbs, lamp: paintLamp,
+  jug: paintJug, starter: paintStarter, plates: paintPlates, tin: paintTin,
+  'jar-a': (c, o, k) => paintJar(c, o, k, '#c8663f', 'APRICOT', '#66508f'),
+  'jar-b': (c, o, k) => paintJar(c, o, k, '#c69a3c', 'HONEY', '#2f8188'),
+  'jar-c': (c, o, k) => paintJar(c, o, k, '#6d7a4a', 'CARAWAY', '#7a4a86'),
+  scale: paintScale, bowl: paintBowl, basket: paintBasket, peel: paintPeel, pin: paintPin,
+  cat: paintCat, scoop: paintScoop, loaf: paintLoaf, cloth: paintCloth, roll: paintRoll,
+  mouse: paintMouse, spoon: paintSpoon, knife: paintKnife, crock: paintCrock, spill: paintSpill,
+};
+
+const WALL_ORDER = ['window', 'tally', 'oven', 'herbs'];
+
+// One spot, drawn with whatever change it carries on the second print.
+function layer(ctx, id, deltas, isB) {
+  const k = deltas[id], r = RECTS[id];
+  if (!r || (k === 'extra' && !isB) || (k === 'gone' && isB)) return;
+  const p = PAINT[id];
+  const ks = isB && k ? new Set([k]) : new Set(), o = { x: 0, y: 0, id };
+  if (k === 'turned' && isB) {
+    const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(0.55); ctx.translate(-cx, -cy);
+    p(ctx, o, ks); ctx.restore();
+  } else if (k === 'moved' && isB) {
+    const dx = r[0] + r[2] + 28 > ART.w ? -28 : 28;                   // stay on the canvas
+    ctx.save(); ctx.translate(dx, 0); p(ctx, o, ks); ctx.restore();   // shadow travels too
+  } else p(ctx, o, ks);
+}
+
+// --- painting: wall, window, tally, oven, herbs; table; objects in brief order; lamp; vignette
+export function paintBakehouse(ctx, deltas = {}, isB = false, light = null) {
+  deltas = deltas || {};
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  paintWall(ctx);
+  for (const id of WALL_ORDER) layer(ctx, id, deltas, isB);
+  paintTable(ctx);
+  for (const id of SPOTS)
+    if (id !== 'lamp' && WALL_ORDER.indexOf(id) < 0) layer(ctx, id, deltas, isB);
+  layer(ctx, 'lamp', deltas, isB);                                     // lamp and its glow last
+  grain(ctx, ART.w, ART.h, 0.12);
+  paintVignette(ctx);
+  if (light) {
+    const g = ctx.createLinearGradient(0, 0, 0, ART.h);
+    g.addColorStop(0, light.top); g.addColorStop(1, light.bottom);
+    ctx.save(); ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = typeof light.alpha === 'number' ? light.alpha : 1;
+    ctx.fillStyle = g; ctx.fillRect(0, 0, ART.w, ART.h); ctx.restore();
+  }
+  ctx.restore();
+}
