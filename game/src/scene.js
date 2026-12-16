@@ -14,20 +14,13 @@ const SHELF_A = 196;
 const SHELF_B = 308;
 const TABLE = 418;
 
-// How far below its centre each standing painter puts the object's foot at scale 1. Anything not
-// listed here rests on its own centre: the flat things (chart) and the hanging ones never ask.
-const FOOT = {
-  jar: 25,
-  books: 5,
-  bottle: 0,
-  mug: 0,
-  globe: 40,
-  candle: 4,
-  fern: 12,
-  chest: 0,
-  dividers: 12,
-  cat: 0,
-};
+// How far below its centre a painter sets its foot: its own downward reach at scale 1, which props.js
+// measures from the ink it actually draws. The plate asks the painter rather than carrying a copied
+// table, so a re-anchored painter can never float above its plank or sink through it, and the flat
+// things (chart, dividers) plant on their bottom edge like everything else.
+function footOf(kind) {
+  return PROPS[kind].reach.dn;
+}
 
 /**
  * Where everything sits on the plate. `base` is the surface a standing slot stands on ('a', 'b', the
@@ -76,7 +69,7 @@ function surfaceOf(base) {
 /** The centre `paintProp` wants for a slot: on its plank, or at the wall point it was hung on. */
 export function slotCentre(slot) {
   if (slot.base === 'wall') return { x: slot.x, y: slot.y };
-  return { x: slot.x, y: surfaceOf(slot.base) - (FOOT[slot.kind] || 0) * slot.k };
+  return { x: slot.x, y: surfaceOf(slot.base) - footOf(slot.kind) * slot.k };
 }
 
 /**

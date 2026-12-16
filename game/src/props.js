@@ -101,14 +101,15 @@ function leg(ctx, pal, hx, hy, tx, ty, w1, w2) {
 }
 
 function bird(ctx, pal, x, y) {
-  // A filled silhouette, wings out: 18 wide, so a bird more or less is plain to see.
+  // A filled silhouette, wings out: 30 wide and 18 tall at scale 1, so a bird more or less is plain
+  // to see from across the room and at any size the judge's sheet shrinks the plate to.
   ctx.beginPath();
-  ctx.moveTo(x - 9, y + 3);
-  ctx.quadraticCurveTo(x - 8, y - 7, x - 1.2, y - 3);
-  ctx.quadraticCurveTo(x, y - 5.4, x + 1.2, y - 3);
-  ctx.quadraticCurveTo(x + 8, y - 7, x + 9, y + 3);
-  ctx.quadraticCurveTo(x + 4.4, y - 1, x, y + 6);
-  ctx.quadraticCurveTo(x - 4.4, y - 1, x - 9, y + 3);
+  ctx.moveTo(x - 15, y + 4);
+  ctx.quadraticCurveTo(x - 13, y - 11, x - 1.6, y - 4);
+  ctx.quadraticCurveTo(x, y - 7.4, x + 1.6, y - 4);
+  ctx.quadraticCurveTo(x + 13, y - 11, x + 15, y + 4);
+  ctx.quadraticCurveTo(x + 7, y - 1.4, x, y + 8);
+  ctx.quadraticCurveTo(x - 7, y - 1.4, x - 15, y + 4);
   ctx.closePath();
   ctx.fillStyle = pal.ink;
   ctx.fill();
@@ -193,11 +194,11 @@ function paintWindow(ctx, pal, v) {
 
   const flock = [
     [-18, -21],
-    [-8, -25],
-    [-20, -12],
-    [-5, -15],
-    [3, -23],
-    [-13, -6]
+    [6, -25],
+    [15, -15],
+    [-13, -9],
+    [3, -9],
+    [-20, -14]
   ];
   const n = v.birds == null
     ? 2
@@ -222,9 +223,9 @@ function paintLamp(ctx, pal, v) {
   disc(ctx, 0, mount, 3.4, S.iron);
   ring(ctx, 0, mount, 3.4, 1.2, pal.ink);
 
-  box(ctx, pal, -8, -11, 16, 8, 2.5, S.brass, 1.5);
-  box(ctx, pal, -13, -5, 26, 28, 9, S.glass, 1.7);
-  oval(ctx, pal, 0, 17.5, 9.5, 4, pal.accent, 1.2);
+  box(ctx, pal, -8, -11, 16, 8, 2.5, v.dark ? S.iron : S.brass, 1.5);
+  box(ctx, pal, -13, -5, 26, 28, 9, v.dark ? S.iron : S.glass, 1.7);
+  oval(ctx, pal, 0, 17.5, 9.5, 4, v.dark ? S.iron : pal.accent, 1.2);
 
   if (!v.dark) {
     ctx.beginPath();
@@ -306,9 +307,9 @@ function paintCandle(ctx, pal, v) {
 
   oval(ctx, pal, 0, 24, 16, 4.6, S.brass, 1.6);
   oval(ctx, pal, 0, 20.5, 12, 3, S.brass, 1.2);
-  box(ctx, pal, -7, top, 14, 24 - top, 2, S.wax, 1.5);
-  box(ctx, pal, 5.2, top + 2, 3.2, 8, 1.6, S.wax, 1.2);
-  box(ctx, pal, -9.4, top + 8, 3.4, 10, 1.7, S.wax, 1.2);
+  box(ctx, pal, -7, top, 14, 24 - top, 2, v.out ? pal.dim : S.wax, 1.5);
+  box(ctx, pal, 5.2, top + 2, 3.2, 8, 1.6, v.out ? pal.dim : S.wax, 1.2);
+  box(ctx, pal, -9.4, top + 8, 3.4, 10, 1.7, v.out ? pal.dim : S.wax, 1.2);
 
   if (!v.out) {
     strokeLine(ctx, pal.ink, 1.6, 0, top, 0, top - 4);

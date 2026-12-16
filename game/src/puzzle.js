@@ -216,5 +216,5 @@ export function slipAt(print, x, y) {
 
 /** The first slip still hidden on a print, in the order the plate lists them, or null. */
 export function nextSlipless(print) {
-  return print.slips.find((slip) => slip.found === false) || null;
+  return print.slips.find((slip) => !slip.found) || null;
 }
