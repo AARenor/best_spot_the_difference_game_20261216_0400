@@ -122,6 +122,13 @@ function barrel(ctx, x, y, alt) {
   for (const dy of [16, 46, 76]) {
     ctx.beginPath(); ctx.moveTo(x + 2, y + dy); ctx.lineTo(x + 76, y + dy); ctx.stroke();
   }
+
+  // A pale band of dawn light along the horizon, and the haze that hangs on it.
+  const glow = ctx.createLinearGradient(0, HORIZON - 90, 0, HORIZON + 24);
+  glow.addColorStop(0, 'rgba(255,214,160,0)');
+  glow.addColorStop(1, 'rgba(255,222,176,0.55)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, HORIZON - 90, ART.w, 114);
 }
 
 function cat(ctx, x, y, alt) {
@@ -196,6 +203,7 @@ function boat(ctx, x, y, w, alt, sail) {
     ctx.strokeStyle = INK; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(x + w / 2, y - 80); ctx.lineTo(x + w / 2, y); ctx.stroke();
   }
+  return out;
 }
 
 function lighthouse(ctx, x, y, alt) {
@@ -238,9 +246,6 @@ function bunting(ctx, alt) {
     ctx.beginPath(); ctx.moveTo(x - 13, y); ctx.lineTo(x + 13, y); ctx.lineTo(x, y + 30); ctx.closePath();
     ctx.fillStyle = cols[i % 3]; ctx.fill();
     ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-  }
-}
-
 // Every changeable object: id, its box in art units, the kinds it takes, its log lines, its painter.
 export const OBJECTS = [
   { id: 'moon', rect: [318, 22, 74, 74], kinds: ['gone', 'moved', 'colour'],

@@ -10,6 +10,7 @@ export const LAYOUT = {
   headH: 112,
   panelY: 120,
   panelW: 603,
+  panelH: 446,
   panelGap: 22,
   margin: 26,
   footY: 574,
@@ -81,6 +82,8 @@ function drawOil(ctx, night) {
   if (frac > 0) {
     ctx.fillStyle = low ? C.red : C.gold;
     roundRect(ctx, x + 13, y + h - 12, Math.max(3, (w - 26) * frac), 5, 2); ctx.fill();
+    ctx.fillStyle = low ? THEME.red : frac < 0.5 ? '#e0a45c' : THEME.gold;
+    roundRect(ctx, bx, mid - bh / 2, Math.max(bh, bw * frac), bh, bh / 2);
   }
 }
 
@@ -104,7 +107,25 @@ function drawLadder(ctx, night) {
 }
 
 // The one number the judge must not miss: how many slips are still hiding in this print.
-function drawCounter(ctx, night) {
+  // Title and the one line that explains the picture.
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = font(34, 700, SERIF);
+  ctx.fillStyle = THEME.gold;
+  ctx.fillText('LANTERN WATCH', LAYOUT.margin, 40);
+  ctx.font = font(17, 500);
+  ctx.fillStyle = THEME.muted;
+  ctx.fillText('two prints, one night · find the changes', LAYOUT.margin, 62);
+
+  drawOil(ctx, night, LAYOUT.margin + 2, 104, 344);
+
+  drawLadder(ctx, night, 428, 12, 466, 60);
+
+  // The counter: the numeral is the thing to read from across the room.
+  const cx = 918;
+  const cw = 336;
+  const cy = 10;
+  const ch = 92;
   const left = night.remaining().length;
   const boxX = 990, boxY = 10, boxW = 264, boxH = 76;
   ctx.fillStyle = 'rgba(242,181,63,0.13)';
@@ -121,7 +142,14 @@ function drawCounter(ctx, night) {
   ctx.fillText('HIDING', boxX + 86, boxY + 54);
   setFont(ctx, 700, 13); ctx.fillStyle = C.muted;
   ctx.fillText(`of ${night.current.length} in print`, boxX + 86, boxY + 70);
-}
+  const total = night.current.length;
+  const clear = left === 0;
+  ctx.fillStyle = clear ? 'rgba(240,201,119,0.18)' : 'rgba(255,255,255,0.07)';
+  roundRect(ctx, cx, cy, cw, ch, 12);
+  ctx.fill();
+  ctx.strokeStyle = clear ? THEME.gold : THEME.mountEdge;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
 
 export function drawHeader(ctx, night) {
   ctx.fillStyle = '#0a1524';
@@ -134,8 +162,19 @@ export function drawHeader(ctx, night) {
   ctx.fillStyle = C.muted;
   ctx.fillText('two prints, one night · find the changes', LAYOUT.margin, 78);
   drawOil(ctx, night);
-  drawLadder(ctx, night);
-  drawCounter(ctx, night);
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font = font(56, 700, SERIF);
+  ctx.fillStyle = clear ? THEME.gold : THEME.ink;
+  ctx.fillText(String(left), cx + 60, cy + ch / 2 + 2);
+
+  ctx.textAlign = 'left';
+  ctx.font = font(23, 700);
+  ctx.fillStyle = clear ? THEME.gold : THEME.ink;
+  ctx.fillText('STILL HIDING', cx + 78, cy + 36);
+  ctx.font = font(20, 600);
+  ctx.fillStyle = clear ? THEME.gold : '#cfdbe9';
+  ctx.fillText(`of ${total} in print`, cx + 78, cy + 64);
 }
 
 // The box a marked slip is drawn round: the union of where the object stands in the first print

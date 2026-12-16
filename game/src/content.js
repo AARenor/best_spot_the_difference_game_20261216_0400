@@ -1,6 +1,7 @@
 // The three prints of one night at the harbour, and the words the frame uses for them.
 // Each print names how many slips it hides and how long its share of the oil lasts.
 
+// Three prints of one harbour dawn. Each bell gives a print a set of slips and a pail of oil.
 export const PRINTS = [
   { name: 'FIRST BELL', slips: 5, seconds: 30, bell: 'Five slips between the two prints' },
   { name: 'SECOND BELL', slips: 6, seconds: 35, bell: 'Six slips, and the oil is lower' },

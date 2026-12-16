@@ -44,7 +44,6 @@ async function main(): Promise<void> {
   await writeFile(target, dossier);
 
   console.log(`dossier written to ${target} (${dossier.byteLength} bytes)`);
-}
 
 try {
   await main();

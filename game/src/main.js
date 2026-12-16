@@ -192,3 +192,6 @@ if (staged) {
   requestAnimationFrame(loop);
   announce(`${night.message} ${night.current.length} slips between the two prints.`);
 }
+
+window.__lantern = null;
+boot();

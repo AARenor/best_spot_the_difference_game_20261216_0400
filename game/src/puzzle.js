@@ -3,6 +3,8 @@
 import { OBJECTS, shownBox } from './scene.js';
 import { PRINTS, KINDS, KIND_WORD } from './content.js';
 import { makeRng, shuffled } from './rng.js';
+import { PRINTS, KINDS, KIND_WORD } from './content.js';
+import { OBJECTS, OBJECT_BY_ID, drawnBox } from './scene.js';
 
 // Every (object, kind) pair the scene can show, as a flat list the rng can shuffle.
 function allTickets() {
@@ -62,3 +64,5 @@ export function kindsHiding(slips, found) {
   slips.forEach((s, i) => { if (!found.has(i)) left.set(s.kind, left.get(s.kind) + 1); });
   return left;
 }
+
+export { OBJECT_BY_ID };

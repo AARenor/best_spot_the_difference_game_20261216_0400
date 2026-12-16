@@ -20,7 +20,9 @@ export class Night {
     this.restart();
   }
 
-  restart() {
+  // A fresh night from the same seed: nothing found, the first print's oil in the lamp.
+  restart(seed) {
+    if (seed !== undefined) this.seed = seed;
     this.print = 0;
     this.found = new Set();
     this.order = [];
@@ -109,6 +111,7 @@ export class Night {
       this.message = 'All three prints proved. The harbour is accounted for.';
       return;
     }
+    const carry = Math.floor(this.oil / 4);
     this.print += 1;
     this.found = new Set();
     this.order = [];
@@ -162,7 +165,6 @@ export class Night {
     return `${grade}: ${this.marked} slips in ${t}s, ${this.misses} false marks, best streak ${this.bestStreak}`;
   }
 }
-
 export function createNight(seed) {
   return new Night(seed);
 }

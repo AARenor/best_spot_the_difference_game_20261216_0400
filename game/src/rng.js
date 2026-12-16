@@ -10,6 +10,7 @@ export function makeRng(seed) {
 }
 
 // A copy of `list` shuffled by `rng`, leaving the original alone.
+// Fisher-Yates on a copy: the caller's list is never touched.
 export function shuffled(list, rng) {
   const out = list.slice();
   for (let i = out.length - 1; i > 0; i -= 1) {
@@ -17,4 +18,14 @@ export function shuffled(list, rng) {
     const swap = out[i]; out[i] = out[j]; out[j] = swap;
   }
   return out;
+}
+
+// A stable small hash, for choices that must follow an id rather than a deal.
+export function hashId(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
 }

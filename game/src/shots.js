@@ -60,6 +60,8 @@ function stageEnd(night) {
   night.spent = 96;
   night.elapsed = 96;
   night.misses = 1;
+  night.oil = Math.max(0, night.oil);
+  return night;
 }
 
 // Stage a named frame (start, play, glass or end; anything else is start) and return the night to
