@@ -1,5 +1,25 @@
-[
-  { "name": "1-cover.jpg", "query": "?shot=play&seed=1" },
-  { "name": "2-first-look.jpg", "query": "?shot=start&seed=1" },
-  { "name": "3-cleared.jpg", "query": "?shot=end&seed=1" }
-]
+{
+  "screenshots": [
+    {
+      "file": "1-cover.jpg",
+      "shot": "play",
+      "seed": 1,
+      "query": "?shot=play&seed=1",
+      "shows": "Bench at Seven mid-hunt: three numbered rings on both panels, the counter at 3 with three filled pips, and the magnifier lens."
+    },
+    {
+      "file": "2-hunt.jpg",
+      "shot": "play",
+      "seed": 5,
+      "query": "?shot=play&seed=5",
+      "shows": "A second seeded hunt, rings spread across the panels, several differences still unfound."
+    },
+    {
+      "file": "3-cleared.jpg",
+      "shot": "end",
+      "seed": 1,
+      "query": "?shot=end&seed=1",
+      "shows": "The final card: score, best streak, misses, hints spent, time left and Press R to hunt again."
+    }
+  ]
+}

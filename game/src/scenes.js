@@ -1,321 +1,258 @@
-// The three rooms, laid out once here as recipes, and the change plan that turns the right-hand
-// picture into the left one's mirror with a deliberate set of differences. A room is a backdrop tint
-// and a list of placements in the 600x600 panel's coordinates; a change names one placement, the
-// field it alters and the box that a found mark should ring.
-import { hashSeed, makeRng } from './rng.js';
-import { SCENE } from './theme.js';
+// The three workshop recipes, the six kinds of change, and the seeded pairing of an original with its
+// second print. A change touches exactly one prop of the right-hand picture by changing one field of its copy.
+import { HUE_POOL, PAL } from './theme.js';
+import { propBox } from './props.js';
+import { rngFor, pick, shuffled } from './rng.js';
 
-/**
- * The scenes in the order they are played: each raises the count of differences and the room's
- * clutter, and each has its own light, so the three passes never look like the same frame twice.
- * Every room fills the whole panel: high wall things, a loaded shelf at eye height, tables and
- * plants at floor level, so no corner of the picture is empty space. Furniture is cream and amber
- * against a saturated wall, so a prop's outline stays readable when the panel is shrunk.
- */
-export const SCENES = [
-  {
-    key: 'sunroom',
-    name: 'The Sunroom',
-    subtitle: 'eight in the morning',
-    tint: 'morning',
-    finds: 6,
-    shelf: { y: 330, from: 250, to: 590 },
-    placements: [
-      { kind: 'window', x: 118, y: 360, s: 1, hue: 'cream' },
-      { kind: 'wallClock', x: 306, y: 168, s: 1, hue: 'cream' },
-      { kind: 'frame', x: 414, y: 176, s: 1, hue: 'amber' },
-      { kind: 'card', x: 512, y: 214, s: 1, hue: 'cream' },
-      { kind: 'frame', x: 556, y: 300, s: 1, hue: 'leaf', w: 74, h: 56 },
-      { kind: 'books', x: 300, y: 330, s: 1, n: 3, hue: 'amber' },
-      { kind: 'jar', x: 366, y: 330, s: 1, n: 4, hue: 'coral' },
-      { kind: 'jar', x: 418, y: 330, s: 1, n: 3, hue: 'plum' },
-      { kind: 'bowl', x: 484, y: 330, s: 1, n: 3, hue: 'amber' },
-      { kind: 'mug', x: 552, y: 330, s: 1, hue: 'leaf' },
-      { kind: 'cabinet', x: 64, y: 590, s: 1, n: 3, hue: 'cream' },
-      { kind: 'palm', x: 540, y: 596, s: 1, n: 7, hue: 'leaf' },
-      { kind: 'table', x: 388, y: 574, s: 1, n: 1, hue: 'cream' },
-      { kind: 'cat', x: 388, y: 478, s: 1, hue: 'stone' },
-      { kind: 'tank', x: 226, y: 588, s: 1, n: 2, hue: 'glass' },
-      { kind: 'stool', x: 150, y: 552, s: 1, hue: 'cream' },
-      { kind: 'snail', x: 296, y: 598, s: 1, hue: 'coral' },
-    ],
-  },
-  {
-    key: 'nook',
-    name: 'The Fern Nook',
-    subtitle: 'rain just stopped',
-    tint: 'noon',
-    finds: 7,
-    shelf: { y: 322, from: 34, to: 330 },
-    placements: [
-      { kind: 'frame', x: 116, y: 178, s: 1, hue: 'teal' },
-      { kind: 'card', x: 196, y: 224, s: 1, hue: 'amber' },
-      { kind: 'window', x: 392, y: 370, s: 1, hue: 'cream' },
-      { kind: 'wallClock', x: 524, y: 166, s: 1, hue: 'cream' },
-      { kind: 'frame', x: 560, y: 268, s: 1, hue: 'plum', w: 82, h: 62 },
-      { kind: 'jar', x: 74, y: 322, s: 1, n: 3, hue: 'leaf' },
-      { kind: 'books', x: 146, y: 322, s: 1, n: 4, hue: 'coral' },
-      { kind: 'bowl', x: 216, y: 322, s: 1, n: 4, hue: 'cream' },
-      { kind: 'jar', x: 276, y: 322, s: 1, n: 5, hue: 'teal' },
-      { kind: 'snail', x: 320, y: 322, s: 1, hue: 'amber' },
-      { kind: 'hanger', x: 470, y: 500, s: 1, n: 5, hue: 'coral' },
-      { kind: 'palm', x: 60, y: 598, s: 1, n: 9, hue: 'deepLeaf' },
-      { kind: 'can', x: 176, y: 592, s: 1, hue: 'teal' },
-      { kind: 'lamp', x: 264, y: 586, s: 1, hue: 'cream' },
-      { kind: 'bench', x: 400, y: 580, s: 1, n: 1, hue: 'cream' },
-      { kind: 'mug', x: 434, y: 548, s: 1, hue: 'plum' },
-      { kind: 'tank', x: 528, y: 588, s: 1, n: 3, hue: 'glass' },
-      { kind: 'stool', x: 340, y: 552, s: 1, hue: 'cream' },
-    ],
-  },
-  {
-    key: 'tanks',
-    name: 'The Tank Corner',
-    subtitle: 'lamplight at dusk',
-    tint: 'evening',
-    finds: 8,
-    shelf: { y: 336, from: 356, to: 596 },
-    placements: [
-      { kind: 'wallClock', x: 68, y: 162, s: 1, hue: 'cream' },
-      { kind: 'card', x: 150, y: 216, s: 1, hue: 'amber' },
-      { kind: 'frame', x: 236, y: 172, s: 1, hue: 'leaf' },
-      { kind: 'frame', x: 314, y: 232, s: 1, hue: 'coral', w: 70, h: 52 },
-      { kind: 'window', x: 470, y: 356, s: 1, moon: true, hue: 'cream' },
-      { kind: 'jar', x: 400, y: 336, s: 1, n: 5, hue: 'coral' },
-      { kind: 'mug', x: 452, y: 336, s: 1, hue: 'teal' },
-      { kind: 'books', x: 512, y: 336, s: 1, n: 3, hue: 'plum' },
-      { kind: 'snail', x: 566, y: 336, s: 1, hue: 'amber' },
-      { kind: 'cabinet', x: 556, y: 596, s: 1, n: 3, hue: 'cream' },
-      { kind: 'tank', x: 142, y: 580, s: 1, n: 3, hue: 'glass' },
-      { kind: 'palm', x: 272, y: 598, s: 1, n: 7, hue: 'deepLeaf' },
-      { kind: 'bench', x: 392, y: 580, s: 1, n: 0, hue: 'cream' },
-      { kind: 'cat', x: 400, y: 556, s: 1, hue: 'coral' },
-      { kind: 'lamp', x: 64, y: 590, s: 1, hue: 'cream' },
-      { kind: 'radio', x: 336, y: 598, s: 1, hue: 'cream' },
-      { kind: 'hanger', x: 208, y: 470, s: 1, n: 4, hue: 'plum' },
-    ],
-  },
-];
+export const KINDS = ['vanish', 'hue', 'count', 'shift', 'flip', 'size'];
 
-/**
- * The changes a room can carry: each one names the prop kinds it can be made on, how the right-hand
- * prop differs, and what the change is called in the hint line. They are ordered here from the
- * plainest to the subtlest, and a later scene draws from the tail of the list as well as the head.
- */
-const CHANGES = [
-  {
-    kind: 'vanish',
-    on: ['jar', 'mug', 'books', 'snail', 'card', 'hanger', 'stool', 'radio', 'can', 'bowl', 'frame'],
-    label: 'one thing is not there',
-    apply(prop) {
-      prop.hidden = true;
-    },
-  },
-  {
-    kind: 'hue',
-    on: ['jar', 'mug', 'books', 'bowl', 'can', 'radio', 'stool', 'lamp', 'fernet', 'fern', 'palm', 'cat', 'hanger', 'snail', 'card', 'frame', 'tank', 'cabinet'],
-    label: 'a colour went elsewhere',
-    apply(prop, rng) {
-      const swap = { leaf: 'coral', coral: 'leaf', teal: 'amber', amber: 'teal', plum: 'leaf', cream: 'coral', stone: 'plum', wood: 'teal', deepLeaf: 'amber', glass: 'cream', deepTeal: 'coral' };
-      prop.hue = swap[prop.hue] ?? 'coral';
-      // Keep the rng read so a plan's calls stay in a fixed order.
-      rng.chance(0.5);
-    },
-  },
-  {
-    kind: 'count',
-    on: ['jar', 'books', 'bowl', 'fern', 'tank', 'hanger', 'card', 'cabinet', 'palm'],
-    label: 'more or fewer than before',
-    apply(prop, rng) {
-      prop.n = Math.max(1, (prop.n ?? 3) + (rng.chance(0.6) ? 1 : -1));
-    },
-  },
-  {
-    kind: 'shift',
-    on: ['jar', 'mug', 'bowl', 'snail', 'books', 'radio'],
-    label: 'it moved a little',
-    apply(prop, rng) {
-      prop.dx = (rng.chance(0.5) ? 1 : -1) * 20;
-    },
-  },
-  {
-    kind: 'flip',
-    on: ['cat', 'can', 'radio', 'snail', 'mug', 'palm'],
-    label: 'it faces the other way',
-    apply(prop) {
-      prop.flip = !prop.flip;
-    },
-  },
-  {
-    kind: 'size',
-    on: ['jar', 'mug', 'frame', 'card', 'books', 'bowl'],
-    label: 'one is bigger',
-    apply(prop) {
-      prop.s = prop.s * 1.3;
-    },
-  },
-  {
-    kind: 'tilt',
-    on: ['frame', 'card'],
-    label: 'it hangs crooked',
-    apply(prop, rng) {
-      prop.rot = (rng.chance(0.5) ? 1 : -1) * 0.26;
-    },
-  },
-  {
-    kind: 'detail',
-    on: ['mug', 'window', 'tank'],
-    label: 'a small thing changed',
-    apply(prop) {
-      if (prop.kind === 'mug') prop.steam = prop.steam === false;
-      else if (prop.kind === 'window') prop.moon = !prop.moon;
-      else prop.fishHue = prop.fishHue ? null : 'coral';
-    },
-  },
-];
-
-/** How far each prop kind reaches from its anchor, in its own units before scale: [cx, cy, w, h]. */
-const BOX = {
-  tank: [0, -56, 152, 116],
-  fern: [0, -86, 108, 140],
-  palm: [-4, -132, 210, 236],
-  jar: [0, -38, 52, 78],
-  books: [0, -24, 100, 48],
-  kettle: [4, -46, 92, 92],
-  mug: [6, -40, 60, 82],
-  bowl: [0, -26, 86, 52],
-  cat: [0, -34, 108, 70],
-  lamp: [0, -58, 92, 116],
-  wallClock: [0, -44, 74, 82],
-  frame: [0, -44, 94, 90],
-  window: [0, -72, 144, 140],
-  stool: [0, -15, 86, 32],
-  can: [0, -42, 74, 84],
-  radio: [2, -38, 94, 78],
-  snail: [4, -22, 62, 44],
-  hanger: [0, -146, 72, 110],
-  bench: [0, -22, 226, 44],
-  card: [0, -27, 70, 56],
-  cabinet: [0, -120, 124, 244],
-  table: [0, -104, 170, 132],
+// Which changes read clearly on which prop: a symmetric shape must not be flipped, a prop with nothing to
+// count must not be counted.
+const CAN = {
+  poster: { count: false, flip: true },
+  spanners: { count: true, flip: false },
+  clock: { count: false, flip: false },
+  lamp: { count: false, flip: true },
+  jar: { count: true, flip: false },
+  mug: { count: false, flip: true },
+  kettle: { count: false, flip: true },
+  plant: { count: false, flip: true },
+  wheel: { count: false, flip: false },
+  pump: { count: false, flip: true },
+  tyre: { count: false, flip: false },
+  stand: { count: false, flip: true },
+  toolbox: { count: false, flip: false },
+  cat: { count: false, flip: true },
+  stool: { count: false, flip: false },
+  rags: { count: true, flip: false },
 };
 
-/**
- * The box a change occupies in the panel, so the found ring lands on the thing that changed rather
- * than on the prop's anchor: the prop's own reach, widened a little for a grown or tilted prop.
- */
-export function changeBox(prop) {
-  const [cx, cy, w, h] = BOX[prop.kind] ?? [0, -30, 70, 60];
-  const grow = prop.s > 1.2 ? 1.18 : 1;
-  const x = prop.x + (prop.dx ?? 0) + cx * prop.s;
-  const y = prop.y + cy * prop.s;
-  const width = w * prop.s * grow;
-  const height = h * prop.s * grow;
+const WALL_MIN = 12;
+const WALL_MAX = 548;
+
+function prop(id, kind, x, y, hue, extra = {}) {
+  return { id, kind, x, y, hue, count: 3, scale: 1, flip: false, rotation: 0, shift: 0, hidden: false, ...extra };
+}
+
+/* ------------------------------------------------------------------ scenes */
+
+export const SCENES = [
+  {
+    id: 'bench-seven',
+    name: 'Bench at Seven',
+    count: 6,
+    wall: '#4f93d8',
+    floor: '#f2dfb2',
+    board: '#dfcf9e',
+    shelf: '#f6e6bd',
+    wallInk: '#2a5f92',
+    props: [
+      prop('poster', 'poster', 84, 194, 'rust'),
+      prop('spanners', 'spanners', 368, 188, 'steel', { count: 3 }),
+      prop('clock', 'clock', 504, 152, 'cream'),
+      prop('lamp', 'lamp', 210, 202, 'teal'),
+      prop('jar', 'jar', 62, 290, 'mint', { count: 6 }),
+      prop('mug', 'mug', 132, 290, 'rose'),
+      prop('kettle', 'kettle', 208, 290, 'sky'),
+      prop('plant', 'plant', 44, 556, 'bone', { hue2: 'leaf' }),
+      prop('rags', 'rags', 62, 474, 'plum', { count: 3, hue2: 'creamDeep' }),
+      prop('wheel', 'wheel', 170, 496, 'charcoal', { spokes: 12 }),
+      prop('pump', 'pump', 302, 452, 'brick'),
+      prop('tyre', 'tyre', 262, 548, 'charcoal'),
+      prop('stand', 'stand', 414, 522, 'brick'),
+      prop('cat', 'cat', 452, 494, 'ochre'),
+      prop('toolbox', 'toolbox', 490, 552, 'teal', { hue2: 'bone' }),
+    ],
+  },
+  {
+    id: 'tyres-rain',
+    name: 'Tyres and Rain',
+    count: 7,
+    wall: '#d96234',
+    floor: '#f4e3bb',
+    board: '#e6d3a2',
+    shelf: '#f8e9c0',
+    wallInk: '#8f3a17',
+    props: [
+      prop('poster', 'poster', 96, 190, 'navy'),
+      prop('spanners', 'spanners', 330, 186, 'ochre', { count: 4 }),
+      prop('clock', 'clock', 476, 148, 'cream'),
+      prop('lamp', 'lamp', 160, 200, 'brick'),
+      prop('jar', 'jar', 58, 292, 'sky', { count: 5 }),
+      prop('mug', 'mug', 126, 292, 'mint'),
+      prop('kettle', 'kettle', 206, 292, 'plum'),
+      prop('plant', 'plant', 36, 558, 'bone', { hue2: 'moss' }),
+      prop('wheel', 'wheel', 210, 500, 'charcoal', { spokes: 12 }),
+      prop('pump', 'pump', 330, 458, 'ochre'),
+      prop('tyre', 'tyre', 150, 552, 'charcoal'),
+      prop('stand', 'stand', 430, 524, 'teal'),
+      prop('cat', 'cat', 486, 500, 'slate'),
+      prop('toolbox', 'toolbox', 500, 556, 'rust', { hue2: 'creamDeep' }),
+      prop('stool', 'stool', 348, 552, 'brick'),
+    ],
+  },
+  {
+    id: 'lamplight',
+    name: 'Lamplight Service',
+    count: 8,
+    wall: '#7a56b0',
+    floor: '#f4e3bb',
+    board: '#d8c48c',
+    shelf: '#f2e0b4',
+    wallInk: '#4a2f74',
+    props: [
+      prop('poster', 'poster', 78, 188, 'teal'),
+      prop('spanners', 'spanners', 350, 184, 'steel', { count: 3 }),
+      prop('clock', 'clock', 500, 150, 'cream'),
+      prop('lamp', 'lamp', 236, 196, 'rose'),
+      prop('jar', 'jar', 60, 290, 'leaf', { count: 7 }),
+      prop('mug', 'mug', 128, 290, 'amber'),
+      prop('kettle', 'kettle', 202, 290, 'rust'),
+      prop('plant', 'plant', 46, 556, 'bone', { hue2: 'leaf' }),
+      prop('rags', 'rags', 118, 470, 'sky', { count: 4, hue2: 'creamDeep' }),
+      prop('wheel', 'wheel', 196, 494, 'charcoal', { spokes: 12 }),
+      prop('pump', 'pump', 316, 450, 'navy'),
+      prop('tyre', 'tyre', 268, 550, 'charcoal'),
+      prop('stand', 'stand', 416, 522, 'plum'),
+      prop('cat', 'cat', 460, 492, 'cream'),
+      prop('toolbox', 'toolbox', 496, 554, 'leaf', { hue2: 'bone' }),
+      prop('stool', 'stool', 352, 558, 'rust'),
+    ],
+  },
+];
+
+export function sceneOf(index) {
+  return SCENES[index % SCENES.length];
+}
+
+/* ----------------------------------------------------------------- changes */
+
+function ringOf(box) {
+  const w = box.x1 - box.x0;
+  const h = box.y1 - box.y0;
   return {
-    x,
-    y,
-    w: width,
-    h: height,
-    cx: x,
-    cy: y,
-    r: Math.min(96, Math.max(30, Math.hypot(width, height) * 0.42)),
+    cx: (box.x0 + box.x1) / 2,
+    cy: (box.y0 + box.y1) / 2,
+    r: Math.max(34, Math.min(74, Math.hypot(w, h) * 0.31)),
   };
 }
 
-/** Lays a room out from its recipe: the same seed always gives the same small jitters. */
-export function layoutRoom(scene, seed) {
-  const rng = makeRng(hashSeed(seed, `${scene.key}:layout`));
-  return scene.placements.map((placed, index) => ({
-    id: index,
-    kind: placed.kind,
-    x: placed.x + (placed.drift ? rng.range(-3, 3) : 0),
-    y: placed.y,
-    s: placed.s ?? 1,
-    n: placed.n,
-    hue: placed.hue ?? 'stone',
-    w: placed.w,
-    h: placed.h,
-    flip: false,
-    rot: 0,
-    dx: 0,
-    steam: true,
-    moon: Boolean(placed.moon),
-    fishHue: null,
-    hidden: false,
-  }));
+function fits(box) {
+  return box.x0 >= WALL_MIN && box.x1 <= WALL_MAX && box.y0 >= 10 && box.y1 <= 556;
+}
+
+function union(a, b) {
+  return {
+    x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0),
+    x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1),
+  };
+}
+
+/** Try one change on a prop copy: returns { copy, box } or null when the change would not read or would run off. */
+function attempt(base, kind, rng, index) {
+  const can = CAN[base.kind] || { count: false, flip: false };
+  const copy = { ...base };
+  const before = propBox(base);
+  if (kind === 'vanish') {
+    copy.hidden = true;
+  } else if (kind === 'hue') {
+    const pool = HUE_POOL.filter((h) => h !== base.hue);
+    copy.hue = pick(rng, pool);
+  } else if (kind === 'count') {
+    if (!can.count) return null;
+    const dir = rng() > 0.5 ? 1 : -1;
+    const start = base.count || 3;
+    const next = start + dir;
+    if (next < 2 || next > 8) return null;
+    copy.count = next;
+  } else if (kind === 'shift') {
+    const dir = rng() > 0.5 ? 1 : -1;
+    copy.shift = dir * 20;
+  } else if (kind === 'flip') {
+    if (!can.flip) return null;
+    copy.flip = true;
+  } else if (kind === 'size') {
+    copy.scale = 1.3;
+  } else {
+    return null;
+  }
+  const after = propBox(copy);
+  const box = union(before, after);
+  if (!fits(box)) return null;
+  // A mirrored or nudged prop must actually move its own box.
+  if (kind === 'flip' || kind === 'shift') {
+    const moved = Math.abs(after.x0 - before.x0) + Math.abs(after.x1 - before.x1) > 6;
+    if (!moved) return null;
+  }
+  return { copy, box, ring: ringOf(box), kind, index };
 }
 
 /**
- * Picks the room's differences and builds the second picture: `base` is the left panel's props,
- * `changed` the right panel's copies with each chosen change applied, and each change carries the
- * box and the one-line label the hint line and the found marks use. The pick is seeded and walks the
- * change kinds from plainest to subtlest, taking one of each in turn before any kind is used twice,
- * so a room shows a spread of kinds rather than six recoloured jars.
+ * Build the original and the second print of one scene. Changes take the six kinds in turn before a kind may
+ * repeat, never touch one prop twice, and every ring stays inside the panel.
  */
-export function buildPair(scene, seed, index) {
-  const base = layoutRoom(scene, seed);
-  const rng = makeRng(hashSeed(seed, `${scene.key}:changes`));
-  const wanted = scene.finds;
-  // A late scene may use every kind; an early one only the plainest half.
-  const ceiling = index === 0 ? 4 : index === 1 ? 7 : CHANGES.length;
-  const pool = CHANGES.slice(0, ceiling);
-
-  // For each change kind, its allowed placements in a seeded order. A placement whose found ring
-  // would run off the panel is dropped: every difference must be ringable inside the picture.
-  const byKind = pool.map((change) => {
-    const spots = [];
-    for (let propIndex = 0; propIndex < base.length; propIndex += 1) {
-      const prop = base[propIndex];
-      if (!change.on.includes(prop.kind)) continue;
-      if (prop.kind === 'fern' && change.kind === 'hue') continue;
-      const probe = { ...prop };
-      if (change.kind === 'size') probe.s = prop.s * 1.3;
-      if (change.kind === 'shift') probe.dx = 20;
-      const box = changeBox(probe);
-      const margin = box.r + 16;
-      if (box.cx - margin < 0 || box.cx + margin > SCENE.width || box.cy - margin < 0 || box.cy + margin > SCENE.height) continue;
-      spots.push(propIndex);
-    }
-    return { change, spots: rng.shuffle(spots) };
-  });
-
-  const changed = base.map((prop) => ({ ...prop }));
+export function buildPair(scene, seed, index = 0) {
+  const rng = rngFor(seed, `${scene.id}:${index}`);
+  const base = scene.props.map((p) => ({ ...p }));
+  const order = shuffled(rng, base.map((p) => p.id));
+  const kinds = [];
+  const wanted = scene.count;
+  for (let i = 0; i < wanted; i++) kinds.push(KINDS[i % KINDS.length]);
+  const changeKinds = shuffled(rng, kinds);
   const used = new Set();
   const changes = [];
-  const perKind = new Map();
-  const order = rng.shuffle(byKind);
-  let round = 0;
-  while (changes.length < wanted && round < 3) {
-    let placedThisRound = 0;
-    for (const bucket of order) {
-      if (changes.length >= wanted) break;
-      if ((perKind.get(bucket.change.kind) ?? 0) > round) continue;
-      const spot = bucket.spots.find((propIndex) => !used.has(propIndex));
-      if (spot === undefined) continue;
-      const prop = changed[spot];
-      bucket.change.apply(prop, rng);
-      const box = changeBox(prop);
+  const changed = base.map((p) => ({ ...p }));
+
+  for (const kind of changeKinds) {
+    let placed = false;
+    for (const id of order) {
+      if (used.has(id)) continue;
+      const p = base.find((q) => q.id === id);
+      const got = attempt(p, kind, rng, changes.length);
+      if (!got) continue;
+      used.add(id);
+      const slot = changed.findIndex((q) => q.id === id);
+      changed[slot] = got.copy;
       changes.push({
-        id: changes.length,
-        kind: bucket.change.kind,
-        label: bucket.change.label,
-        propIndex: spot,
-        x: box.cx,
-        y: box.cy,
-        r: box.r,
+        id: `c${changes.length}`, propId: id, kind, box: got.box, ring: got.ring,
       });
-      used.add(spot);
-      perKind.set(bucket.change.kind, round + 1);
-      placedThisRound += 1;
+      placed = true;
+      break;
     }
-    if (placedThisRound === 0) break;
-    round += 1;
+    if (!placed) {
+      // Fall back to any kind that still fits, so a scene always reaches its count.
+      for (const alt of KINDS) {
+        if (placed) break;
+        for (const id of order) {
+          if (used.has(id)) continue;
+          const p = base.find((q) => q.id === id);
+          const got = attempt(p, alt, rng, changes.length);
+          if (!got) continue;
+          used.add(id);
+          const slot = changed.findIndex((q) => q.id === id);
+          changed[slot] = got.copy;
+          changes.push({ id: `c${changes.length}`, propId: id, kind: alt, box: got.box, ring: got.ring });
+          placed = true;
+          break;
+        }
+      }
+    }
   }
-  // Number the finds left to right and top to bottom, so a player's numbering reads like a scan of
-  // the picture rather than the order the plan happened to pick them in.
-  changes.sort((a, b) => (Math.abs(a.y - b.y) > 70 ? a.y - b.y : a.x - b.x));
-  changes.forEach((change, order_) => {
-    change.id = order_;
-  });
-  return { base, changed, changes };
+
+  changes.sort((a, b) => a.ring.cx - b.ring.cx || a.ring.cy - b.ring.cy);
+  changes.forEach((c, i) => { c.n = i + 1; });
+
+  return { scene, base, changed, changes };
 }
+
+/** The change whose ring contains a panel point, if any (used to score a click). */
+export function changeAt(pair, x, y) {
+  let best = null;
+  for (const c of pair.changes) {
+    const d = Math.hypot(x - c.ring.cx, y - c.ring.cy);
+    if (d <= c.ring.r + 6 && (!best || d < best.d)) best = { change: c, d };
+  }
+  return best ? best.change : null;
+}
+
+export const INK = PAL.ink;

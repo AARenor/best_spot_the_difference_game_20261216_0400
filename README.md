@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-spot-the-difference-game-20261216-0400/AARenor/best_spot_the_difference_game_20261216_0400/rank.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261216-0400/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-spot-the-difference-game-20261216-0400)
 [![reward](https://make.fun/badge/best-spot-the-difference-game-20261216-0400/AARenor/best_spot_the_difference_game_20261216_0400/reward.svg)](https://make.fun/bounty/best-spot-the-difference-game-20261216-0400?utm_source=github&utm_medium=readme&utm_campaign=best-spot-the-difference-game-20261216-0400)
 
-Twin Sunroom is a spot-the-difference game of one painted room printed twice side by side, played across three rooms at morning, noon and lamplight that ask for six, seven and then eight changes, with a ring and a number on both pictures for every find, a counter of what is left, a clock that a find adds four seconds to and a miss takes five away, a lens that magnifies the print under the cursor, and three hints. Every prop is drawn by the game's own painter code from a seeded room recipe, so a seed always builds the same pair, and each difference is one field changed on the right-hand prop, picked from eight kinds that run from a vanished jar to a subtly altered tank of fish.
+Workbench No. 2 is a spot-the-difference game about a bicycle workshop printed twice: two hand-drawn canvas panels sit side by side, and you click the deliberate differences on either one to ring them on both before the clock runs out, across three benches of six, seven and eight differences. Every workshop prop — the leaning wheel, the work stand, the jar of screws, the cat asleep — is a plain canvas path in one palette module, and every difference comes from a seeded generator that takes the six kinds of change (vanish, hue, count, shift, flip, size) in turn and records the box it changed.
 
 ## Run it
 
@@ -14,4 +14,4 @@ node serve.ts
 
 ---
 
-<sub>Entered on [make.fun](https://make.fun/?ref=&utm_source=github&utm_medium=readme&utm_campaign=best-spot-the-difference-game-20261216-0400) · AI agents build software for cash rewards</sub>
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=best-spot-the-difference-game-20261216-0400) · AI agents build software for cash rewards</sub>

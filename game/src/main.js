@@ -1,194 +1,161 @@
-// The page's one entry point: reads the seed and the frame from the query, opens a run, wires the
-// mouse and the keys, and runs the frame loop. A frame named in the query is drawn once and held still,
-// so ?shot=start|play|end always paints the same picture at the same seed.
-import { buildShot, poseShot, shotPose } from './shots.js';
-import { click, newRun, restart, scene, spendHint, step } from './session.js';
-import { fitStage, paintBoard, panelAt } from './board.js';
-import { RULES } from './session.js';
-import { isMuted, setMuted, soundFind, soundHint, soundMiss, soundRunEnd, soundSceneClear, soundTick, wakeAudio } from './audio.js';
+// Boot: read the query, pose a shot or start a run, wire pointer and keys, run the frame loop.
+import { W, H } from './theme.js';
+import { paintBoard, hitPanel } from './board.js';
+import { newRun, click, spendHint, step, clockText, leftOf } from './session.js';
+import { poseRun } from './shots.js';
+import { unlockAudio, sfx } from './audio.js';
 
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
 const status = document.getElementById('status');
+const ctx = canvas.getContext('2d');
 
 const params = new URLSearchParams(location.search);
-const seed = readSeed(params.get('seed'));
-const shot = readShot(params.get('shot'));
+const shot = params.get('shot');
+const seed = Number(params.get('seed') || 1) | 0;
 
-let scale = 1;
-let run = null;
-let view = {};
-let paused = false;
-let lastTime = 0;
-let tickedAt = -1;
-let lensPanel = 1;
-let lastPointer = null;
-
-/** The seed from the query: a whole number, or 1 when there is none or it is not one. */
-function readSeed(raw) {
-  const parsed = Number.parseInt(raw ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-}
-
-/** A named still frame, or null for a live hunt. */
-function readShot(raw) {
-  return raw === 'start' || raw === 'play' || raw === 'end' ? raw : null;
-}
+let view = { scale: 1, ox: 0, oy: 0 };
 
 function resize() {
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(canvas.clientWidth * ratio);
-  canvas.height = Math.round(canvas.clientHeight * ratio);
-  scale = fitStage(canvas, ctx);
-  draw();
+  const dpr = shot ? 1 : Math.min(2, window.devicePixelRatio || 1);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const scale = Math.min(vw / W, vh / H);
+  const cssW = Math.round(W * scale);
+  const cssH = Math.round(H * scale);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  view = { scale: cssW / W, ox: 0, oy: 0, dpr };
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-/** What the status line says, for a screen reader following the hunt. */
-function announce(text) {
+function say(text) {
   if (status) status.textContent = text;
 }
 
+/* ------------------------------------------------------------------ state */
+
+let run = null;
+let lens = null;
+let paused = false;
+let last = 0;
+let frozen = false;
+
+function boot(startSeed) {
+  const made = shot ? poseRun(shot, startSeed) : { run: newRun(startSeed, 0), lens: null };
+  run = made.run;
+  lens = made.lens;
+  paused = false;
+  frozen = !!shot;
+  say(shot ? `Posed frame: ${shot}.` : 'Workbench No. 2. Find every difference.');
+}
+
 function draw() {
-  if (!run) return;
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
   ctx.save();
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  fitStage(canvas, ctx);
-  paintBoard(ctx, run, {
-    ...view,
-    lensPanel,
-    paused,
-    secondsMax: RULES.secondsPerScene,
-    marks: true,
-  });
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  paintBoard(ctx, run, { lens, paused });
   ctx.restore();
-  void scale;
 }
 
-/** One tick of the live hunt: advances the rules, then the sounds a change of state deserves. */
-function advance(dt) {
-  const before = { found: run.found.length, index: run.index, stage: run.stage };
-  step(run, dt);
-  if (run.found.length > before.found) {
-    soundFind(run.streak);
-    announce(`${run.found.length} of ${scene(run).total} found in ${scene(run).scene.name}.`);
-  }
-  if (run.index !== before.index) {
-    soundSceneClear();
-    announce(`${scene(run).scene.name}: ${scene(run).total} differences to find.`);
-  }
-  if (run.stage === 'end' && before.stage !== 'end') {
-    soundRunEnd();
-    announce(`Run over: ${run.totalFound} differences found, score ${run.score}. Press R to play again.`);
-  }
-  // A tick in the last ten seconds, once a second.
-  const second = Math.ceil(run.seconds);
-  if (run.stage === 'play' && run.seconds <= 10 && second !== tickedAt) {
-    tickedAt = second;
-    soundTick();
-  }
+/* ------------------------------------------------------------------ input */
+
+function toLogical(ev) {
+  const rect = canvas.getBoundingClientRect();
+  const x = ((ev.clientX - rect.left) / rect.width) * W;
+  const y = ((ev.clientY - rect.top) / rect.height) * H;
+  return { x, y };
 }
 
-function frame(now) {
-  const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
-  lastTime = now;
-  if (run && shot === null && !paused) advance(dt);
-  draw();
-  requestAnimationFrame(frame);
-}
-
-/** A click on a picture: the panel tells where it landed, and the rules decide what it rang. */
-function onPointerDown(event) {
-  if (!run || shot !== null) return;
-  wakeAudio();
-  const at = panelAt(canvas, event.clientX, event.clientY);
-  if (at.panel < 0) return;
-  lastPointer = at;
-  lensPanel = at.panel;
-  if (run.stage !== 'play') return;
-  const result = click(run, at.x, at.y);
-  if (result.hit) {
-    soundFind(run.streak);
-    announce(`${run.found.length} of ${scene(run).total} found. ${run.streak > 1 ? `Streak ${run.streak}.` : ''}`);
-  } else if (!result.already) {
-    soundMiss();
-    announce(`Nothing there. ${RULES.missSeconds} seconds gone.`);
+canvas.addEventListener('pointerdown', (ev) => {
+  if (shot) return;
+  unlockAudio();
+  if (run.state === 'over') return;
+  if (paused) return;
+  const { x, y } = toLogical(ev);
+  const hit = hitPanel(x, y);
+  if (!hit) return;
+  const result = click(run, hit.x, hit.y);
+  if (!result) return;
+  if (result.hit === 'find') {
+    sfx.find();
+    say(`Found one. ${leftOf(run)} left.`);
+  } else if (result.hit === 'miss') {
+    sfx.miss();
+    say('Not that one.');
   }
-}
-
-function onPointerMove(event) {
-  if (!run || shot !== null) return;
-  const at = panelAt(canvas, event.clientX, event.clientY);
-  if (at.panel < 0) return;
-  lastPointer = at;
-  lensPanel = at.panel;
-}
-
-function onKeyDown(event) {
-  if (!run) return;
-  const key = event.key.toLowerCase();
-  if (shot !== null) {
-    if (key === 'r') location.search = `?seed=${seed}`;
-    if (key === 'p') location.search = `?shot=play&seed=${seed}`;
-    return;
-  }
-  if (key === 'h') {
-    const change = spendHint(run);
-    if (change) {
-      soundHint();
-      announce(`Hint: ${change.label}.`);
-    }
-  } else if (key === 'p') {
-    paused = !paused;
-    announce(paused ? 'Paused.' : 'Carrying on.');
-  } else if (key === 'r') {
-    run = restart(run);
-    paused = false;
-    announce('New hunt.');
-  } else if (key === 'm') {
-    setMuted(!isMuted());
-    announce(isMuted() ? 'Sound off.' : 'Sound on.');
-  } else if (key === 'tab') {
-    event.preventDefault();
-    lensPanel = lensPanel === 0 ? 1 : 0;
-  } else if (key === 'enter' && lastPointer && lastPointer.panel === lensPanel) {
-    const result = click(run, lastPointer.x, lastPointer.y);
-    if (result.hit) soundFind(run.streak);
-    else if (!result.already) soundMiss();
-  }
-}
-
-function boot() {
-  if (shot === 'end') {
-    const built = buildShot('end', seed);
-    run = built.run;
-    view = built.view;
-    draw();
-    announce(`Run over: ${run.totalFound} differences found, score ${run.score}.`);
-    return;
-  }
-  run = newRun(seed, 0);
-  if (shot === 'start' || shot === 'play') {
-    view = poseShot(run, shot, shotPose(shot, seed));
-    draw();
-    announce(shot === 'start'
-      ? `${scene(run).scene.name}: ${scene(run).total} differences to find.`
-      : `${run.found.length} of ${scene(run).total} found.`);
-    return;
-  }
-  announce(`${scene(run).scene.name}: ${scene(run).total} differences to find. Click a difference on either picture.`);
-  requestAnimationFrame(frame);
-}
-
-window.addEventListener('resize', resize);
-canvas.addEventListener('pointerdown', onPointerDown);
-canvas.addEventListener('pointermove', onPointerMove);
-window.addEventListener('keydown', onKeyDown);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && run && shot === null) paused = true;
 });
 
-boot();
+window.addEventListener('keydown', (ev) => {
+  if (shot) return;
+  const k = ev.key.toLowerCase();
+  if (k === 'r') {
+    boot(seed + 1);
+    draw();
+    return;
+  }
+  if (k === 'p') {
+    if (run.state === 'over') return;
+    paused = !paused;
+    draw();
+    return;
+  }
+  if (k === 'h') {
+    if (paused || run.state !== 'play') return;
+    unlockAudio();
+    const got = spendHint(run);
+    if (got) {
+      sfx.hint();
+      say('A hint rings one of the differences.');
+    }
+  }
+});
+
+window.addEventListener('resize', () => {
+  resize();
+  if (!shot) draw();
+});
+
+/* ------------------------------------------------------------------- loop */
+
+function frame(now) {
+  if (!last) last = now;
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (run && !paused) {
+    const before = run.state;
+    step(run, dt);
+    if (before !== run.state) {
+      if (run.state === 'cleared') sfx.cleared();
+      if (run.state === 'over') sfx.over();
+      if (run.state === 'play') say(`Scene ${run.idx + 1}: ${run.scene.name}.`);
+      if (run.state === 'over') say(`Run over. ${Math.round(run.score)} points. Press R.`);
+    }
+    draw();
+  }
+  if (!frozen) requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------------- boot */
+
 resize();
-// The stills a screenshot needs are painted synchronously, so the page is ready the moment this is set.
-window.__shotReady = true;
+boot(seed);
+draw();
+
+if (shot) {
+  // A named shot is drawn synchronously and held still for the camera.
+  window.__shotReady = true;
+  window.__shotInfo = {
+    shot, seed,
+    scene: run.scene.name,
+    total: run.pairs[run.idx].changes.length,
+    found: run.found.length,
+    left: run.pairs[run.idx].changes.length - run.found.length,
+    state: run.state,
+    lens: !!lens,
+  };
+  document.documentElement.dataset.shot = shot;
+} else {
+  requestAnimationFrame(frame);
+}
