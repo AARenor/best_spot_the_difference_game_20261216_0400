@@ -8,9 +8,10 @@ const SCENE_W = 480;
 const SCENE_H = 360;
 const PAD = 3;
 
-// The labels feed the ledger's narrow cell (102px at 13px bold), so each is kept short enough to
-// draw at full size: in the first build "Moved along" and "Swapped out" measured 5.6% and 7.9% over
-// the band at the 15px the kind was drawn at, and were shrunk beside their shorter neighbours.
+// The full label for each kind. frame.js's kindOf draws the SHORT form into the ledger's narrow
+// cell and reaches these labels only for a kind that has no short form: at 13px a label and a place
+// overrun the 102px cell in 12 of the 18 pairs, and three labels (Removed, Repainted, Swapped) do so
+// in every place.
 export const KINDS = {
   gone: { label: 'Removed', pen: '#b2452c' },
   recolour: { label: 'Repainted', pen: '#2c6e68' },

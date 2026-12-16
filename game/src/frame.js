@@ -98,10 +98,9 @@ function label(ctx, str, x, y, o) {
 }
 
 // The ledger's kind word is the one-word form the puzzle exports for exactly this narrow cell
-// ("gone", "paint", "move", "grow", "tilt", "swap"), because five of the six full labels ("Removed",
-// "Repainted", "Shifted", "Grown", "Swapped") run past the 102px cell once a place is set beside them
-// at 13px; only "Tilted" would fit. The full label, lowercased, is the fallback for a kind with no
-// short form, then the raw key.
+// ("gone", "paint", "move", "grow", "tilt", "swap"), because at 13px a full label and a place overrun
+// the 102px cell in 12 of the 18 pairs, and three labels (Removed, Repainted, Swapped) do so in every
+// place. The full label, lowercased, is the fallback for a kind with no short form, then the raw key.
 function kindOf(slip) {
   const type = slip.type;
   let key = typeof type === 'string' ? type : '';
