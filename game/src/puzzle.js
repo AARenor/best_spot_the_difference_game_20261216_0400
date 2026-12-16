@@ -1,70 +1,128 @@
-// puzzle.js — dealing one night: which objects change in each print, and how.
+// puzzle.js — one night's deal: which slips fall in which watch, and where a click lands.
+//
+// The deal is a pure function of the seed, so a seed always gives the same three looks, the same
+// fifteen slips and the same two screenshots. A click is judged against both positions of a slip,
+// because a thing that moved is a fair find at either end of its journey.
 
-import { PRINTS, KINDS, KIND_WORD } from './content.js';
-import { OBJECTS, drawnBox } from './scene.js';
-import { makeRng, shuffled } from './rng.js';
+import { BASE, anchorOf } from './painter.js';
+import { SLIPS, WATCHES } from './content.js';
+import { shuffled } from './rng.js';
 
 /**
- * Deal a night. Each print gets its own slips: at most one per object, at least one of every
- * kind where the object can carry it, and never three slips of the same kind.
+ * Deals every slip of every watch. Each watch draws from its own band, so the first look gives
+ * the loud changes and the last look the quiet ones, and no two slips in a watch share a prop.
  */
-export function dealNight(seed) {
-  const rng = makeRng(seed);
-  const prints = [];
-  const used = new Set();
-  for (let p = 0; p < PRINTS.length; p += 1) {
-    const spec = PRINTS[p];
-    const pool = shuffled(OBJECTS.filter((o) => !used.has(o.id)), rng);
-    const spare = shuffled(OBJECTS.filter((o) => used.has(o.id)), rng);
+export function deal(seed) {
+  const watches = [];
+  let taken = 0;
+  for (let w = 0; w < WATCHES.length; w += 1) {
+    const band = SLIPS.filter((slip) => slip.band === w);
+    const order = shuffled(band, seed + w * 977);
     const picked = [];
-    for (const object of pool.concat(spare)) {
-      if (picked.length >= spec.slips) break;
-      if (picked.some((s) => s.id === object.id)) continue;
-      const kind = chooseKind(picked, object, rng);
-      if (!kind) continue;
-      picked.push(slipFor(object, kind));
-      used.add(object.id);
+    for (let i = 0; i < order.length && picked.length < WATCHES[w].slips; i += 1) {
+      const slip = order[i];
+      if (picked.some((other) => other.prop === slip.prop)) continue;
+      picked.push(slip);
     }
-    prints.push(picked);
+    watches.push(picked);
+    taken += picked.length;
   }
-  return { seed, prints };
+  return { seed, watches, total: taken };
 }
 
-/** Pick a kind for a slip that keeps the per-print spread of kinds honest. */
-function chooseKind(picked, object, rng) {
-  const tally = countKinds(picked);
-  const open = object.kinds.filter((k) => tally[k] < 2);
-  if (!open.length) return null;
-  const missing = KINDS.filter((k) => open.includes(k) && tally[k] === 0);
-  const want = missing.length ? missing : open;
-  return want[rng() % want.length];
+/**
+ * The two views the painter needs for one watch. The first look is the plate as the keeper first
+ * saw it; the second carries every slip in the watch, found or not, because a difference exists
+ * in the picture whether or not anyone has proved it yet.
+ */
+export function viewsFor(watchSlips) {
+  const first = { hide: new Set(), scale: {}, shift: {} };
+  const second = { hide: new Set(), scale: {}, shift: {}, paint: {} };
+  for (const slip of watchSlips) {
+    if (slip.kind === 'added') {
+      // The boat is in the second look and not in the first: it is the arrival itself.
+      first.hide.add(slip.prop);
+      continue;
+    }
+    applySlip(second, slip);
+  }
+  return { first, second };
 }
 
-export function countKinds(slips) {
-  const tally = { gone: 0, moved: 0, colour: 0, size: 0 };
-  for (const slip of slips) tally[slip.kind] = (tally[slip.kind] || 0) + 1;
-  return tally;
+const TONES = { towerBand: '#1f6f5c', window: '#20334f', pots: '#2f8f8a', lamp: '#9fc4ff' };
+
+/** Writes one slip into the second look's view. */
+export function applySlip(view, slip) {
+  if (slip.kind === 'gone') {
+    view.hide.add(slip.prop);
+    return;
+  }
+  if (slip.kind === 'moved') {
+    view.shift[slip.prop] = [slip.dx, slip.dy];
+    return;
+  }
+  if (slip.kind === 'sized') {
+    view.scale[slip.prop] = slip.scale;
+    return;
+  }
+  if (slip.kind === 'tinted') {
+    view.paint[slip.prop] = TONES[slip.prop] || '#2f8f8a';
+    return;
+  }
+  view.hide.delete(slip.prop);
 }
 
-export function slipFor(object, kind) {
-  const [story, tag] = object.lines[kind];
-  return {
-    id: object.id,
-    kind,
-    kindWord: KIND_WORD[kind],
-    story,
-    tag,
-    home: object.rect.slice(),
-    rect: drawnBox(object.rect, kind === 'colour' ? 'colour' : kind, object.id),
-  };
+/**
+ * The circles a slip occupies in a look, in base units: the anchor moved by the slip and grown by
+ * its scale. Both ends of a move are included, so a click on either end proves it.
+ */
+export function slipBoxes(slip, look) {
+  const a = anchorOf(slip.prop);
+  const boxes = [{ x: a.x * BASE.w, y: a.y * BASE.h, r: a.r }];
+  if (slip.kind === 'moved' && look === 1) {
+    boxes.push({ x: a.x * BASE.w + slip.dx, y: a.y * BASE.h + slip.dy, r: a.r });
+  }
+  if (slip.kind === 'sized' && look === 1) {
+    boxes.push({ x: a.x * BASE.w, y: a.y * BASE.h, r: a.r * slip.scale + 10 });
+  }
+  return boxes;
 }
 
-/** How many of each kind are still unfound. */
-export function kindsHiding(slips, found) {
-  const tally = { gone: 0, moved: 0, colour: 0, size: 0 };
+/**
+ * Finds the slip a click at base-unit point (px, py) names, or null. The nearest slip inside its
+ * own radius wins, so a click between two never proves both.
+ */
+export function slipAt(slips, foundIds, px, py, look) {
+  let best = null;
+  let bestGap = Infinity;
   for (const slip of slips) {
-    if (found.includes(slip.id)) continue;
-    tally[slip.kind] += 1;
+    if (foundIds.has(slip.id)) continue;
+    for (const box of slipBoxes(slip, look)) {
+      const gap = Math.hypot(px - box.x, py - box.y);
+      if (gap <= box.r && gap < bestGap) {
+        bestGap = gap;
+        best = slip;
+      }
+    }
   }
-  return tally;
+  return best;
+}
+
+/**
+ * The slip the hint should ring: the unfound one nearest the middle of the art, so the hint
+ * starts the eye somewhere readable instead of at a corner.
+ */
+export function hintSlip(slips, foundIds) {
+  let best = null;
+  let bestGap = Infinity;
+  for (const slip of slips) {
+    if (foundIds.has(slip.id)) continue;
+    const a = anchorOf(slip.prop);
+    const gap = Math.hypot(a.x * BASE.w - BASE.w / 2, a.y * BASE.h - BASE.h / 2);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = slip;
+    }
+  }
+  return best;
 }
