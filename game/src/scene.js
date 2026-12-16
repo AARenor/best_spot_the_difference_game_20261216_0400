@@ -21,13 +21,13 @@ export const SPOTS = Object.keys(RECTS);
 
 // --- pigments, warm browns with one amber accent
 const C = {
-  wall: '#5a3a25', wallDk: '#3f2718', tileTop: '#c6b18b', wood: '#46301f',
-  woodDk: '#33220f', woodLt: '#6b4a2d', slate: '#26302c', brass: '#b0833f',
+  wall: '#7d5535', wallDk: '#5d3d26', tileTop: '#c6b18b', wood: '#8a5f36',
+  woodDk: '#66452a', woodLt: '#b08350', slate: '#33403a', brass: '#b0833f',
   brassDk: '#7c5726', brassLt: '#dcb268', cream: '#efe2c4', paper: '#e6d7b4',
-  fire: '#f0842a', fireDk: '#c8541c', sky: '#131c30', skyLt: '#2a3866',
-  moon: '#f6ecc6', milk: '#efe1c6', glass: '#2c3a3a', dough: '#d9c08d',
-  wicker: '#7d5530', wickerLt: '#a4763f', fur: '#b08453', furDk: '#7d5933',
-  steel: '#b9c2c4', mouse: '#8f8c85', flour: '#e8dbb9', red: '#c9563f',
+  fire: '#f0842a', fireDk: '#c8541c', sky: '#22304f', skyLt: '#3d5285',
+  moon: '#f6ecc6', milk: '#efe1c6', glass: '#3d4f4f', dough: '#d9c08d',
+  wicker: '#94683c', wickerLt: '#bb8a4d', fur: '#c79a66', furDk: '#93704a',
+  steel: '#b9c2c4', mouse: '#a8a49a', flour: '#e8dbb9', red: '#c9563f',
 };
 
 const FF = typeof FONT === 'string' ? FONT : 'sans-serif';
@@ -40,7 +40,7 @@ function ramp(ctx, y0, y1, top, bot, x0 = 0, x1 = ART.w) {
 }
 // Contact shadow: the flat ink ellipse every table prop stands on.
 function ground(ctx, cx, cy, rx, ry = rx * 0.26) {
-  ctx.save(); ctx.globalAlpha = 0.4; ctx.fillStyle = '#1a100a';
+  ctx.save(); ctx.globalAlpha = 0.24; ctx.fillStyle = '#3a2415';
   ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 6.284); ctx.fill(); ctx.restore();
 }
 // Text that never grows wider than its box: shrink until it fits.
@@ -61,21 +61,21 @@ function flip(ctx, ox, oy, cx, cy, f, draw) {
   ctx.translate(-cx, -cy); draw(ctx); ctx.restore();
 }
 
-// --- back wall: dark plaster over a tiled dado
+// --- back wall: warm plaster over a tiled dado
 function paintWall(ctx) {
   ramp(ctx, 0, 290, C.wall, C.wallDk);
   for (let r = 0, y = 30; y < 284; y += 30, r++)               // courses
     for (let x = r % 2 ? -44 : 0; x < 1000; x += 88) {
       ctx.globalAlpha = 0.05; ctx.fillStyle = r % 2 ? '#000' : '#fff'; ctx.fillRect(x + 2, y + 2, 84, 26);
     }
-  ctx.globalAlpha = 1; ctx.fillStyle = '#2a1a0e'; ctx.fillRect(0, 290, 1000, 14);
-  ramp(ctx, 304, 436, '#74613f', '#3c2e1b');                   // tiled dado
+  ctx.globalAlpha = 1; ctx.fillStyle = '#4a3320'; ctx.fillRect(0, 290, 1000, 14);
+  ramp(ctx, 304, 436, '#8f7a52', '#6a5335');                   // tiled dado
   ctx.globalAlpha = 0.18; ctx.fillStyle = C.tileTop;
   for (let y = 304; y < 434; y += 22) ctx.fillRect(0, y, 1000, 2);
-  ctx.globalAlpha = 1; ctx.fillStyle = '#2e2415';
+  ctx.globalAlpha = 1; ctx.fillStyle = '#4a3822';
   for (let y = 304, r = 0; y < 434; y += 22, r++)
     for (let x = r % 2 ? -28 : 0; x < 1000; x += 56) ctx.fillRect(x + 28, y, 2, 20);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, 304, 1000, 10);
+  ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, 304, 1000, 10);
 }
 
 // --- window: night sky, moon, dark rooftops, cross muntins, curtain each side
@@ -85,7 +85,7 @@ function paintWindow(ctx, o, k) {
   fillRR(ctx, x, y, w, h, 2, C.wood);
   ramp(ctx, y + 6, y + h - 6, skyUp ? '#4a5c94' : C.skyLt, skyUp ? '#1f2b4c' : C.sky, x + 7, x + w - 7);
   ctx.save(); ctx.beginPath(); ctx.rect(x + 7, y + 7, w - 14, h - 14); ctx.clip();
-  ctx.fillStyle = '#1b1410';                                   // rooftops
+  ctx.fillStyle = '#2a2018';                                   // rooftops
   ctx.beginPath(); ctx.moveTo(x, y + 132); ctx.lineTo(x + 44, y + 104); ctx.lineTo(x + 90, y + 132);
   ctx.lineTo(x + 90, y + h); ctx.lineTo(x, y + h); ctx.fill();
   ctx.beginPath(); ctx.moveTo(x + 96, y + 150); ctx.lineTo(x + 144, y + 118); ctx.lineTo(x + 194, y + 150);
@@ -130,14 +130,14 @@ function paintTally(ctx, o, k) {
 function paintOven(ctx, o, k) {
   const [x, y, w, h] = RECTS.oven, out = k.has('lit') || k.has('recolour');
   const cx = x + w / 2, mx = x + 14, mw = w - 28;
-  fillRR(ctx, x + 106, y, 88, 76, 3, '#6f3a24');                   // chimney breast
-  fillRR(ctx, x + 100, y - 2, 100, 10, 3, '#4a2415');
+  fillRR(ctx, x + 106, y, 88, 76, 3, '#8a4a2c');                   // chimney breast
+  fillRR(ctx, x + 100, y - 2, 100, 10, 3, '#6a3a20');
   ctx.save(); ctx.beginPath();                                     // brick mass
   ctx.moveTo(mx, y + h); ctx.lineTo(mx, y + 160);
   ctx.ellipse(cx, y + 160, mw / 2, 120, 0, Math.PI, 0);
   ctx.lineTo(mx + mw, y + h); ctx.closePath(); ctx.clip();
-  ramp(ctx, y + 30, y + h, '#8f5233', '#5e331f');
-  ctx.strokeStyle = 'rgba(26,14,8,0.45)'; ctx.lineWidth = 2;
+  ramp(ctx, y + 30, y + h, '#a4633d', '#7a4a2c');
+  ctx.strokeStyle = 'rgba(70,42,24,0.35)'; ctx.lineWidth = 2;
   for (let r = 0; r < 8; r++) {
     const yy = y + 34 + r * 24, off = r % 2 ? 18 : 0;
     ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke();
@@ -167,7 +167,7 @@ function paintOven(ctx, o, k) {
     }
   }
   ctx.restore();
-  ctx.fillStyle = 'rgba(30,16,8,0.4)'; ctx.fillRect(mx, y + h - 12, mw, 12);
+  ctx.fillStyle = 'rgba(40,24,12,0.28)'; ctx.fillRect(mx, y + h - 12, mw, 12);
   ctx.restore();
   fillRR(ctx, cx - 52, y + 92, 104, 28, 5, C.brass);              // brass plate
   fillRR(ctx, cx - 48, y + 96, 96, 20, 3, C.brassDk);
@@ -213,13 +213,13 @@ function paintLamp(ctx, o, k) {
   ctx.beginPath(); ctx.ellipse(cx - 8, y + 140, 4, 9, 0.2, 0, 6.284); ctx.fill(); ctx.globalAlpha = 1;
 }
 
-// --- table: dark work table in slight perspective, lighter top edge
+// --- table: warm work table in slight perspective, pale lit top edge
 function paintTable(ctx) {
   const g = ctx.createLinearGradient(0, 400, 0, 444);
-  g.addColorStop(0, 'rgba(20,10,6,0)'); g.addColorStop(1, 'rgba(20,10,6,0.45)');
+  g.addColorStop(0, 'rgba(20,10,6,0)'); g.addColorStop(1, 'rgba(20,10,6,0.22)');
   ctx.fillStyle = g; ctx.fillRect(0, 400, ART.w, 44);                  // contact shadow
   const top = ctx.createLinearGradient(0, 436, 0, 700);
-  top.addColorStop(0, '#4c3422'); top.addColorStop(1, '#231507');
+  top.addColorStop(0, '#a87c54'); top.addColorStop(1, '#805e3c');
   ctx.beginPath(); ctx.moveTo(0, 446); ctx.lineTo(40, 436);            // slight perspective
   ctx.lineTo(960, 436); ctx.lineTo(1000, 446);
   ctx.lineTo(1000, 700); ctx.lineTo(0, 700); ctx.closePath();
@@ -230,10 +230,11 @@ function paintTable(ctx) {
   }
   ctx.strokeStyle = 'rgba(224,187,132,0.08)';
   for (const yy of [492, 552, 624]) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(1000, yy); ctx.stroke(); }
-  ctx.strokeStyle = '#9a7047'; ctx.lineWidth = 7;
+  ctx.strokeStyle = '#d9b585'; ctx.lineWidth = 7;
   ctx.beginPath(); ctx.moveTo(40, 438); ctx.lineTo(960, 438); ctx.stroke();  // lit top edge
-  ctx.strokeStyle = 'rgba(255,214,150,0.32)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255,224,170,0.45)'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(40, 433); ctx.lineTo(960, 433); ctx.stroke();
+  ctx.fillStyle = 'rgba(232,204,162,0.55)'; ctx.fillRect(0, 684, ART.w, 16);  // pale front edge
 }
 
 // --- jug: pale milk jug, spout one side, handle the other
@@ -393,8 +394,8 @@ function paintPin(ctx, o) {
   const [x, y, w, h] = RECTS.pin;
   ground(ctx, o.x + x + w / 2, o.y + y + h - 8, 60, 8);
   tilt(ctx, o.x, o.y, x + w / 2, y + h / 2, -0.06, g => {
-    fillRR(g, x + 2, y + 20, 24, 17, 4, '#3a2a1a');                    // dark handles
-    fillRR(g, x + w - 26, y + 20, 24, 17, 4, '#3a2a1a');
+    fillRR(g, x + 2, y + 20, 24, 17, 4, '#6a4a2c');                    // dark handles
+    fillRR(g, x + w - 26, y + 20, 24, 17, 4, '#6a4a2c');
     fillRR(g, x + 22, y + 16, w - 44, 25, 11, '#c9a878');              // barrel
     g.fillStyle = 'rgba(255,246,220,0.45)'; g.fillRect(x + 34, y + 20, w - 68, 4);
     g.fillStyle = 'rgba(70,40,20,0.22)'; g.fillRect(x + 34, y + 36, w - 68, 4);
@@ -526,7 +527,7 @@ function paintKnife(ctx, o, k) {
       c.lineTo(x + 52, by); c.closePath(); c.fill();
       c.fillStyle = 'rgba(60,70,70,0.35)';
       for (let i = 0; i < 5; i++) c.fillRect(x + 62 + i * 14, by + 1, 6, 2);
-      fillRR(c, x + 4, by - 10, 44, 17, 8, '#3a2a1a');                   // dark wood handle
+      fillRR(c, x + 4, by - 10, 44, 17, 8, '#6a4a2c');                   // dark wood handle
       c.fillStyle = C.brass; c.fillRect(x + 42, by - 11, 5, 19);
     });
   });
@@ -560,8 +561,8 @@ function paintSpill(ctx, o) {
 
 // --- vignette: a soft vignette at the end
 function paintVignette(ctx) {
-  const g = ctx.createRadialGradient(500, 340, 250, 500, 340, 640);
-  g.addColorStop(0, 'rgba(20,10,6,0)'); g.addColorStop(1, 'rgba(16,8,4,0.62)');
+  const g = ctx.createRadialGradient(500, 340, 430, 500, 340, 720);
+  g.addColorStop(0, 'rgba(20,10,6,0)'); g.addColorStop(1, 'rgba(20,10,6,0.18)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, ART.w, ART.h);
 }
 
@@ -611,8 +612,8 @@ export function paintBakehouse(ctx, deltas = {}, isB = false, light = null) {
   if (light) {
     const g = ctx.createLinearGradient(0, 0, 0, ART.h);
     g.addColorStop(0, light.top); g.addColorStop(1, light.bottom);
-    ctx.save(); ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = typeof light.alpha === 'number' ? light.alpha : 1;
+    ctx.save(); ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = typeof light.alpha === 'number' ? Math.min(0.18, light.alpha * 0.55) : 0.15;
     ctx.fillStyle = g; ctx.fillRect(0, 0, ART.w, ART.h); ctx.restore();
   }
   ctx.restore();
