@@ -1,150 +1,216 @@
-// The slips between the two photographs. Six kinds of change, each with its own name for the ledger:
-// a thing taken away, a thing repainted, a thing moved, a thing grown, a thing tilted, and a thing
-// swapped for another. A slip keeps the box you click, on either plate, and the box is sized from
-// where the thing really stands, so the ring lands on the change and not beside it.
+// The slips between the two photographs of one bench: six kinds of change, the click box each one
+// leaves on both plates, and the pass that hides a seeded handful of them in the second plate.
 
-import { NOON } from './palette.js';
 import { paintsFor } from './props.js';
 import { shuffled } from './rng.js';
 
+const SCENE_W = 480;
+const SCENE_H = 360;
+const PAD = 3;
+
+// The labels feed the ledger's narrow cell (102px at 15px bold on the widest fallback face), so each
+// is kept short enough to draw at full size: the old "Moved along" and "Swapped out" were 6-8% over
+// the band and the ledger shrank them to 14px and 13.5px beside their 15px neighbours.
 export const KINDS = {
-  gone: { label: 'Taken away', pen: '#c0492f' },
-  recolour: { label: 'Repainted', pen: '#2f6f6a' },
-  moved: { label: 'Moved along', pen: '#8a5cc0' },
-  resized: { label: 'Grown', pen: '#b07a1e' },
-  leaned: { label: 'Tipped over', pen: '#2f5896' },
-  swapped: { label: 'Swapped out', pen: '#a83260' },
+  gone: { label: 'Removed', pen: '#b2452c' },
+  recolour: { label: 'Repainted', pen: '#2c6e68' },
+  moved: { label: 'Shifted', pen: '#7d54b8' },
+  resized: { label: 'Grown', pen: '#a8731a' },
+  leaned: { label: 'Tilted', pen: '#2b548e' },
+  swapped: { label: 'Swapped', pen: '#a02c5a' },
 };
 
-/** The one-word name of a kind, for the ledger where a narrow cell must still read at a glance. */
-export const SHORT = {
-  gone: 'gone',
-  recolour: 'paint',
-  moved: 'move',
-  resized: 'grow',
-  leaned: 'tilt',
-  swapped: 'swap',
-};
+/** The one-word form of each kind, for the ledger's narrow cell. */
+export const SHORT = { gone: 'gone', recolour: 'paint', moved: 'move', resized: 'grow', leaned: 'tilt', swapped: 'swap' };
 
-const LADDER = ['gone', 'recolour', 'moved', 'resized', 'leaned', 'swapped', 'recolour', 'moved', 'gone', 'resized', 'leaned', 'swapped'];
+const LADDER = Object.keys(KINDS);
 
-/** The share of a box's height below its centre where its foot rests; a lean pivots there. */
-const FOOT_SHARE = 0.6;
+/** Where a painter puts the foot, as a share of the box height below the centre: a lean pivots there. */
+const FEET = { basket: 0.33, cage: 0.15, lantern: 0.29 };
+const footOf = (kind) => FEET[kind] ?? 0.6;
 
-/** The box a thing occupies, in scene pixels, used to place its ring and to hit-test a click. */
-export function boxOf(prop) {
-  return {
-    x: prop.x - prop.w * 0.5,
-    y: prop.y - prop.h * 0.5,
-    w: prop.w,
-    h: prop.h,
-  };
+/** A paint of one hue as hex, so the painters' own shading of it still works. */
+function paintedHex(hue, sat, light) {
+  const h = ((((hue % 360) + 360) % 360) / 60) % 6;
+  const c = (1 - Math.abs(2 * light - 1)) * sat;
+  const x = c * (1 - Math.abs((h % 2) - 1));
+  const m = light - c / 2;
+  const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h)];
+  return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 
-function padBox(box, padX, padY) {
-  return { x: box.x - padX, y: box.y - padY, w: box.w + padX * 2, h: box.h + padY * 2 };
-}
-
-/** A copy of a prop with the change applied, and the box the reader must click. */
-function slipFor(type, prop, built, count) {
-  const base = boxOf(prop);
-  switch (type) {
-    case 'gone':
-      return { type, prop, shown: prop, box: padBox(base, 3, 3) };
-    case 'recolour': {
-      const hue = (prop.hue + 150 + count * 17) % 360;
-      const shown = { ...prop, c1: `hsl(${hue} 58% 46%)`, c2: `hsl(${hue} 58% 32%)`, c3: prop.c3 === NOON.leafB ? NOON.leafA : prop.c3 };
-      return { type, prop, shown, box: padBox(base, 3, 3) };
-    }
-    case 'moved': {
-      const dx = prop.place === 'bench' ? 26 + (count % 3) * 6 : 20;
-      const shown = { ...prop, x: prop.x + dx };
-      // The ring spans the path, from where the thing stood to where it stands now.
-      return { type, prop, shown, box: padBox({ ...boxOf(shown), w: base.w + dx }, 2, 3) };
-    }
-    case 'resized': {
-      const scale = prop.w < 70 ? 1.34 : 1.22;
-      // Grows about its foot, so it still stands on the bench rather than sinking through it.
-      const footShift = (prop.h * scale - prop.h) * FOOT_SHARE;
-      const shown = { ...prop, scale, y: prop.y - footShift };
-      return { type, prop, shown, box: padBox({ x: prop.x - prop.w * scale * 0.5, y: prop.y - footShift - prop.h * scale * 0.5, w: prop.w * scale, h: prop.h * scale }, 3, 3) };
-    }
-    case 'leaned': {
-      const angle = (count % 2 === 0 ? 1 : -1) * 0.27;
-      const shown = { ...prop, angle };
-      // The top of a leaned thing swings out to one side, so its box takes that in.
-      const swing = Math.sin(Math.abs(angle)) * prop.h;
-      const cx = prop.x + (angle > 0 ? swing * 0.5 : -swing * 0.5);
-      return { type, prop, shown, box: padBox({ x: cx - prop.w * 0.5, y: prop.y - prop.h * 0.5, w: prop.w + swing * 0.4, h: prop.h }, 3, 3) };
-    }
-    case 'swapped': {
-      // The thing is not itself any more: another thing of the bench stands in its place, smaller,
-      // so the change reads as a substitution rather than as growth.
-      const others = built.set.bench.filter((kind) => kind !== prop.kind);
-      const kind = others[count % Math.max(1, others.length)] ?? prop.kind;
-      const shown = {
-        ...prop,
-        ...paintsFor(kind, prop.hue + 40),
-        kind,
-        x: prop.x,
-        y: prop.y - 4,
-        w: prop.w * 0.66,
-        h: prop.h * 0.82,
-        hue: (prop.hue + 40) % 360,
-        scale: 1,
-      };
-      return { type, prop, shown, box: padBox({ x: prop.x - prop.w * 0.36, y: prop.y - prop.h * 0.46, w: prop.w * 0.72, h: prop.h * 0.92 }, 2, 2) };
-    }
-    default:
-      return { type: 'recolour', prop, shown: prop, box: base };
+/** The repainted copy of a thing: its own paints at a new hue, or a body repaint if the thing's
+ *  painter takes no hue into its body (its clay, straw, brass or cloth comes out the same). */
+function repainted(prop, hue) {
+  const shown = { ...prop, hue, ...paintsFor(prop.kind, hue) };
+  if (shown.c1 === prop.c1 && shown.c2 === prop.c2 && shown.c3 === prop.c3) {
+    shown.c1 = paintedHex(hue, 0.58, 0.46);
+    shown.c2 = paintedHex(hue, 0.58, 0.3);
   }
+  return shown;
+}
+
+/** The box a thing stands in, in scene pixels. */
+export function boxOf(prop) {
+  return { x: prop.x - prop.w / 2, y: prop.y - prop.h / 2, w: prop.w, h: prop.h };
+}
+
+/** Keeps a click box inside the plate, whatever a change did to the thing it holds. */
+function onPlate(box) {
+  const x = Math.min(Math.max(0, box.x), SCENE_W - 6);
+  const y = Math.min(Math.max(0, box.y), SCENE_H - 6);
+  return { x, y, w: Math.max(6, Math.min(SCENE_W, box.x + box.w) - x), h: Math.max(6, Math.min(SCENE_H, box.y + box.h) - y) };
+}
+
+const padded = (box, pad = PAD) => onPlate({ x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 });
+
+/** One maker per kind: the copy the second plate paints, and the box the reader must click. */
+const MAKERS = {
+  gone: (prop) => ({ shown: { ...prop }, box: padded(boxOf(prop)) }),
+
+  recolour: (prop, set, index) => ({ shown: repainted(prop, prop.hue + 145 + index * 19), box: padded(boxOf(prop)) }),
+
+  moved: (prop, set, index) => {
+    const want = 24 + (index % 3) * 6;
+    const right = SCENE_W - 2 - (prop.x + prop.w / 2);
+    const left = prop.x - prop.w / 2 - 2;
+    // No room to shift a thing clear of its old place: the sweep draws another kind instead.
+    if (right < want && left < want) return null;
+    const shown = { ...prop, x: prop.x + (right >= want ? want : -want) };
+    // The ring spans the path: from where the thing stood to where it stands now.
+    const x = Math.min(prop.x, shown.x) - prop.w / 2 - 2;
+    const box = { x, y: prop.y - prop.h / 2 - 2, w: prop.w + want + 4, h: prop.h + 4 };
+    return { shown, box };
+  },
+
+  resized: (prop, set, index) => {
+    const scale = prop.w < 66 ? 1.34 : 1.22;
+    // Grown about the foot, so a bigger thing still stands on its bench instead of sinking through it.
+    const y = prop.y - prop.h * (scale - 1) * footOf(prop.kind);
+    const w = prop.w * scale;
+    const h = prop.h * scale;
+    return { shown: { ...prop, scale, y }, box: padded({ x: prop.x - w / 2, y: y - h / 2, w, h }) };
+  },
+
+  leaned: (prop, set, index) => {
+    const angle = (index % 2 === 0 ? 1 : -1) * 0.26;
+    // A thing leans about its foot, so its top swings one way and its near corner the other: the box
+    // takes in both swings, which is what makes the tilt visible.
+    const swing = Math.sin(Math.abs(angle));
+    const foot = footOf(prop.kind);
+    const up = swing * prop.h * (0.5 + foot);
+    const down = swing * prop.h * Math.max(0, foot - 0.5);
+    const base = boxOf(prop);
+    const box = { x: base.x - (angle > 0 ? down : up), y: base.y, w: base.w + up + down, h: base.h };
+    return { shown: { ...prop, angle }, box: padded(box) };
+  },
+
+  swapped: (prop, set, index) => {
+    const others = set.bench.filter((kind) => kind !== prop.kind);
+    const kind = others[index % others.length] ?? prop.kind;
+    const hue = prop.hue + 35;
+    // The substitute takes the old thing's whole box and keeps its foot line, so a cage in a pot's
+    // place still stands on the bench, and the ring covers the change on both plates.
+    const y = prop.y + prop.h * (footOf(prop.kind) - footOf(kind));
+    return { shown: { ...prop, ...paintsFor(kind, hue), kind, hue, y, angle: 0, scale: 1 }, box: padded({ ...boxOf(prop), y: y - prop.h / 2 }) };
+  },
+};
+
+/** One change on one thing: its kind, the thing it changed, the plate's copy, the click box, and the
+ *  mark the frame sets once the reader has found it. */
+function slipFor(type, prop, set, index) {
+  const made = MAKERS[type](prop, set, index);
+  return made ? { type, prop, shown: made.shown, box: onPlate(made.box), found: false } : null;
+}
+
+/** The kinds this sweep may draw for a thing, from the count already set: the sweep mixes the kinds,
+ *  and a thing with no room for one change can still take the next in the ladder. No swap on a shelf. */
+function kindsFor(ladder, plain, prop, set, start) {
+  const list = prop.place === 'shelf' || !set.bench.some((kind) => kind !== prop.kind) ? plain : ladder;
+  return list.map((_, i) => list[(start + i) % list.length]);
+}
+
+/** How far apart two boxes lie: positive is clear, negative is how much they overlap. */
+function clearance(a, b) {
+  const dx = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+  const dy = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
+  return Math.max(dx, dy);
+}
+
+/** The smallest gap a box has against every slip of the sweep but the one it replaces. */
+function crowding(box, slips, skip) {
+  let room = Infinity;
+  for (const slip of slips) if (slip !== skip) room = Math.min(room, clearance(box, slip.box));
+  return room;
+}
+
+/** One try at the count: a shuffled walk of the props, each slip kept clear of the ones already set. */
+function gather(props, ladder, plain, set, rng, count, gap) {
+  const slips = [];
+  for (const prop of shuffled(rng, props)) {
+    if (slips.length >= count) break;
+    for (const type of kindsFor(ladder, plain, prop, set, slips.length)) {
+      const slip = slipFor(type, prop, set, slips.length);
+      if (!slip || slips.some((other) => clearance(other.box, slip.box) < gap)) continue;
+      slips.push(slip);
+      break;
+    }
+  }
+  return slips;
 }
 
 /**
- * Makes the second plate: the same props with `count` slips applied, no two on the same thing and
- * none so close together that one click could be meant for both. The gap between slips starts wide
- * and tightens only when the bench is too crowded to fill the count at that spacing.
+ * The last resort, so the count is always met: a walk of the things still free with the gap opened
+ * wide enough to accept every change it meets. Six walks are tried and the one whose new slips stand
+ * furthest apart is kept, so even a crowded plate keeps its final marks apart.
  */
-export function makePass(built, set, rng, count) {
-  const kinds = shuffled(rng, LADDER);
-  for (const gap of [18, 12, 6, 0]) {
-    const pool = shuffled(rng, built.props);
-    const byProp = new Map();
-    const picked = [];
-    for (const prop of pool) {
-      if (picked.length >= count) break;
-      // Nothing is swapped on a crowded shelf, where a substitute would have nowhere to stand.
-      let type = null;
-      for (let k = 0; k < kinds.length; k += 1) {
-        const candidate = kinds[(picked.length + k) % kinds.length];
-        if (candidate === 'swapped' && prop.place === 'shelf') continue;
-        type = candidate;
-        break;
-      }
-      if (!type) continue;
-      const slip = slipFor(type, prop, built, picked.length);
-      if (picked.some((other) => overlap(other.box, slip.box, gap))) continue;
-      picked.push(slip);
-      byProp.set(prop, slip);
+function fill(built, ladder, plain, set, rng, want, taken) {
+  let best = null;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const free = built.props.filter((prop) => !taken.some((slip) => slip.prop === prop));
+    const slips = taken.concat(gather(free, ladder, plain, set, rng, want - taken.length, -Infinity));
+    // Only a slip that is new to this walk tells the walks apart; the taken slips are the same in
+    // each, so counting those would flatten every walk to one fixed number.
+    let room = Infinity;
+    for (const slip of slips.slice(taken.length)) room = Math.min(room, crowding(slip.box, slips, slip));
+    if (!best || room > best.room) best = { slips, room };
+  }
+  // A crowded plate would otherwise take the first kind of the ladder over and over: the kinds the
+  // sweep has used least are handed out first, but only where a change keeps its box as clear as the
+  // old one was, so the reader still gets several kinds and no two marks crowd each other.
+  const used = new Map();
+  for (const slip of best.slips) used.set(slip.type, (used.get(slip.type) ?? 0) + 1);
+  for (const slip of best.slips) {
+    if (used.get(slip.type) < 2) continue;
+    for (const type of kindsFor(ladder, plain, slip.prop, set, 0)) {
+      if ((used.get(type) ?? 0) >= used.get(slip.type)) continue;
+      const swap = slipFor(type, slip.prop, set, 0);
+      if (!swap || crowding(swap.box, best.slips, slip) < crowding(slip.box, best.slips, slip)) continue;
+      used.set(slip.type, used.get(slip.type) - 1);
+      used.set(type, (used.get(type) ?? 0) + 1);
+      Object.assign(slip, swap);
+      break;
     }
-    if (picked.length >= count) return { byProp, extra: [], slips: picked };
   }
-  // A bench with too few things on it for the count: the last resort still fills the sweep.
-  const byProp = new Map();
-  const picked = [];
-  for (const prop of built.props) {
-    if (picked.length >= count) break;
-    const candidate = kinds[picked.length % kinds.length];
-    const type = candidate === 'swapped' && prop.place === 'shelf' ? 'recolour' : candidate;
-    const slip = slipFor(type, prop, built, picked.length);
-    picked.push(slip);
-    byProp.set(prop, slip);
-  }
-  return { byProp, extra: [], slips: picked };
+  return best.slips;
 }
 
-function overlap(a, b, gap) {
-  return !(a.x + a.w + gap < b.x || b.x + b.w + gap < a.x || a.y + a.h + gap < b.y || b.y + b.h + gap < a.y);
+/**
+ * Makes the second plate: `count` things changed, no two of them the same thing, none so close to
+ * another that a click could be meant for both. The gap starts wide and narrows only when the
+ * bench is too crowded to fill the count at that spacing.
+ */
+export function makePass(built, set, rng, count) {
+  const want = Math.max(0, Math.floor(count));
+  const ladder = shuffled(rng, LADDER);
+  const plain = ladder.filter((type) => type !== 'swapped');
+  let slips = [];
+  for (const gap of [26, 18, 12, 7, 3, 0]) {
+    slips = gather(built.props, ladder, plain, set, rng, want, gap);
+    if (slips.length >= want) break;
+  }
+  if (slips.length < want) slips = fill(built, ladder, plain, set, rng, want, slips);
+  return { byProp: new Map(slips.map((slip) => [slip.prop, slip])), extra: [], slips };
 }
 
 /** The slip a click in scene pixels lands on, or null. The smallest box wins, so a small thing in
@@ -160,17 +226,16 @@ export function slipAt(plate, x, y) {
   return best;
 }
 
-/** A hint is the unfound slip nearest a point, so a nudge always lands somewhere useful. */
+/** The unfound slip nearest a point, so a hint always lands somewhere useful. */
 export function nearestUnfound(plate, x, y) {
   let best = null;
   let bestDist = Infinity;
   for (const slip of plate.slips) {
     if (slip.found) continue;
-    const cx = slip.box.x + slip.box.w / 2;
-    const cy = slip.box.y + slip.box.h / 2;
-    const dist = (cx - x) ** 2 + (cy - y) ** 2;
-    if (dist < bestDist) {
-      bestDist = dist;
+    const dx = slip.box.x + slip.box.w / 2 - x;
+    const dy = slip.box.y + slip.box.h / 2 - y;
+    if (dx * dx + dy * dy < bestDist) {
+      bestDist = dx * dx + dy * dy;
       best = slip;
     }
   }

@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 const root: string = resolve(fileURLToPath(new URL('./game', import.meta.url)));
 
-const flag = process.argv.indexOf('--port');
-const asked = flag === -1 ? 8080 : Number(process.argv[flag + 1]);
+const flag: number = process.argv.indexOf('--port');
+const asked: number = flag === -1 ? 8080 : Number(process.argv[flag + 1]);
 const port: number = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
 
 const TYPES: Record<string, string> = {

@@ -1,64 +1,50 @@
-<!DOCTYPE html>
+<!doctype html>
+<!-- The Twin Glasshouse: one 1024x640 canvas, scaled to the window; all art and sound are generated. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Twin Glasshouse — spot the difference</title>
+<title>The Twin Glasshouse</title>
 <style>
-  html, body {
-    margin: 0;
-    height: 100%;
-    background: #241f18;
-    overflow: hidden;
-  }
-  body {
-    font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
-    color: #fbf6e6;
-  }
-  #stage {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 1024px;
-    height: 640px;
-    transform-origin: 0 0;
-    border-radius: 10px;
-    overflow: hidden;
-    box-shadow: 0 26px 90px rgba(0, 0, 0, 0.6);
-  }
+  html, body { height: 100%; margin: 0; background: #241f18; }
+  /* The stage is always 1024x640 and is scaled as a whole, so the board never reflows. */
+  body { overflow: hidden; display: grid; place-items: center; }
+  #stage { position: relative; width: 1024px; height: 640px; transform-origin: center center; }
   #board {
-    display: block;
-    width: 1024px;
-    height: 640px;
-    cursor: default;
-    touch-action: none;
+    display: block; width: 1024px; height: 640px;
+    border-radius: 12px; box-shadow: 0 26px 70px rgba(0, 0, 0, .55);
   }
-  #live {
-    position: absolute;
-    left: -10000px;
-    top: 0;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
+  /* Readable to a screen reader, invisible on the board. */
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+    white-space: nowrap; border: 0;
   }
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="board" width="1024" height="640" aria-label="The Twin Glasshouse: two photographs of one glasshouse bench, ten minutes apart, with the slips between them"></canvas></div>
-<p id="live" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
+<div id="stage">
+  <canvas id="board" width="1024" height="640" role="img"
+    aria-label="The Twin Glasshouse: two photographs of one glasshouse bench, ten minutes apart. Spot the differences."></canvas>
+  <p id="live" class="sr-only" aria-live="polite"></p>
+</div>
+<noscript>The Twin Glasshouse needs JavaScript: the whole bench is drawn on a canvas.</noscript>
+
 <script>
-  (function fit() {
-    const stage = document.getElementById('stage');
-    const place = () => {
-      const scale = Math.min(window.innerWidth / 1024, window.innerHeight / 640);
-      const x = Math.round((window.innerWidth - 1024 * scale) / 2);
-      const y = Math.round((window.innerHeight - 640 * scale) / 2);
-      stage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-    };
-    window.addEventListener('resize', place);
-    place();
+  // Fit the fixed-size stage to whatever window we get; called once and on every resize.
+  (function () {
+    var stage = document.getElementById('stage');
+    function fit() {
+      var pad = 28;
+      var scale = Math.min((window.innerWidth - pad) / 1024, (window.innerHeight - pad) / 640);
+      scale = Math.max(0.35, Math.min(scale, 1.35));
+      stage.style.transform = 'scale(' + scale + ')';
+    }
+    window.addEventListener('resize', fit);
+    fit();
   })();
 </script>
+
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>
