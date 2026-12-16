@@ -1,287 +1,287 @@
-// session.js — the rules of the plate room and nothing about drawing them: the
-// dawn meter, the click that marks a slip, the casebook, the score and the
-// streak, the hint and the blink, holding the plates, and the two endings.
-// Pure enough to run in Node with no canvas, which is how its test runs.
+// session.js — the rules of the plate room, with no drawing and no DOM.
+// A session owns the dawn clock, the three plates, the finds, the hint and the
+// blink, the hold, the score and the casebook; main.js feeds it input and time
+// and hud.js draws whatever it says. That split is what lets a test play a
+// whole night without a browser, and what lets shots.js stage a shot by playing
+// the real rules forward from a fresh session.
 
 import { PLATES, TOTAL_SLIPS } from './content.js';
 
 export const START_SECONDS = 120;
-export const PLATE_BONUS = 20;
-export const METER_MAX = 140;
-export const MISS_COST = 4;
+export const PLATE_BONUS_SECONDS = 20;
+export const MISS_PENALTY = 4;
 export const HINT_COST = 8;
+export const HINT_LIMIT = 3;
 export const HINT_SECONDS = 5;
-export const HINTS_PER_RUN = 3;
 export const BLINK_COST = 2;
 export const BLINK_SECONDS = 1.4;
+export const FIND_POINTS = 100;
 export const STREAK_STEP = 25;
 
-const noop = () => {};
+export const PHASES = {
+  TITLE: 'title',
+  HUNT: 'hunt',
+  CLEARED: 'cleared',
+  HELD: 'held',
+  WON: 'won',
+  DAWN: 'dawn',
+};
 
-export function createSession(hooks = {}) {
-  const sound = {
-    bell: hooks.bell || noop,
-    knock: hooks.knock || noop,
-    flick: hooks.flick || noop,
-    chime: hooks.chime || noop,
-    fall: hooks.fall || noop,
+function freshPlate(plate) {
+  return {
+    index: plate.index,
+    found: new Set(),
+    order: [],
   };
+}
 
-  const state = {
-    phase: 'title',
-    plateIndex: 0,
-    found: PLATES.map(() => []),
-    cleared: PLATES.map(() => false),
-    marks: [],
-    bursts: [],
-    misses: [],
-    casebook: [],
-    named: 0,
+export function createSession() {
+  return {
+    phase: PHASES.TITLE,
+    plate: 0,
+    plates: PLATES.map((plate, index) => ({ ...freshPlate(plate), index })),
+    seconds: START_SECONDS,
+    elapsed: 0,
     score: 0,
     streak: 0,
     bestStreak: 0,
-    missesTaken: 0,
-    hintsLeft: HINTS_PER_RUN,
-    blinksUsed: 0,
-    secondsLeft: START_SECONDS,
-    secondsMax: METER_MAX,
-    time: 0,
-    held: false,
+    hintsLeft: HINT_LIMIT,
+    hintsUsed: 0,
+    blinks: 0,
+    misses: 0,
+    casebook: [],
+    burst: null,
     hint: null,
-    hintUntil: 0,
     blinkUntil: 0,
-    band: { kind: 'idle', until: 0, plate: 0 },
-    dawn: false,
-    justCleared: false,
+    missMark: null,
+    ticker: 0,
+    clearedCount: 0,
+    foundTotal: 0,
+    endedBy: null,
   };
+}
 
-  const plate = () => PLATES[state.plateIndex];
+export function slipsOf(session) {
+  return PLATES[session.plate].slips;
+}
 
-  function say(text) {
-    if (typeof hooks.say === 'function') hooks.say(text);
+export function foundSet(session) {
+  return session.plates[session.plate].found;
+}
+
+export function slipsLeft(session) {
+  return slipsOf(session).length - foundSet(session).size;
+}
+
+export function namedTotal(session) {
+  return session.foundTotal;
+}
+
+export function plateCleared(session, index = session.plate) {
+  return session.plates[index].found.size === PLATES[index].slips.length;
+}
+
+export function allCleared(session) {
+  return session.plates.every((plate, index) => plate.found.size === PLATES[index].slips.length);
+}
+
+/** The clock only runs while the player is actually hunting. */
+export function clockRunning(session) {
+  return session.phase === PHASES.HUNT || session.phase === PHASES.CLEARED;
+}
+
+export function begin(session) {
+  if (session.phase !== PHASES.TITLE) return false;
+  session.phase = PHASES.HUNT;
+  return true;
+}
+
+function addCasebook(session, slip) {
+  session.casebook.unshift({
+    key: slip.key,
+    name: slip.name,
+    kind: slip.kind,
+    number: session.foundTotal,
+    plate: session.plate,
+    at: session.elapsed,
+  });
+  if (session.casebook.length > 6) session.casebook.length = 6;
+}
+
+function clearPlate(session) {
+  const plate = session.plates[session.plate];
+  plate.order = slipsOf(session).map((slip) => slip.key);
+  session.clearedCount += 1;
+  session.seconds += PLATE_BONUS_SECONDS;
+  session.hint = null;
+  if (allCleared(session)) {
+    session.phase = PHASES.WON;
+    session.endedBy = 'won';
+    return 'won';
   }
+  session.phase = PHASES.CLEARED;
+  session.ticker = 0;
+  return 'cleared';
+}
 
-  function openBand(kind, until) {
-    state.band = { kind, until, plate: state.plateIndex };
-  }
-
-  function begin() {
-    if (state.phase !== 'title') return;
-    state.phase = 'hunt';
-    openBand('start', state.time + 3.5);
-    say('Plate I. Seven slips between the prints.');
-  }
-
-  function restart() {
-    state.phase = 'title';
-    state.plateIndex = 0;
-    state.found = PLATES.map(() => []);
-    state.cleared = PLATES.map(() => false);
-    state.marks = [];
-    state.bursts = [];
-    state.misses = [];
-    state.casebook = [];
-    state.named = 0;
-    state.score = 0;
-    state.streak = 0;
-    state.bestStreak = 0;
-    state.missesTaken = 0;
-    state.hintsLeft = HINTS_PER_RUN;
-    state.blinksUsed = 0;
-    state.secondsLeft = START_SECONDS;
-    state.time = 0;
-    state.held = false;
-    state.hint = null;
-    state.hintUntil = 0;
-    state.blinkUntil = 0;
-    state.dawn = false;
-    state.justCleared = false;
-    state.band = { kind: 'idle', until: 0, plate: 0 };
-  }
-
-  function unfound() {
-    return plate().slips.filter((s) => !state.found[state.plateIndex].includes(s.key));
-  }
-
-  function active() {
-    return state.phase === 'hunt' && !state.held;
-  }
-
-  // A click on either print, in that print's own photograph coordinates.
-  function click(x, y, side = 1) {
-    if (!active()) return { hit: false, refused: true };
-    const slips = unfound();
-    let best = null;
-    let bestDist = Infinity;
-    for (const slip of slips) {
-      const d = Math.hypot(x - slip.x, y - slip.y);
-      if (d <= slip.r && d < bestDist) {
-        best = slip;
-        bestDist = d;
-      }
-    }
-    if (!best) {
-      state.secondsLeft = Math.max(0, state.secondsLeft - MISS_COST);
-      state.streak = 0;
-      state.missesTaken += 1;
-      state.misses.push({ x, y, side, until: state.time + 0.7 });
-      sound.knock();
-      say(`Nothing there. Four seconds gone. ${Math.ceil(state.secondsLeft)} left.`);
-      checkDawn();
-      return { hit: false, slip: null };
-    }
-    state.found[state.plateIndex].push(best.key);
-    state.streak += 1;
-    state.bestStreak = Math.max(state.bestStreak, state.streak);
-    const points = 100 + STREAK_STEP * (state.streak - 1);
-    state.score += points;
-    state.named += 1;
-    const number = state.named;
-    state.marks.push({
-      key: best.key,
-      plate: state.plateIndex,
-      number,
-      x: best.x,
-      y: best.y,
-      r: best.r,
-      at: state.time,
-    });
-    state.bursts.push({ x: best.x, y: best.y, at: state.time });
-    state.casebook.unshift({
-      number,
-      name: best.name,
-      kind: best.kind,
-      plate: state.plateIndex,
-      points,
-    });
-    if (state.casebook.length > 6) state.casebook.length = 6;
-    sound.bell(state.streak);
-    say(`${number}. ${best.name}. Streak ${state.streak}.`);
-    if (unfound().length === 0) clearPlate();
-    return { hit: true, slip: best, points };
-  }
-
-  function clearPlate() {
-    state.cleared[state.plateIndex] = true;
-    state.streak = 0;
-    sound.chime();
-    if (state.plateIndex >= PLATES.length - 1) {
-      state.phase = 'won';
-      state.named = TOTAL_SLIPS;
-      openBand('won', state.time + 999);
-      say(`All three plates cleared. ${state.score} points.`);
-      return;
-    }
-    state.secondsLeft = Math.min(state.secondsMax, state.secondsLeft + PLATE_BONUS);
-    state.justCleared = true;
-    openBand('cleared', state.time + 4.2);
-    state.hint = null;
-    state.hintUntil = 0;
-    say(`Plate cleared. Twenty seconds more. Press N for the next plate.`);
-  }
-
-  function nextPlate() {
-    if (state.phase === 'title') {
-      begin();
-      return;
-    }
-    if (state.phase !== 'hunt') return;
-    if (!state.cleared[state.plateIndex]) return;
-    state.plateIndex += 1;
-    state.justCleared = false;
-    state.held = false;
-    openBand('start', state.time + 2.2);
-    say(`Plate ${PLATES[state.plateIndex].numeral}. ${unfound().length} slips between the prints.`);
-  }
-
-  function hint() {
-    if (!active()) return { used: false, why: 'busy' };
-    if (state.hintsLeft <= 0) return { used: false, why: 'none' };
-    const slips = unfound();
-    if (slips.length === 0) return { used: false, why: 'clear' };
-    const target = slips[0];
-    state.hintsLeft -= 1;
-    state.secondsLeft = Math.max(0, state.secondsLeft - HINT_COST);
-    state.hint = { key: target.key, x: target.x, y: target.y, r: target.r, plate: state.plateIndex };
-    state.hintUntil = state.time + HINT_SECONDS;
-    sound.flick();
-    say(`Hint: eight seconds gone. Look around ${target.name.toLowerCase()}.`);
-    checkDawn();
-    return { used: true, slip: target };
-  }
-
-  function blink() {
-    if (!active()) return { used: false, why: 'busy' };
-    if (state.blinkUntil > state.time) return { used: false, why: 'already' };
-    state.blinksUsed += 1;
-    state.secondsLeft = Math.max(0, state.secondsLeft - BLINK_COST);
-    state.blinkUntil = state.time + BLINK_SECONDS;
-    sound.flick();
-    say('Two seconds. The right print flickers back for a moment.');
-    checkDawn();
-    return { used: true };
-  }
-
-  function toggleHold() {
-    if (state.phase !== 'hunt') return state.held;
-    state.held = !state.held;
-    state.hint = null;
-    state.hintUntil = 0;
-    say(state.held ? 'Plates held. The dawn meter has stopped.' : 'The hunt goes on.');
-    return state.held;
-  }
-
-  function checkDawn() {
-    if (state.secondsLeft <= 0 && state.phase === 'hunt') {
-      state.secondsLeft = 0;
-      state.phase = 'dawn';
-      state.dawn = true;
-      state.held = false;
-      openBand('dawn', state.time + 999);
-      sound.fall();
-      say(`The dawn came first. ${state.named} of 23 named.`);
+/**
+ * A click on a print, reduced by main.js to the scene's own coordinates.
+ * Either print of the current plate will do: a change may be marked on A or on
+ * B, which is the whole point of a blink comparator casebook. Returns the slip
+ * found, or a miss; a click in any other phase is refused and costs nothing.
+ */
+export function clickScene(session, x, y) {
+  if (session.phase !== PHASES.HUNT) return { hit: null, refused: true };
+  const slips = slipsOf(session);
+  const found = foundSet(session);
+  for (const slip of slips) {
+    if (found.has(slip.key)) continue;
+    const dx = x - slip.x;
+    const dy = y - slip.y;
+    if (dx * dx + dy * dy <= slip.r * slip.r) {
+      found.add(slip.key);
+      session.foundTotal += 1;
+      const points = FIND_POINTS + STREAK_STEP * session.streak;
+      session.score += points;
+      session.streak += 1;
+      session.bestStreak = Math.max(session.bestStreak, session.streak);
+      addCasebook(session, slip);
+      session.burst = { key: slip.key, x: slip.x, y: slip.y, age: 0, points };
+      session.hint = null;
+      const outcome = slipsLeft(session) === 0 ? clearPlate(session) : 'found';
+      return { hit: slip, points, outcome };
     }
   }
-
-  function update(dt) {
-    if (dt <= 0) return;
-    state.time += dt;
-    if (state.phase === 'hunt' && !state.held) {
-      state.secondsLeft = Math.max(0, state.secondsLeft - dt);
-      checkDawn();
-    } else if (state.phase === 'title' || state.phase === 'hunt') {
-      // held: the meter does not move
-    }
-    if (state.justCleared && state.band.kind !== 'cleared' && state.time > state.band.until) {
-      state.justCleared = false;
-    }
-    if (state.hint && state.time > state.hintUntil) state.hint = null;
-    if (state.bursts.length && state.time - state.bursts[0].at > 0.9) state.bursts.shift();
-    while (state.misses.length && state.time > state.misses[0].until) state.misses.shift();
-    if (state.band.kind === 'start' && state.time > state.band.until) state.band.kind = 'idle';
-    if (state.band.kind === 'cleared' && state.time > state.band.until) state.band.kind = 'idle';
+  // Nothing there: the dawn takes four seconds and the streak is gone.
+  session.seconds -= MISS_PENALTY;
+  session.misses += 1;
+  session.streak = 0;
+  session.missMark = { x, y, age: 0 };
+  if (session.seconds <= 0) {
+    session.seconds = 0;
+    session.phase = PHASES.DAWN;
+    session.endedBy = 'dawn';
+    return { hit: null, refused: false, outcome: 'dawn' };
   }
+  return { hit: null, refused: false, outcome: 'miss' };
+}
 
-  // A quiet way in for the ?shot= stager and the tests: set the run to a state.
-  function stage(setup) {
-    setup(state, { clearPlate, openBand });
+/** HINT rings the next unfound slip on both prints for a few seconds. */
+export function hint(session) {
+  if (session.phase !== PHASES.HUNT) return null;
+  if (session.hintsLeft <= 0) return null;
+  const found = foundSet(session);
+  const next = slipsOf(session).find((slip) => !found.has(slip.key));
+  if (!next) return null;
+  session.hintsLeft -= 1;
+  session.hintsUsed += 1;
+  session.seconds = Math.max(0, session.seconds - HINT_COST);
+  session.hint = { key: next.key, x: next.x, y: next.y, r: next.r, until: session.elapsed + HINT_SECONDS };
+  if (session.seconds <= 0) {
+    session.phase = PHASES.DAWN;
+    session.endedBy = 'dawn';
   }
+  return session.hint;
+}
 
+/** BLINK flips print B back to print A for a moment: the comparator. */
+export function blink(session) {
+  if (session.phase !== PHASES.HUNT) return false;
+  session.seconds = Math.max(0, session.seconds - BLINK_COST);
+  session.blinks += 1;
+  session.blinkUntil = session.elapsed + BLINK_SECONDS;
+  if (session.seconds <= 0) {
+    session.phase = PHASES.DAWN;
+    session.endedBy = 'dawn';
+  }
+  return true;
+}
+
+/** P holds the plates: the clock stops and finds are refused. */
+export function toggleHold(session) {
+  if (session.phase === PHASES.HUNT) {
+    session.phase = PHASES.HELD;
+    return true;
+  }
+  if (session.phase === PHASES.HELD) {
+    session.phase = PHASES.HUNT;
+    return true;
+  }
+  return false;
+}
+
+/** N moves on from the cleared-plate card. */
+export function nextPlate(session) {
+  if (session.phase !== PHASES.CLEARED) return false;
+  if (session.plate >= PLATES.length - 1) return false;
+  session.plate += 1;
+  session.phase = PHASES.HUNT;
+  session.ticker = 0;
+  return true;
+}
+
+export function restart(session) {
+  const fresh = createSession();
+  Object.assign(session, fresh);
+  return session;
+}
+
+export function blinking(session) {
+  return session.phase === PHASES.HUNT && session.elapsed < session.blinkUntil;
+}
+
+/**
+ * Advance the session by dt seconds. The dawn clock runs only in the hunt, so
+ * a hold, a cleared card or a title screen never spends the night.
+ */
+export function step(session, dt) {
+  if (session.phase === PHASES.HELD) return { dawn: false };
+  if (!clockRunning(session)) {
+    if (session.phase === PHASES.CLEARED) session.ticker += dt;
+    return { dawn: false };
+  }
+  session.elapsed += dt;
+  session.seconds = Math.max(0, session.seconds - dt);
+  if (session.burst) {
+    session.burst.age += dt;
+    if (session.burst.age > 0.9) session.burst = null;
+  }
+  if (session.missMark) {
+    session.missMark.age += dt;
+    if (session.missMark.age > 0.8) session.missMark = null;
+  }
+  if (session.hint && session.elapsed > session.hint.until) session.hint = null;
+  if (session.seconds <= 0) {
+    session.seconds = 0;
+    session.phase = PHASES.DAWN;
+    session.endedBy = 'dawn';
+    return { dawn: true };
+  }
+  return { dawn: false };
+}
+
+/** Everything a test, a shot or the HUD wants to know, in one plain object. */
+export function snapshot(session) {
   return {
-    state,
-    begin,
-    restart,
-    click,
-    hint,
-    blink,
-    toggleHold,
-    nextPlate,
-    update,
-    stage,
-    unfound,
-    plate,
-    active,
-    blinkOn: () => state.blinkUntil > state.time,
-    hintOn: () => Boolean(state.hint) && state.hintUntil > state.time,
+    phase: session.phase,
+    plate: session.plate,
+    plateName: PLATES[session.plate].name,
+    seconds: Math.round(session.seconds * 10) / 10,
+    score: session.score,
+    streak: session.streak,
+    bestStreak: session.bestStreak,
+    slipsLeft: slipsLeft(session),
+    foundHere: foundSet(session).size,
+    slipsOnPlate: slipsOf(session).length,
+    foundTotal: session.foundTotal,
+    total: TOTAL_SLIPS,
+    hintsLeft: session.hintsLeft,
+    blinks: session.blinks,
+    misses: session.misses,
+    clearedCount: session.clearedCount,
+    casebook: session.casebook.map((entry) => ({ name: entry.name, number: entry.number, plate: entry.plate })),
+    hint: session.hint ? session.hint.key : null,
+    blinking: blinking(session),
+    endedBy: session.endedBy,
   };
 }

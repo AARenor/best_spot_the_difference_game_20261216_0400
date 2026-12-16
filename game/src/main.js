@@ -1,145 +1,181 @@
-// main.js — boot, input and the clock of Second Light. The board is one canvas
-// drawn at its own 1280x800 and scaled by CSS; the pointer and the keys go
-// through the same session the screenshots use, so a shot is a played state.
+// main.js — boot, input and the one loop.
+// It owns the canvas, turns pointer and key events into calls on the session,
+// paints each frame through hud.js, and stages the ?shot= queries by handing
+// them to shots.js. It also exposes window.__state() so a test can play the
+// real game over CDP and read what happened.
 
-import { createSession } from './session.js';
-import { createPrintCache, drawBoard } from './hud.js';
-import { hitPrint, buttonAt, sceneRect } from './layout.js';
-import { stageShot } from './shots.js';
-import { createAudio } from './audio.js';
-import { TOTAL_SLIPS, PLATES } from './content.js';
+import { BOARD_H, BOARD_W, boardToScene, toolAt } from './layout.js';
+import { PLATES, plateForPainting } from './content.js';
+import * as session from './session.js';
+import { drawBoard } from './hud.js';
+import { paintScene } from './scene.js';
+import { stagedSession } from './shots.js';
+import { bell, chime, dawnFall, flick, knock, openAudio } from './audio.js';
 
-const canvas = document.getElementById('plate');
+const STEP = 1 / 60;
+
+const canvas = document.getElementById('board');
+canvas.width = BOARD_W;
+canvas.height = BOARD_H;
 const ctx = canvas.getContext('2d');
-const sayEl = document.getElementById('say');
+
 const params = new URLSearchParams(location.search);
-const seed = Number.parseInt(params.get('seed') || '1', 10) || 1;
 const shot = params.get('shot');
+const seed = Number.parseInt(params.get('seed') ?? '1', 10) || 1;
 
-const audio = createAudio();
+const world = shot ? stagedSession(shot, seed) : session.createSession();
 
-const session = createSession({
-  bell: (streak) => audio.bell(streak),
-  knock: () => audio.knock(),
-  flick: () => audio.flick(),
-  chime: () => audio.chime(),
-  fall: () => audio.fall(),
-  say: (text) => {
-    if (sayEl) sayEl.textContent = text;
-  },
-});
+// Each print of the current plate is painted from that plate's palette, once
+// per plate, and cached: print B passes the slip keys so its branches differ.
+let painted = { plate: -1, canvases: [] };
+function painters() {
+  if (painted.plate !== world.plate) {
+    painted = { plate: world.plate, canvases: buildPrints(world.plate) };
+  }
+  return [
+    (c, t) => drawPrint(c, painted.canvases[0], t),
+    (c, t) => drawPrint(c, painted.canvases[1], t),
+  ];
+}
 
-const prints = createPrintCache();
-let clock = 0;
+function buildPrints(index) {
+  const plate = plateForPainting(index);
+  return [makePrint(plate, false), makePrint(plate, true)];
+}
 
-function boardPoint(event) {
-  const box = canvas.getBoundingClientRect();
+function makePrint(plate, isB) {
+  const off = document.createElement('canvas');
+  off.width = 572;
+  off.height = 510;
+  const octx = off.getContext('2d');
+  paintScene(octx, plate, isB);
+  return off;
+}
+
+function drawPrint(c, source, elapsed) {
+  c.drawImage(source, 0, 0);
+  // A photograph is never perfectly still: an exposure wash, and a flicker on
+  // print B while the blink comparator holds it back to print A.
+  const plate = PLATES[world.plate];
+  c.fillStyle = plate.exposure;
+  c.fillRect(0, 0, 572, 510);
+  if (session.blinking(world) && source === painted.canvases[1]) {
+    c.save();
+    c.globalAlpha = 0.1 + 0.07 * Math.sin(elapsed * 38);
+    c.fillStyle = '#e8eef8';
+    c.fillRect(0, 0, 572, 510);
+    c.restore();
+  }
+  if (elapsed < 0.001) c.globalAlpha = 1;
+}
+
+// --- input -----------------------------------------------------------------
+
+let lastInput = 0;
+
+function toBoard(event) {
+  const rect = canvas.getBoundingClientRect();
   return {
-    x: ((event.clientX - box.left) / box.width) * canvas.width,
-    y: ((event.clientY - box.top) / box.height) * canvas.height,
+    x: ((event.clientX - rect.left) / rect.width) * BOARD_W,
+    y: ((event.clientY - rect.top) / rect.height) * BOARD_H,
   };
 }
 
 function handleClick(point) {
-  audio.open();
-  if (shot) return;
-  if (session.state.phase === 'title') {
-    session.begin();
+  const tool = toolAt(point.x, point.y);
+  if (tool === 'hint') {
+    if (session.hint(world)) flick();
     return;
   }
-  if (session.state.phase === 'won' || session.state.phase === 'dawn') return;
-  const button = buttonAt(point.x, point.y);
-  if (button === 'hint') {
-    session.hint();
+  if (tool === 'blink') {
+    if (session.blink(world)) flick();
     return;
   }
-  if (button === 'blink') {
-    session.blink();
-    return;
-  }
-  const hit = hitPrint(point.x, point.y);
+  const hit = boardToScene(point.x, point.y);
   if (!hit) return;
-  session.click(hit.x, hit.y, hit.side);
+  // Either print answers for the plate: the mark goes on both of them.
+  const result = session.clickScene(world, hit.x, hit.y);
+  if (result.hit) {
+    bell(world.streak);
+    if (result.outcome === 'cleared' || result.outcome === 'won') chime();
+  } else if (!result.refused) {
+    knock();
+    if (result.outcome === 'dawn') dawnFall();
+  }
 }
 
 canvas.addEventListener('pointerdown', (event) => {
-  event.preventDefault();
-  canvas.focus();
-  handleClick(boardPoint(event));
+  openAudio();
+  lastInput = performance.now();
+  const point = toBoard(event);
+  if (world.phase === session.PHASES.TITLE) {
+    session.begin(world);
+    return;
+  }
+  handleClick(point);
 });
 
 window.addEventListener('keydown', (event) => {
+  openAudio();
+  lastInput = performance.now();
   const key = event.key.toLowerCase();
-  if ([' ', 'h', 'b', 'n', 'p', 'r', 'arrowright'].includes(key)) event.preventDefault();
-  audio.open();
-  if (shot) return;
-  const { state } = session;
   if (key === 'r') {
-    session.restart();
+    session.restart(world);
+    painted = { plate: -1, canvases: [] };
     return;
   }
-  if (key === 'p') {
-    session.toggleHold();
+  if (world.phase === session.PHASES.TITLE) {
+    if (key === ' ' || key === 'enter') session.begin(world);
     return;
   }
-  if (state.phase === 'title') {
-    if (key === ' ' || key === 'enter') session.begin();
-    return;
+  if (key === 'h') {
+    if (session.hint(world)) flick();
+  } else if (key === 'b') {
+    if (session.blink(world)) flick();
+  } else if (key === 'p') {
+    session.toggleHold(world);
+  } else if (key === 'n') {
+    if (session.nextPlate(world)) painted = { plate: -1, canvases: [] };
+  } else if (key === ' ' || key === 'enter') {
+    if (world.phase === session.PHASES.CLEARED) {
+      if (session.nextPlate(world)) painted = { plate: -1, canvases: [] };
+    }
   }
-  if (state.phase !== 'hunt') return;
-  if (key === 'h') session.hint();
-  else if (key === 'b') session.blink();
-  else if (key === 'n' || key === 'arrowright') session.nextPlate();
 });
 
-// The test harness and the CDP play-through read this: a plain object of the
-// run's numbers and of what every unmarked slip is called.
-window.__state = () => {
-  const { state } = session;
-  return {
-    phase: state.phase,
-    plate: state.plateIndex,
-    plateRoman: PLATES[state.plateIndex].numeral,
-    found: state.found.map((keys) => keys.slice()),
-    slipsLeft: session.unfound().length,
-    named: state.named,
-    total: TOTAL_SLIPS,
-    score: state.score,
-    streak: state.streak,
-    secondsLeft: state.secondsLeft,
-    held: state.held,
-    hintsLeft: state.hintsLeft,
-    blinksUsed: state.blinksUsed,
-    cleared: state.cleared.slice(),
-    casebook: state.casebook.map((entry) => `${entry.number}. ${entry.name}`),
-    unfound: session.unfound().map((slip) => ({ key: slip.key, name: slip.name, x: slip.x, y: slip.y, r: slip.r })),
-    scene: { side: 1, rect: sceneRect(1) },
-  };
-};
-window.__session = session;
-window.__shot = shot || null;
-
-// A shot is staged once, before the first frame, and then left exactly as the
-// rules left it: the loop only moves the clock the marks pulse on.
-if (shot && stageShot(shot, session, 0)) clock = session.state.time;
+// --- the loop --------------------------------------------------------------
 
 let last = performance.now();
-let carry = 0;
-const STEP = 1 / 60;
+let clock = 0;
 
 function frame(now) {
-  const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
+  const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  carry += dt;
-  while (carry >= STEP) {
-    clock += STEP;
-    if (!shot) session.update(STEP);
-    carry -= STEP;
+  clock += dt;
+  if (!shot) {
+    const before = world.plate;
+    const beforePhase = world.phase;
+    const result = session.step(world, dt);
+    if (result.dawn) dawnFall();
+    if (world.phase === session.PHASES.CLEARED && beforePhase === session.PHASES.HUNT) chime();
+    if (world.plate !== before) painted = { plate: -1, canvases: [] };
   }
-  drawBoard(ctx, session, clock, prints);
+  drawBoard(ctx, world, painters(), clock);
   requestAnimationFrame(frame);
 }
 
-drawBoard(ctx, session, clock, prints);
+// --- the test surface ------------------------------------------------------
+
+window.__state = () => session.snapshot(world);
+window.__plates = () => PLATES.map((plate) => plate.slips.map(({ key, x, y, r }) => ({ key, x, y, r })));
+window.__advance = (seconds) => {
+  let left = seconds;
+  while (left > 0) {
+    session.step(world, STEP);
+    left -= STEP;
+  }
+};
+
+// Staged shots must still be painted before the screenshot is taken.
+if (shot) document.body.dataset.shot = shot;
 requestAnimationFrame(frame);
-void seed;

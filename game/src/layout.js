@@ -1,56 +1,51 @@
-// layout.js — where every part of the plate room sits on the 1280x800 board:
-// the header, the two prints with their mounts and label strips, the footer
-// band and its two tools, and the hit tests the pointer needs.
+// layout.js — the one board's geometry, in the board's own pixels.
+// The canvas is always drawn at 1280x800 and scaled by CSS, so every number
+// here is a fact about the drawing rather than about the window.
 
-export const BOARD = { w: 1280, h: 800, header: 88, footerTop: 656, footerHeight: 140 };
+export const BOARD_W = 1280;
+export const BOARD_H = 800;
+export const HEAD_H = 88;
+export const FOOT_Y = 656;
 
-export const PRINT_W = 592;
-export const PRINT_H = 553;
 export const MOUNT = 10;
-export const LABEL_H = 23;
 export const SCENE_W = 572;
 export const SCENE_H = 510;
+export const LABEL_H = 23;
+export const PRINT_W = MOUNT * 2 + SCENE_W; // 592
+export const PRINT_H = MOUNT + SCENE_H + LABEL_H + MOUNT; // 553
 
 export const PRINTS = [
-  { x: 24, y: 98 },
-  { x: 664, y: 98 },
+  { x: 24, y: 98, letter: 'A', caption: 'AS PHOTOGRAPHED', side: 'left' },
+  { x: 664, y: 98, letter: 'B', caption: 'THREE MINUTES LATER', side: 'right' },
 ];
 
-export const BUTTONS = {
-  hint: { x: 900, y: 674, w: 154, h: 38 },
-  blink: { x: 1064, y: 674, w: 154, h: 38 },
-};
+export const TOOLS = [
+  { id: 'hint', x: 900, y: 674, w: 154, h: 38, label: 'HINT [H]' },
+  { id: 'blink', x: 1064, y: 674, w: 154, h: 38, label: 'BLINK [B]' },
+];
 
-export function printRect(side) {
-  const at = PRINTS[side];
-  return { x: at.x, y: at.y, w: PRINT_W, h: PRINT_H };
-}
+export const LADDER = { x: 486, y: 22, each: 104, gap: 6, h: 40 };
+export const CASEBOOK = { x: 24, y: 664, w: 852 };
+export const LEGEND_Y = 788;
 
-export function sceneRect(side) {
-  const at = PRINTS[side];
-  return { x: at.x + MOUNT, y: at.y + MOUNT, w: SCENE_W, h: SCENE_H };
-}
-
-export function labelRect(side) {
-  const at = PRINTS[side];
-  return { x: at.x + MOUNT, y: at.y + MOUNT + SCENE_H, w: SCENE_W, h: LABEL_H };
-}
-
-export function inside(rect, x, y) {
-  return x >= rect.x && y >= rect.y && x <= rect.x + rect.w && y <= rect.y + rect.h;
-}
-
-// Board point over a photograph becomes that photograph's own coordinates.
-export function hitPrint(x, y) {
-  for (let side = 0; side < PRINTS.length; side += 1) {
-    const rect = sceneRect(side);
-    if (inside(rect, x, y)) return { side, x: x - rect.x, y: y - rect.y };
+/** The scene pixel under a board point, or null when it is not on a print. */
+export function boardToScene(bx, by) {
+  for (let i = 0; i < PRINTS.length; i += 1) {
+    const print = PRINTS[i];
+    const sx = bx - (print.x + MOUNT);
+    const sy = by - (print.y + MOUNT);
+    if (sx >= 0 && sy >= 0 && sx < SCENE_W && sy < SCENE_H) {
+      return { plate: i, x: sx, y: sy };
+    }
   }
   return null;
 }
 
-export function buttonAt(x, y) {
-  if (inside(BUTTONS.hint, x, y)) return 'hint';
-  if (inside(BUTTONS.blink, x, y)) return 'blink';
+export function toolAt(bx, by) {
+  for (const tool of TOOLS) {
+    if (bx >= tool.x && bx < tool.x + tool.w && by >= tool.y && by < tool.y + tool.h) {
+      return tool.id;
+    }
+  }
   return null;
 }

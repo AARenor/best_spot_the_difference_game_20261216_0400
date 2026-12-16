@@ -1,21 +1,48 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Second Light — a spot the difference casebook</title>
-<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==">
-<style>
-  html, body { margin: 0; height: 100%; background: #0d0a12; overflow: hidden; }
-  #plate { position: absolute; inset: 0; margin: auto; display: block; width: 100%; height: 100%;
-           max-width: 100vw; max-height: 100vh; aspect-ratio: 1280 / 800; }
-  #plate:focus { outline: none; }
-  #say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-</style>
-</head>
-<body>
-<canvas id="plate" width="1280" height="800" tabindex="0" aria-label="Second Light: two photographs of one harbour taken three minutes apart. Click what changed."></canvas>
-<p id="say" role="status" aria-live="polite"></p>
-<script type="module" src="./src/main.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Second Light — The Harbour Casebook</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --room: #101520;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--room);
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        font-family: 'Helvetica Neue', Arial, sans-serif;
+      }
+      #board {
+        /* One board, drawn at 1280x800, fitted to the window at its 1.6 ratio. */
+        width: min(100vw, 160vh);
+        height: auto;
+        aspect-ratio: 1280 / 800;
+        display: block;
+        image-rendering: auto;
+        cursor: crosshair;
+        touch-action: none;
+      }
+      .noscript {
+        color: #f3e8cd;
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="board" width="1280" height="800" aria-label="Second Light: two prints of one harbour, mark what moved"></canvas>
+    <noscript class="noscript">Second Light needs JavaScript to run the plate room.</noscript>
+    <script type="module" src="./src/main.js"></script>
+  </body>
 </html>

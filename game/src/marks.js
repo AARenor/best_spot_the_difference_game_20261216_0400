@@ -1,141 +1,176 @@
-// marks.js — what the hunt draws over the photographs: the ring and its number
-// badge on both prints, the dashed gold hint ring, the burst on a find and the
-// red cross on a miss.
+// marks.js — what the player's marks look like: the numbered ring and its tick
+// crown, the burst on a find, the hint's dashed gold ring and its arrow, and
+// the red cross of a miss. Only geometry and ink, no rules.
 
-import { UI, FONTS, clockText } from './theme.js';
-import { sceneRect } from './layout.js';
+import { BADGE_FONT, GOLD, MINT, RUST, WHITE } from './theme.js';
+import { SCENE_H, SCENE_W } from './layout.js';
 
-export function ringNumber(ctx, x, y, r, number, born, clock) {
-  const grow = Math.min(1, (clock - born) / 0.22);
-  const radius = r * (0.55 + 0.45 * grow);
+const TAU = Math.PI * 2;
+
+/** The fixed ring and number badge a found slip wears on both prints. */
+export function drawFindRing(ctx, slip, number, tint) {
+  const r = Math.max(13, slip.r * 0.82);
   ctx.save();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = UI.red;
-  ctx.shadowColor = 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = 4;
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = tint;
   ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.arc(slip.x, slip.y, r, 0, TAU);
   ctx.stroke();
-  ctx.lineWidth = 1.4;
-  ctx.strokeStyle = 'rgba(255,246,224,0.85)';
+  ctx.globalAlpha = 0.4;
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.arc(x, y, radius + 3, 0, Math.PI * 2);
+  ctx.arc(slip.x, slip.y, r + 4, 0, TAU);
   ctx.stroke();
-  // The badge sits on the ring's lower left, so it never hides the change.
-  const bx = x - radius * 0.72;
-  const by = y + radius * 0.78;
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = UI.red;
+  ctx.globalAlpha = 1;
+  // The tick crown, a small checked disc at the top right of the ring.
+  const cx = slip.x + r * 0.72;
+  const cy = slip.y - r * 0.72;
+  ctx.fillStyle = tint;
   ctx.beginPath();
-  ctx.arc(bx, by, 11.5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 7.5, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = '#fff6e0';
+  ctx.strokeStyle = '#0e1a14';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.arc(bx, by, 10.2, 0, Math.PI * 2);
+  ctx.moveTo(cx - 3.2, cy + 0.2);
+  ctx.lineTo(cx - 0.6, cy + 3);
+  ctx.lineTo(cx + 3.6, cy - 3);
+  ctx.stroke();
+  // The badge sits on the ring's lower left, so it never hides the thing found.
+  const bx = slip.x - r * 0.7;
+  const by = slip.y + r * 0.7;
+  ctx.beginPath();
+  ctx.arc(bx, by, 10.5, 0, TAU);
+  ctx.fillStyle = '#12161f';
   ctx.fill();
-  ctx.font = '700 13px "Courier New", monospace';
-  ctx.fillStyle = UI.red;
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = tint;
+  ctx.stroke();
+  ctx.font = BADGE_FONT;
+  ctx.fillStyle = WHITE;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(number), bx, by + 0.5);
   ctx.restore();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
 }
 
-export function hintRing(ctx, x, y, r, glow, clock) {
-  const wobble = 1 + 0.06 * Math.sin(clock * 7);
+/** The hint ring: dashed gold, pulsing, with an arrow pointing in. */
+export function drawHintRing(ctx, hint, elapsed) {
+  const pulse = 1 + 0.12 * Math.sin(elapsed * 5.4);
+  const r = Math.max(20, hint.r * 1.05) * pulse;
   ctx.save();
-  ctx.globalAlpha = 0.45 + 0.55 * glow;
-  ctx.strokeStyle = UI.gold;
+  ctx.strokeStyle = GOLD;
   ctx.lineWidth = 3;
   ctx.setLineDash([7, 6]);
-  ctx.lineDashOffset = -clock * 26;
+  ctx.lineDashOffset = -elapsed * 18;
   ctx.beginPath();
-  ctx.arc(x, y, (r + 13) * wobble, 0, Math.PI * 2);
+  ctx.arc(hint.x, hint.y, r, 0, TAU);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.lineWidth = 1.2;
-  ctx.globalAlpha = 0.8;
+  ctx.globalAlpha = 0.3;
+  ctx.lineWidth = 9;
   ctx.beginPath();
-  ctx.arc(x, y, (r + 20) * wobble, 0, Math.PI * 2);
+  ctx.arc(hint.x, hint.y, r + 5, 0, TAU);
   ctx.stroke();
-  // A short arrow pointing in from above, so the ring is not the only cue.
-  const ay = y - (r + 34);
-  ctx.globalAlpha = 0.5 + 0.5 * glow;
-  ctx.fillStyle = UI.gold;
+  ctx.globalAlpha = 1;
+  // The arrow comes in from the plate's nearer edge toward the ring.
+  const side = hint.x > SCENE_W / 2 ? 1 : -1;
+  const from = side > 0 ? SCENE_W - 8 : 8;
+  const to = hint.x + side * (r + 13);
+  const y = hint.y;
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(x, ay + 13);
-  ctx.lineTo(x - 7, ay);
-  ctx.lineTo(x + 7, ay);
+  ctx.moveTo(from, y);
+  ctx.lineTo(to, y);
+  ctx.stroke();
+  ctx.fillStyle = GOLD;
+  ctx.beginPath();
+  ctx.moveTo(to + side * 8, y);
+  ctx.lineTo(to - side * 2, y - 6);
+  ctx.lineTo(to - side * 2, y + 6);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 }
 
-export function burst(ctx, x, y, age) {
-  if (age < 0 || age > 0.9) return;
-  const t = age / 0.9;
+/** The short burst of sparks when a slip is found, and the points it earned. */
+export function drawBurst(ctx, burst) {
+  const t = Math.min(1, burst.age / 0.9);
+  const fade = 1 - t;
   ctx.save();
-  ctx.globalAlpha = (1 - t) * 0.8;
-  ctx.strokeStyle = '#ffe3a2';
+  ctx.globalAlpha = fade;
+  ctx.strokeStyle = MINT;
   ctx.lineWidth = 2.2;
   for (let i = 0; i < 10; i += 1) {
-    const a = (i / 10) * Math.PI * 2 + age * 2;
-    const r0 = 9 + t * 16;
-    const r1 = r0 + 7 + t * 9;
+    const a = (i / 10) * TAU + 0.3;
+    const r0 = 12 + t * 16;
+    const r1 = r0 + 12 * (1 - t) + 4;
     ctx.beginPath();
-    ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
-    ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+    ctx.moveTo(burst.x + Math.cos(a) * r0, burst.y + Math.sin(a) * r0);
+    ctx.lineTo(burst.x + Math.cos(a) * r1, burst.y + Math.sin(a) * r1);
     ctx.stroke();
   }
+  ctx.globalAlpha = fade * 0.8;
+  ctx.beginPath();
+  ctx.arc(burst.x, burst.y, 14 + t * 34, 0, TAU);
+  ctx.stroke();
+  ctx.globalAlpha = fade;
+  ctx.font = BADGE_FONT;
+  ctx.fillStyle = MINT;
+  ctx.textAlign = 'center';
+  ctx.fillText(`+${burst.points}`, burst.x, burst.y - 26 - t * 18);
   ctx.restore();
 }
 
-export function missCross(ctx, x, y, age) {
-  if (age < 0 || age > 0.75) return;
-  const t = age / 0.75;
+/** A miss: two red strokes, quick and plain, where the click landed. */
+export function drawMissCross(ctx, mark) {
+  const t = Math.min(1, mark.age / 0.8);
   ctx.save();
   ctx.globalAlpha = 1 - t;
-  ctx.strokeStyle = UI.red;
-  ctx.lineWidth = 3;
-  const s = 11 + t * 3;
+  ctx.strokeStyle = RUST;
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  const s = 11;
   ctx.beginPath();
-  ctx.moveTo(x - s, y - s);
-  ctx.lineTo(x + s, y + s);
-  ctx.moveTo(x + s, y - s);
-  ctx.lineTo(x - s, y + s);
+  ctx.moveTo(mark.x - s, mark.y - s);
+  ctx.lineTo(mark.x + s, mark.y + s);
+  ctx.moveTo(mark.x + s, mark.y - s);
+  ctx.lineTo(mark.x - s, mark.y + s);
   ctx.stroke();
   ctx.restore();
 }
 
-// All the marks of one photograph, moved into its scene rectangle.
-export function paintMarks(ctx, session, side, clock) {
-  const rect = sceneRect(side);
-  const { state } = session;
+/** A faint wash over print B while the blink comparator holds it. */
+export function drawBlinkVeil(ctx, elapsed) {
   ctx.save();
-  ctx.translate(rect.x, rect.y);
-  for (const mark of state.marks) {
-    if (mark.plate !== state.plateIndex) continue;
-    ringNumber(ctx, mark.x, mark.y, mark.r, mark.number, mark.at, clock);
-  }
-  if (session.hintOn() && state.hint && state.hint.plate === state.plateIndex) {
-    const glow = 0.5 + 0.5 * Math.sin(clock * 6);
-    hintRing(ctx, state.hint.x, state.hint.y, state.hint.r, glow, clock);
-  }
-  for (const b of state.bursts) burst(ctx, b.x, b.y, clock - b.at);
-  for (const m of state.misses) {
-    if (m.side !== side) continue;
-    missCross(ctx, m.x, m.y, clock - (m.until - 0.7));
-  }
+  ctx.globalAlpha = 0.14 + 0.08 * Math.sin(elapsed * 42);
+  ctx.fillStyle = '#dfe9f7';
+  ctx.fillRect(0, 0, SCENE_W, SCENE_H);
   ctx.restore();
 }
 
-export function markCount(session) {
-  const { state } = session;
-  return state.marks.filter((m) => m.plate === state.plateIndex).length;
+/** Every mark that belongs on a print, in the scene's own coordinates. */
+export function drawSceneMarks(ctx, session, slips, elapsed) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, SCENE_W, SCENE_H);
+  ctx.clip();
+  for (const slip of slips) {
+    if (session.plates[session.plate].found.has(slip.key)) {
+      drawFindRing(ctx, slip, slipNumber(session, slip), GOLD);
+    }
+  }
+  if (session.hint) drawHintRing(ctx, session.hint, elapsed);
+  if (session.burst) drawBurst(ctx, session.burst);
+  if (session.missMark) drawMissCross(ctx, session.missMark);
+  ctx.restore();
 }
 
-export function clockForMeter(seconds) {
-  return clockText(seconds);
+function slipNumber(session, slip) {
+  // A slip wears the number it was named with in the casebook, which is the
+  // order the night's finds were made.
+  const entry = session.casebook.find((row) => row.key === slip.key);
+  return entry ? entry.number : 0;
 }
