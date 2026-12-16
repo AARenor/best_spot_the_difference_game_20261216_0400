@@ -15,7 +15,7 @@ export const PLATE_AX = 18;
 export const PLATE_BX = 536;
 // The panel runs just under the header rule to hold the sweep label above the plate.
 const PANEL_TOP = 90;
-const LABEL_Y = 103;
+const LABEL_Y = 102;
 
 const FONT = '"DejaVu Sans", "Inter", "Helvetica Neue", Arial, sans-serif';
 const GROUND = '#04161d';
@@ -257,24 +257,23 @@ function drawPlateMarks(ctx, app) {
 }
 
 function drawPlates(ctx, app) {
-  const plateY = PLATE_Y;
   // Plate A shows the second sweep while B is held, so the two can be blinked against each other.
   const a = app.heldB ? app.plates[1] : app.plates[0];
-  ctx.drawImage(a, PLATE_AX, plateY, PLATE_W, PLATE_H);
-  ctx.drawImage(app.plates[1], PLATE_BX, plateY, PLATE_W, PLATE_H);
+  ctx.drawImage(a, PLATE_AX, PLATE_Y, PLATE_W, PLATE_H);
+  ctx.drawImage(app.plates[1], PLATE_BX, PLATE_Y, PLATE_W, PLATE_H);
 
   ctx.strokeStyle = app.heldB ? AMBER : 'rgba(124, 240, 210, 0.4)';
   ctx.lineWidth = app.heldB ? 2 : 1;
-  ctx.strokeRect(PLATE_AX - 0.5, plateY - 0.5, PLATE_W + 1, PLATE_H + 1);
+  ctx.strokeRect(PLATE_AX - 0.5, PLATE_Y - 0.5, PLATE_W + 1, PLATE_H + 1);
   ctx.strokeStyle = 'rgba(255, 207, 107, 0.4)';
   ctx.lineWidth = 1;
-  ctx.strokeRect(PLATE_BX - 0.5, plateY - 0.5, PLATE_W + 1, PLATE_H + 1);
+  ctx.strokeRect(PLATE_BX - 0.5, PLATE_Y - 0.5, PLATE_W + 1, PLATE_H + 1);
 
   if (app.heldB) {
-    ctx.fillStyle = 'rgba(255, 207, 107, 0.9)';
-    roundRectPath(ctx, PLATE_AX + 8, plateY + 8, 132, 20, 5);
+    ctx.fillStyle = 'rgba(255, 207, 107, 0.92)';
+    roundRectPath(ctx, PLATE_AX + 8, PLATE_Y + 8, 140, 20, 5);
     ctx.fill();
-    text(ctx, 'SWEEP 02 \u00b7 HELD', PLATE_AX + 16, plateY + 22, 10.5, '#231903', 700);
+    text(ctx, 'SWEEP 02 \u00b7 HELD', PLATE_AX + 16, PLATE_Y + 22, 10.5, '#231903', 700);
   }
 }
 
@@ -325,7 +324,7 @@ function drawGauge(ctx, app) {
   ctx.fillStyle = low ? CORAL : '#ffffff';
   ctx.fill();
 
-  text(ctx, 'AIR', cx, top - 7, 11.5, DIM, 600, 'center');
+  text(ctx, 'AIR', cx, top - 12, 11.5, DIM, 600, 'center');
   text(ctx, clock(app.timeLeft), cx, 438, 16, low ? CORAL : INK, 700, 'center');
   text(ctx, `${Math.round(45 * share)} bar`, cx, 450, 10, 'rgba(163,198,192,0.72)', 400, 'center');
 }
@@ -350,7 +349,7 @@ function drawLog(ctx, app) {
 
   const rows = app.log.slice(-5);
   for (let i = 0; i < 5; i += 1) {
-    const cy = y + 44 + i * 25;
+    const cy = y + 44 + i * 26;
     if (i >= rows.length) {
       text(ctx, '\u2014', x + 42, cy + 4.5, 13, 'rgba(163,198,192,0.2)');
       continue;
@@ -390,7 +389,7 @@ function drawLedger(ctx, app) {
     const col = i % 2;
     const line = Math.floor(i / 2);
     const cxp = x + 14 + col * 140;
-    const cyp = y + 34 + line * 21;
+    const cyp = y + 36 + line * 22;
     const done = row.found === row.total;
     roundRectPath(ctx, cxp, cyp, 132, 18, 5);
     ctx.fillStyle = done ? 'rgba(255, 207, 107, 0.16)' : 'rgba(124, 240, 210, 0.06)';
@@ -408,7 +407,6 @@ function drawLedger(ctx, app) {
   text(ctx, `${app.foundCount} slips in ${kindsFound} of ${kindsTotal} kinds`, x + 14, y + h - 24, 11.5, DIM);
   const streak = app.streak > 0 ? `${app.streak} clean in a row` : 'no clean marks yet';
   text(ctx, streak, x + w - 14, y + h - 24, 11.5, app.streak > 0 ? AMBER : 'rgba(163,198,192,0.55)', 600, 'right');
-  text(ctx, app.misses > 0 ? `${app.misses} miss${app.misses === 1 ? '' : 'es'} so far` : 'no misses so far', x + 14, y + h - 9, 10.5, 'rgba(163,198,192,0.55)');
 }
 
 function sonarArcs(ctx, x, y, t) {
@@ -438,15 +436,15 @@ function drawSonar(ctx, app) {
   sonarArcs(ctx, x + w - 30, y + 30, app.clock);
   hairline(ctx, x + 14, y + 27, x + w - 14, y + 27, 'rgba(124, 240, 210, 0.14)');
 
-  const line = app.hint && app.hint.life > 0
-    ? `${app.hint.words}`
-    : `${app.pings} ping${app.pings === 1 ? '' : 's'} left in the tank`;
-  text(ctx, line, x + 14, y + 44, 11.5, app.hint && app.hint.life > 0 ? CYAN : 'rgba(163,198,192,0.85)');
+  const hinting = app.hint && app.hint.life > 0;
+  const line = hinting ? `one slip ${app.hint.words}` : `press H to ping \u00b7 ${app.pings} left`;
+  text(ctx, line, x + 14, y + 44, 11.5, hinting ? CYAN : 'rgba(163,198,192,0.85)');
 
   text(ctx, 'one reef, ten minutes apart:', x + 14, y + 62, 10.5, 'rgba(163,198,192,0.6)');
   text(ctx, 'mark only what drifted', x + 14, y + 75, 10.5, 'rgba(163,198,192,0.6)');
+  hairline(ctx, x + 14, y + 84, x + w - 14, y + 84, 'rgba(124, 240, 210, 0.12)');
 
-  text(ctx, 'KEYS', x + 14, y + 96, 10, 'rgba(163,198,192,0.7)', 700);
+  text(ctx, 'KEYS', x + 14, y + 100, 10, 'rgba(163,198,192,0.7)', 700);
   const keys = [
     ['click', 'mark a difference'],
     ['H', 'sonar ping (6 s of air)'],
@@ -454,7 +452,7 @@ function drawSonar(ctx, app) {
     ['N', 'next sweep, site cleared'],
   ];
   keys.forEach((row, i) => {
-    const ky = y + 112 + i * 12.5;
+    const ky = y + 116 + i * 13;
     roundRectPath(ctx, x + 14, ky - 8, 26, 11, 3);
     ctx.fillStyle = 'rgba(124, 240, 210, 0.12)';
     ctx.fill();

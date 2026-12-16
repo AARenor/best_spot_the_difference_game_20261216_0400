@@ -1,3 +1,5 @@
+// Every sound is made with oscillators and gain envelopes; no sound file is loaded.
+// The AudioContext is first created lazily inside graph(), on the first cue() or unlockAudio() call.
 // A handful of synthesised cues. No files, no network, and every call is guarded so a
 // browser that refuses Web Audio only loses the sound.
 

@@ -6,7 +6,7 @@
 // enough to read. The builder draws a pass, checks all four, and re-draws on a fresh sub-stream
 // until one lands clean.
 
-import { BASE_SIZE, LATTICE, CREATURE_NAMES } from './painter.js';
+import { BASE_SIZE, CREATURE_NAMES } from './painter.js';
 import { KIND_ORDER, kindPlan } from './sites.js';
 
 const MIN_GAP = 66;
@@ -14,7 +14,8 @@ const ATTEMPTS = 60;
 const PLATE_PAD = 2;
 
 // The click patch a slip needs: a shoal is a wide row and gets the wider factor, an arriving
-// creature a little extra so it is easy to catch on the plate it appears in.
+// creature a little extra so it is easy to catch on the plate it appears in. The ring is sized on
+// the larger of the two bodies, so a resize is covered wherever its paint reached.
 export function patchRadius(elKind, s, grown = s) {
   const wide = Math.max(s, grown);
   if (elKind === 'shoal') return Math.max(28, Math.round(BASE_SIZE * wide * 0.82));
@@ -52,11 +53,6 @@ function cloneAll(elements) {
 const BROAD = new Set(['seaFan', 'kelp', 'sponge', 'anemone', 'boulder', 'starfish', 'brain']);
 // Creatures whose top and bottom differ, so a half-turn is visible rather than a wobble.
 const TURNABLE = new Set(['seaFan', 'sponge', 'shell', 'starfish']);
-
-function ringFits(el, r, w, h) {
-  return el.x - r >= PLATE_PAD && el.x + r <= w - PLATE_PAD
-    && el.y - r >= PLATE_PAD && el.y + r <= h - PLATE_PAD;
-}
 
 // The room a ring has at a stand, given the plate it is drawn on.
 function roomAt(x, y, w, h) {
@@ -103,16 +99,16 @@ function freeCells(scene, elements) {
 function landingsFor(el, r, elements, scene, w, h) {
   const spots = [];
   const near = freeCells(scene, elements).filter((cell) => cell.x !== el.x || cell.y !== el.y);
+  // A moved creature still stands on the reef, so it lands on a free lattice cell, nudged a
+  // little so the pair of photographs does not look combed.
   const pushes = [
-    [0, 0], [10, 0], [-10, 0], [0, 8], [0, -8], [10, 10], [-10, -10], [10, -10], [-10, 10],
+    [0, 0], [8, 5], [-8, -5], [6, -6], [-6, 6],
   ];
   for (const cell of near) {
     for (const [ox, oy] of pushes) {
       const x = cell.x + ox;
       const y = cell.y + oy;
       if (Math.abs(x - el.x) < 24 || Math.abs(y - el.y) < 17) continue;
-      if (x < LATTICE.x0 - 10 || x > LATTICE.x0 + (LATTICE.cols - 1) * LATTICE.colStep + 10) continue;
-      if (y < LATTICE.y0 - 10 || y > LATTICE.y0 + (LATTICE.rows - 1) * LATTICE.rowStep + 10) continue;
       if (roomAt(x, y, w, h) < r) continue;
       let clear = true;
       for (const other of elements) {

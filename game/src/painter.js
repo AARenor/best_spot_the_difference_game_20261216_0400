@@ -587,10 +587,10 @@ export const BAND = {
 };
 
 const POOLS = {
-  I: ['kelp', 'kelp', 'seaFan', 'seaFan', 'anemone', 'sponge', 'starfish', 'shell', 'shoal',
-    'boulder', 'brain', 'urchin', 'kelp'],
-  II: ['sponge', 'sponge', 'sponge', 'anemone', 'seaFan', 'seaFan', 'kelp', 'shoal', 'shoal',
-    'shell', 'starfish', 'boulder', 'brain', 'anemone'],
+  I: ['kelp', 'kelp', 'kelp', 'seaFan', 'seaFan', 'anemone', 'sponge', 'starfish', 'shell',
+    'shoal', 'boulder', 'brain', 'urchin', 'seaFan'],
+  II: ['sponge', 'sponge', 'sponge', 'sponge', 'anemone', 'anemone', 'seaFan', 'seaFan', 'kelp',
+    'shoal', 'shell', 'starfish', 'boulder', 'brain'],
   III: ['brain', 'brain', 'seaFan', 'seaFan', 'sponge', 'sponge', 'anemone', 'urchin', 'urchin',
     'shoal', 'shoal', 'starfish', 'shell', 'kelp'],
 };
