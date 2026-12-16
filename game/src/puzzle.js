@@ -8,9 +8,9 @@ const SCENE_W = 480;
 const SCENE_H = 360;
 const PAD = 3;
 
-// The labels feed the ledger's narrow cell (102px at 15px bold on the widest fallback face), so each
-// is kept short enough to draw at full size: the old "Moved along" and "Swapped out" were 6-8% over
-// the band and the ledger shrank them to 14px and 13.5px beside their 15px neighbours.
+// The labels feed the ledger's narrow cell (102px at 13px bold), so each is kept short enough to
+// draw at full size: in the first build "Moved along" and "Swapped out" measured 5.6% and 7.9% over
+// the band at the 15px the kind was drawn at, and were shrunk beside their shorter neighbours.
 export const KINDS = {
   gone: { label: 'Removed', pen: '#b2452c' },
   recolour: { label: 'Repainted', pen: '#2c6e68' },
