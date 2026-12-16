@@ -430,7 +430,11 @@ function drawFooter(ctx, night) {
   drawKinds(ctx, night);
   drawTally(ctx, night);
 
-  text(ctx, night.line, 26, 730, 20, night.screen === SCREEN.OVER ? INK.red : INK.cream);
+  // The last thing that happened, unless it only repeats the top row of the proof book: a find
+  // is named there already, so the line then says what is left to do instead.
+  const repeat = night.proof.length > 0 && night.line === night.proof[0].story;
+  const line = repeat ? `${night.remaining().length} still hiding · click either print` : night.line;
+  text(ctx, line, 26, 730, 20, night.screen === SCREEN.OVER ? INK.red : INK.cream);
   text(
     ctx,
     'click a change · H hint · G glass · P pause · M sound · R restart · Tab other print · arrows + Space',
