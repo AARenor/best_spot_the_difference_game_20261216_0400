@@ -98,9 +98,10 @@ function label(ctx, str, x, y, o) {
 }
 
 // The ledger's kind word is the one-word form the puzzle exports for exactly this narrow cell
-// ("gone", "paint", "move", "grow", "tilt", "swap"), because at 13px a full label and a place overrun
-// the 102px cell in 12 of the 18 pairs, and three labels (Removed, Repainted, Swapped) do so in every
-// place. The full label, lowercased, is the fallback for a kind with no short form, then the raw key.
+// ("gone", "paint", "move", "grow", "tilt", "swap"), because at 13px five of the six full labels run
+// past the 102px cell with at least one place, and three of them (Removed, Repainted, Swapped) run
+// past it in every place. The full label, lowercased, is the fallback for a kind with no short form,
+// then the raw key.
 function kindOf(slip) {
   const type = slip.type;
   let key = typeof type === 'string' ? type : '';
@@ -114,8 +115,9 @@ function kindOf(slip) {
   return word || 'slip';
 }
 
-// The bare place a slip stands on. The ledger prints it after the kind on one short line, so the
-// phrase ("on the shelf") had to go: at 13px it alone was wider than the cell's band.
+// The bare place a slip stands on. The ledger prints it after the kind on one short line, and the
+// pair had to lose its phrasing: "move · on the bench" measures 149.6px against the 102px cell, so
+// the article went and only the bare place word is drawn.
 function placeOf(slip) {
   const prop = (slip && slip.prop) || {};
   return prop.place || 'bench';
@@ -399,7 +401,7 @@ function ledger(ctx, app) {
   const slips = app.slips || [];
   const rows = Math.max(1, Math.ceil(slips.length / 5));
   // The cells run from y 502 to the divider at 584: 82px for two rows, so each row is 41px and each
-  // cell 37px, which holds the two-line ledger text (29px of ink plus margins) at full size.
+  // cell 37px, which holds the ledger's single 13px line (10-13px of ink) with generous margins.
   const rowH = Math.min(41, 82 / rows), gap = 6;
   const cellW = (666 - gap * 4) / 5;
   for (let i = 0; i < slips.length; i++) {

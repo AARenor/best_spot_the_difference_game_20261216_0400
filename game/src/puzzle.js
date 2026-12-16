@@ -9,9 +9,9 @@ const SCENE_H = 360;
 const PAD = 3;
 
 // The full label for each kind. frame.js's kindOf draws the SHORT form into the ledger's narrow
-// cell and reaches these labels only for a kind that has no short form: at 13px a label and a place
-// overrun the 102px cell in 12 of the 18 pairs, and three labels (Removed, Repainted, Swapped) do so
-// in every place.
+// cell and reaches these labels only for a kind that has no short form: at 13px five of the six run
+// past the 102px cell with at least one place, and three (Removed, Repainted, Swapped) run past it in
+// every place.
 export const KINDS = {
   gone: { label: 'Removed', pen: '#b2452c' },
   recolour: { label: 'Repainted', pen: '#2c6e68' },
