@@ -67,14 +67,19 @@ export function slotCentre(slot) {
 }
 
 /**
- * How far a click can land from a slot's centre and still count. It is the object's own half-width,
- * kept under a ceiling so two neighbouring slots never claim the same click, plus a small margin for
- * the hand: a mark is a find, not a pixel hunt, and never a guess about which thing was meant.
+ * How far a click can land from a slot's centre and still count, as a box: the object's ink at its own
+ * scale plus a small margin for the hand. Measured from the painter, so a click anywhere on the thing
+ * that changed is a find, whichever part of it the slip altered. `oy` moves the box (and the ring) down
+ * to sit on the ink rather than on the nominal centre, since most objects draw upward from their foot.
  */
 export function slotReach(slot) {
   const prop = PROPS[slot.kind];
-  const half = prop ? Math.min(34, Math.max(prop.w, prop.h) * 0.34) : 22;
-  return Math.round(half * slot.k + 12);
+  const reach = prop ? prop.reach : { hw: 26, up: 26, dn: 26 };
+  return {
+    hw: Math.round(reach.hw * slot.k + 8),
+    hh: Math.round(((reach.up + reach.dn) / 2) * slot.k + 8),
+    oy: Math.round(((reach.dn - reach.up) / 2) * slot.k),
+  };
 }
 
 /** The wall behind everything: boards, a light from the window, and grain that both prints share. */
@@ -132,15 +137,28 @@ function wall(ctx, pal) {
 function plank(ctx, pal, y, thick, overhang) {
   const g = ctx.createLinearGradient(0, y, 0, y + thick);
   g.addColorStop(0, pal.plankEdge);
-  g.addColorStop(0.55, pal.plank);
-  g.addColorStop(1, pal.floor);
+  g.addColorStop(0.22, pal.plank);
+  g.addColorStop(1, pal.plank);
   ctx.fillStyle = g;
   ctx.fillRect(-overhang, y, PLATE.w + overhang * 2, thick);
+  // The plank's grain: three long wavy strokes, the same on both prints.
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
+  ctx.lineWidth = 1.4;
+  for (const [ox, amp] of [[0, 3], [40, -4], [96, 2]]) {
+    ctx.beginPath();
+    ctx.moveTo(-overhang, y + thick * 0.55);
+    for (let x = 0; x <= PLATE.w; x += 24) {
+      ctx.lineTo(x + ox * 0.1, y + thick * 0.55 + Math.sin((x + ox) / 40) * amp);
+    }
+    ctx.stroke();
+  }
+  // A near-black line along the top and the bottom lip, so the board reads at any size.
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 2.2;
   line(ctx, -overhang, y + 0.8, PLATE.w + overhang, y + 0.8);
+  line(ctx, -overhang, y + thick - 0.6, PLATE.w + overhang, y + thick - 0.6);
   const sh = ctx.createLinearGradient(0, y + thick, 0, y + thick + 30);
-  sh.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+  sh.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
   sh.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = sh;
   ctx.fillRect(-overhang, y + thick, PLATE.w + overhang * 2, 30);
@@ -149,40 +167,40 @@ function plank(ctx, pal, y, thick, overhang) {
 /** The shelves, the table and its drawer: the boards every standing object rests on. */
 function boards(ctx, pal) {
   for (const [y, bracketX] of [[SHELF_A, [34, 442]], [SHELF_B, [34, 442]]]) {
-    plank(ctx, pal, y, 11, 4);
+    plank(ctx, pal, y, 15, 4);
     for (const bx of bracketX) {
-      ctx.fillStyle = pal.beam;
+      ctx.fillStyle = pal.cast.wood;
       ctx.beginPath();
-      ctx.moveTo(bx - 15, y + 11);
-      ctx.lineTo(bx + 15, y + 11);
-      ctx.lineTo(bx + 5, y + 36);
-      ctx.lineTo(bx - 5, y + 36);
+      ctx.moveTo(bx - 15, y + 15);
+      ctx.lineTo(bx + 15, y + 15);
+      ctx.lineTo(bx + 5, y + 40);
+      ctx.lineTo(bx - 5, y + 40);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = pal.ink;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
     }
   }
-  plank(ctx, pal, TABLE, 14, 0);
+  plank(ctx, pal, TABLE, 18, 0);
   // The table's apron, with a drawer and its two brass pulls.
-  const g = ctx.createLinearGradient(0, TABLE + 14, 0, PLATE.h);
+  const g = ctx.createLinearGradient(0, TABLE + 18, 0, PLATE.h);
   g.addColorStop(0, pal.floor);
   g.addColorStop(1, pal.floorSeam);
   ctx.fillStyle = g;
-  ctx.fillRect(0, TABLE + 14, PLATE.w, PLATE.h - TABLE - 14);
-  rr(ctx, 150, TABLE + 24, 176, 44, 4);
-  ctx.fillStyle = pal.beam;
+  ctx.fillRect(0, TABLE + 18, PLATE.w, PLATE.h - TABLE - 18);
+  rr(ctx, 150, TABLE + 26, 176, 44, 4);
+  ctx.fillStyle = pal.cast.wood;
   ctx.fill();
   ctx.strokeStyle = pal.ink;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.2;
   ctx.stroke();
   for (const px of [214, 262]) {
-    disc(ctx, px, TABLE + 46, 5, pal.accent);
+    disc(ctx, px, TABLE + 48, 6, pal.cast.brass);
     ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(px, TABLE + 46, 5, 0, Math.PI * 2);
+    ctx.arc(px, TABLE + 48, 6, 0, Math.PI * 2);
     ctx.stroke();
   }
 }

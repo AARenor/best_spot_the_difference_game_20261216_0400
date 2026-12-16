@@ -92,15 +92,17 @@ function window_(ctx, pal, cx, cy, k, v) {
   line(ctx, x, y + h * 0.56, x + w, y + h * 0.56);
   const birds = v.gone ? 0 : v.birds === undefined ? 2 : v.birds;
   for (let i = 0; i < birds; i += 1) {
-    const bx = x + w * (0.24 + i * 0.24);
-    const by = y + h * (0.34 + (i % 2) * 0.13);
-    ctx.strokeStyle = pal.ink;
-    ctx.lineWidth = 2.6 * k;
+    const bx = x + w * (0.26 + i * 0.26);
+    const by = y + h * (0.32 + (i % 2) * 0.15);
+    // Each bird is a filled dark silhouette, so one fewer of them is a real change on the sheet.
+    ctx.fillStyle = pal.ink;
     ctx.beginPath();
-    ctx.moveTo(bx - 9 * k, by);
-    ctx.quadraticCurveTo(bx - 4 * k, by - 7 * k, bx, by);
-    ctx.quadraticCurveTo(bx + 4 * k, by - 7 * k, bx + 9 * k, by);
-    ctx.stroke();
+    ctx.moveTo(bx - 20 * k, by);
+    ctx.quadraticCurveTo(bx - 9 * k, by - 19 * k, bx, by - 3 * k);
+    ctx.quadraticCurveTo(bx + 9 * k, by - 19 * k, bx + 20 * k, by);
+    ctx.quadraticCurveTo(bx + 9 * k, by - 7 * k, bx, by + 4 * k);
+    ctx.quadraticCurveTo(bx - 9 * k, by - 7 * k, bx - 20 * k, by);
+    ctx.fill();
   }
   // A sill, in shadow under it.
   rr(ctx, x - 7 * k, y + h, w + 14 * k, 8 * k, 2 * k);
@@ -639,28 +641,30 @@ function cat(ctx, pal, cx, cy, k, v) {
 }
 
 /**
- * Every object the attic knows. `changes` names what a print run can alter about it; the space the
- * painter needs is `w` by `h` at scale 1, which sets how big a mark a find earns.
+ * Every object the attic knows. `changes` names what a print run can alter about it; `reach` is the
+ * box the painter's ink actually covers at scale 1, upward and downward from the centre, which sets
+ * both where a click counts and how big a ring a find earns. The values come from measuring each
+ * painter on a blank canvas, so a mark always fits the thing it marks, tallest variant included.
  */
 export const PROPS = {
-  jar: { w: 34, h: 62, changes: ['gone', 'hue', 'taller'], paint: jar },
-  books: { w: 50, h: 46, changes: ['gone', 'hue', 'more'], paint: books },
-  window: { w: 106, h: 110, changes: ['birds', 'moonless'], paint: window_ },
-  lamp: { w: 44, h: 68, changes: ['dark', 'low'], paint: lamp },
-  globe: { w: 68, h: 74, changes: ['hue', 'lean'], paint: globe },
-  candle: { w: 38, h: 60, changes: ['out', 'tall'], paint: candle },
-  fern: { w: 66, h: 64, changes: ['extra', 'hue'], paint: fern },
-  dividers: { w: 50, h: 48, changes: ['wide'], paint: dividers },
-  chart: { w: 104, h: 68, changes: ['noroute', 'stamp'], paint: chart },
-  chest: { w: 72, h: 58, changes: ['open', 'brass'], paint: chest },
-  clock: { w: 46, h: 46, changes: ['late'], paint: clock },
-  moth: { w: 50, h: 58, changes: ['hue', 'turned'], paint: moth },
-  bottle: { w: 30, h: 72, changes: ['hue', 'low'], paint: bottle },
-  mug: { w: 34, h: 32, changes: ['hue', 'flip'], paint: mug },
-  scroll: { w: 24, h: 68, changes: ['more'], paint: scroll },
-  gear: { w: 46, h: 46, changes: ['more'], paint: gear },
-  bell: { w: 32, h: 30, changes: ['small', 'hue'], paint: bell },
-  cat: { w: 76, h: 44, changes: ['tail', 'hue', 'headup'], paint: cat },
+  jar: { w: 34, h: 62, reach: { hw: 22, up: 40, dn: 27 }, changes: ['gone', 'hue', 'taller'], paint: jar },
+  books: { w: 50, h: 46, reach: { hw: 31, up: 25, dn: 17 }, changes: ['gone', 'hue', 'more'], paint: books },
+  window: { w: 106, h: 110, reach: { hw: 72, up: 72, dn: 72 }, changes: ['birds', 'moonless'], paint: window_ },
+  lamp: { w: 44, h: 68, reach: { hw: 41, up: 52, dn: 36 }, changes: ['dark', 'low'], paint: lamp },
+  globe: { w: 68, h: 74, reach: { hw: 42, up: 33, dn: 43 }, changes: ['hue', 'lean'], paint: globe },
+  candle: { w: 38, h: 60, reach: { hw: 24, up: 64, dn: 20 }, changes: ['out', 'tall'], paint: candle },
+  fern: { w: 66, h: 64, reach: { hw: 40, up: 56, dn: 22 }, changes: ['extra', 'hue'], paint: fern },
+  dividers: { w: 50, h: 48, reach: { hw: 28, up: 34, dn: 15 }, changes: ['wide'], paint: dividers },
+  chart: { w: 104, h: 68, reach: { hw: 54, up: 38, dn: 37 }, changes: ['noroute', 'stamp'], paint: chart },
+  chest: { w: 72, h: 58, reach: { hw: 44, up: 70, dn: 20 }, changes: ['open', 'brass'], paint: chest },
+  clock: { w: 46, h: 46, reach: { hw: 35, up: 35, dn: 35 }, changes: ['late'], paint: clock },
+  moth: { w: 50, h: 58, reach: { hw: 38, up: 38, dn: 38 }, changes: ['hue', 'turned'], paint: moth },
+  bottle: { w: 30, h: 72, reach: { hw: 19, up: 71, dn: 23 }, changes: ['hue', 'low'], paint: bottle },
+  mug: { w: 34, h: 32, reach: { hw: 21, up: 32, dn: 13 }, changes: ['hue', 'flip'], paint: mug },
+  scroll: { w: 24, h: 68, reach: { hw: 19, up: 66, dn: 18 }, changes: ['more'], paint: scroll },
+  gear: { w: 46, h: 46, reach: { hw: 35, up: 35, dn: 35 }, changes: ['more'], paint: gear },
+  bell: { w: 32, h: 30, reach: { hw: 25, up: 25, dn: 24 }, changes: ['small', 'hue'], paint: bell },
+  cat: { w: 76, h: 44, reach: { hw: 62, up: 40, dn: 16 }, changes: ['tail', 'hue', 'headup'], paint: cat },
 };
 
 // How each object sits in the room: `stand` objects rest on a plank and cast a shadow along it, the

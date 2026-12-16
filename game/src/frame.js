@@ -87,34 +87,44 @@ function masthead(ctx, state) {
   }
 }
 
-/** A ring struck on a find: a numbered brass ring, drawn on both prints so the pair stays equal. */
-function findRing(ctx, cx, cy, number, age) {
+/**
+ * A ring struck on a find: a numbered brass ring round the object that slipped, drawn on both sheets
+ * so the pair stays equal. It is an ellipse fitted to the object's own footprint, so a tall bottle and
+ * a wide chart both wear a mark that says which thing changed.
+ */
+function findRing(ctx, cx, cy, hw, hh, number, age) {
   const grow = Math.min(1, age * 4);
-  const r = 21 + (1 - grow) * 18;
+  const rx = (hw + 6) * (1.06 - grow * 0.06) + (1 - grow) * 18;
+  const ry = (hh + 6) * (1.06 - grow * 0.06) + (1 - grow) * 18;
   ctx.save();
   ctx.globalAlpha = 0.9 * grow + 0.1;
   // The ring is edged in near-black on both sides, so it reads on a bright plank and on a dark wall
   // alike: a dark band outside, a cream band, a dark band inside, then the object shows through.
-  disc(ctx, cx, cy, r + 8.5, 'rgba(12, 8, 4, 0.5)');
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx + 9, ry + 9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(12, 8, 4, 0.46)';
+  ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = '#1a1008';
   ctx.beginPath();
-  ctx.arc(cx, cy, r + 5.4, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, rx + 5.4, ry + 5.4, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.lineWidth = 4.6;
   ctx.strokeStyle = '#ffeec2';
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.lineWidth = 2.6;
   ctx.strokeStyle = '#1a1008';
   ctx.beginPath();
-  ctx.arc(cx, cy, r - 3.6, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, Math.max(2, rx - 3.6), Math.max(2, ry - 3.6), 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
-  disc(ctx, cx + r * 0.74, cy - r * 0.74, 11.5, '#c0402a');
-  ring(ctx, cx + r * 0.74, cy - r * 0.74, 11.5, 2, '#ffeec2');
-  type(ctx, String(number), cx + r * 0.74, cy - r * 0.74 + 4.6, 13, '#fff6e4', { align: 'center', weight: 700 });
+  const bx = cx + rx * 0.74;
+  const by = cy - ry * 0.74;
+  disc(ctx, bx, by, 11.5, '#c0402a');
+  ring(ctx, bx, by, 11.5, 2, '#ffeec2');
+  type(ctx, String(number), bx, by + 4.6, 13, '#fff6e4', { align: 'center', weight: 700 });
 }
 
 /** A miss: two crossed strokes and a fading wash, on the sheet that was clicked. */
@@ -131,18 +141,18 @@ function missMark(ctx, cx, cy, age) {
   ctx.restore();
 }
 
-/** The hint's sweep: a lens arc travelling toward a slip it has not found, drawn on both prints. */
-function hintSweep(ctx, cx, cy, age) {
+/** The hint's sweep: a lens arc travelling out from a slip it has not found, drawn on both sheets. */
+function hintSweep(ctx, cx, cy, hw, hh, age) {
   const a = Math.max(0, 1 - age / 1.4);
   if (a <= 0) return;
-  const r = 22 + (1 - a) * 26;
+  const grow = 1 + (1 - a) * 0.7;
   ctx.save();
-  ctx.globalAlpha = a * 0.8;
+  ctx.globalAlpha = a * 0.85;
   ctx.strokeStyle = '#8fc7b6';
-  ctx.lineWidth = 2.2;
-  ctx.setLineDash([6, 5]);
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([7, 6]);
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, (hw + 10) * grow, (hh + 10) * grow, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
@@ -168,7 +178,7 @@ function sheets(ctx, state) {
   let n = 1;
   for (const slip of print.slips) {
     if (!slip.found) continue;
-    for (const ox of [LEFT.x, RIGHT.x]) findRing(ctx, ox + slip.x, LEFT.y + slip.y, n, 1);
+    for (const ox of [LEFT.x, RIGHT.x]) findRing(ctx, ox + slip.x, LEFT.y + slip.y, slip.hw, slip.hh, n, 1);
     n += 1;
   }
   for (const miss of state.misses) {
@@ -177,7 +187,9 @@ function sheets(ctx, state) {
   }
   if (state.hint) {
     const age = (state.now - state.hintAt) / 1000;
-    if (age >= 0) for (const ox of [LEFT.x, RIGHT.x]) hintSweep(ctx, ox + state.hint.x, LEFT.y + state.hint.y, age);
+    if (age >= 0) {
+      for (const ox of [LEFT.x, RIGHT.x]) hintSweep(ctx, ox + state.hint.x, LEFT.y + state.hint.y, state.hint.hw, state.hint.hh, age);
+    }
   }
   // The gutter: two thin arrows pointing from one sheet to the other, the plate's own bridge.
   const gx = LEFT.x + PLATE.w + 8;

@@ -108,6 +108,7 @@ export function buildHunt(seed) {
       if (options.length === 0) continue;
       const slip = options[Math.floor(rng() * options.length)];
       const centre = slotCentre(entry.slot);
+      const reach = slotReach(entry.slot);
       slips.push({
         slot: entry.index,
         kind: entry.slot.kind,
@@ -115,8 +116,9 @@ export function buildHunt(seed) {
         variant: slip.v,
         note: slip.note,
         x: centre.x,
-        y: centre.y,
-        r: slotReach(entry.slot),
+        y: centre.y + reach.oy,
+        hw: reach.hw,
+        hh: reach.hh,
         found: false,
       });
       used.add(entry.index);
@@ -154,8 +156,9 @@ export function slipAt(print, x, y) {
   let best = null;
   let bestDistance = Infinity;
   for (const slip of print.slips) {
+    if (Math.abs(x - slip.x) > slip.hw || Math.abs(y - slip.y) > slip.hh) continue;
     const d = Math.hypot(x - slip.x, y - slip.y);
-    if (d <= slip.r && d < bestDistance) {
+    if (d < bestDistance) {
       best = slip;
       bestDistance = d;
     }
