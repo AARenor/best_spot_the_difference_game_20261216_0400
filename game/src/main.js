@@ -1,169 +1,182 @@
-// Boot: read the query, build a run, wire pointer and keys, run the frame loop.
-// A named shot (?shot=start|play|end) is drawn once, held still, and then the
-// page says it is ready to be photographed.
-
-import { newRun, click, attachGetters, spendHint, step, togglePause, remainingOf } from './session.js';
-import { paintBoard, panelHit, layout } from './board.js';
-import { poseRun } from './shots.js';
-import { sfx, startAudio } from './audio.js';
-import { W, H } from './hud.js';
+// The page's one entry point: reads the seed and the frame from the query, opens a run, wires the
+// mouse and the keys, and runs the frame loop. A frame named in the query is drawn once and held still,
+// so ?shot=start|play|end always paints the same picture at the same seed.
+import { buildShot, poseShot, shotPose } from './shots.js';
+import { click, newRun, restart, scene, spendHint, step } from './session.js';
+import { fitStage, paintBoard, panelAt } from './board.js';
+import { RULES } from './session.js';
+import { isMuted, setMuted, soundFind, soundHint, soundMiss, soundRunEnd, soundSceneClear, soundTick, wakeAudio } from './audio.js';
 
 const canvas = document.getElementById('game');
-const status = document.getElementById('status');
 const ctx = canvas.getContext('2d');
+const status = document.getElementById('status');
 
 const params = new URLSearchParams(location.search);
-const shot = params.get('shot');
-const seed = Number(params.get('seed') || 1) || 1;
+const seed = readSeed(params.get('seed'));
+const shot = readShot(params.get('shot'));
 
-const DPR = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 100) / 100));
-
+let scale = 1;
 let run = null;
-let mode = 'play'; // play | still
-let last = 0;
-let announced = '';
+let view = {};
+let paused = false;
+let lastTime = 0;
+let tickedAt = -1;
+let lastPointer = null;
 
-function say(text) {
-  if (status && text !== announced) {
-    status.textContent = text;
-    announced = text;
-  }
+/** The seed from the query: a whole number, or 1 when there is none or it is not one. */
+function readSeed(raw) {
+  const parsed = Number.parseInt(raw ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
+
+/** A named still frame, or null for a live hunt. */
+function readShot(raw) {
+  return raw === 'start' || raw === 'play' || raw === 'end' ? raw : null;
 }
 
 function resize() {
-  const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
-  const cssW = Math.round(W * scale);
-  const cssH = Math.round(H * scale);
-  canvas.style.width = `${cssW}px`;
-  canvas.style.height = `${cssH}px`;
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.imageSmoothingEnabled = true;
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(canvas.clientWidth * ratio);
+  canvas.height = Math.round(canvas.clientHeight * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  scale = fitStage(canvas, ctx);
+  draw();
 }
 
-function paint() {
+/** What the status line says, for a screen reader following the hunt. */
+function announce(text) {
+  if (status) status.textContent = text;
+}
+
+function draw() {
+  if (!run) return;
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
   ctx.save();
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  paintBoard(ctx, run);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  fitStage(canvas, ctx);
+  paintBoard(ctx, run, { ...view, paused });
   ctx.restore();
-  const left = remainingOf(run);
-  if (run.phase === 'over') {
-    say(`Run over. Final score ${Math.round(run.score)}. Best streak ${run.bestStreak}. Press R to play again.`);
-  } else {
-    say(`${run.scene.name}. ${left} differences left. ${Math.max(0, Math.ceil(run.timeLeft))} seconds on the clock.`);
-  }
+  void scale;
 }
 
-function loop(now) {
-  if (!last) last = now;
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  const before = run.phase;
+/** One tick of the live hunt: advances the rules, then the sounds a change of state deserves. */
+function advance(dt) {
+  const before = { found: run.found.length, index: run.index, stage: run.stage };
   step(run, dt);
-  if (before !== run.phase) {
-    if (run.phase === 'cleared') sfx.cleared();
-    if (run.phase === 'over') sfx.over();
-    if (run.phase === 'banner') sfx.tick();
+  if (run.found.length > before.found) {
+    soundFind(run.streak);
+    announce(`${run.found.length} of ${scene(run).total} found on ${scene(run).scene.name}.`);
   }
-  paint();
-  requestAnimationFrame(loop);
-}
-
-function toPanel(ev) {
-  const rect = canvas.getBoundingClientRect();
-  const mx = ((ev.clientX - rect.left) / rect.width) * W;
-  const my = ((ev.clientY - rect.top) / rect.height) * H;
-  return panelHit(mx, my);
-}
-
-function onPointerMove(ev) {
-  if (mode !== 'play') return;
-  const hit = toPanel(ev);
-  if (hit && hit.panel === 1) {
-    run.magnifier = { x: hit.x, y: hit.y, r: 58 };
-    canvas.style.cursor = 'crosshair';
-  } else {
-    run.magnifier = null;
-    canvas.style.cursor = hit ? 'crosshair' : 'default';
+  if (run.index !== before.index) {
+    soundSceneClear();
+    announce(`${scene(run).scene.name}: ${scene(run).total} differences to find.`);
+  }
+  if (run.stage === 'end' && before.stage !== 'end') {
+    soundRunEnd();
+    announce(`Run over: ${run.totalFound} differences found, score ${run.score}. Press R to play again.`);
+  }
+  const second = Math.ceil(run.seconds);
+  if (run.stage === 'play' && run.seconds <= 10 && second !== tickedAt) {
+    tickedAt = second;
+    soundTick();
   }
 }
 
-function onPointerDown(ev) {
-  if (mode !== 'play') return;
-  startAudio();
-  if (run.phase === 'over') return;
-  const hit = toPanel(ev);
-  if (!hit) return;
-  const res = click(run, hit.x, hit.y);
-  if (res.ignored) return;
-  if (res.hit && res.change) {
-    sfx.find(run.streak);
-    if (res.done) {
-      // the cleared animation is handled by the loop's phase change
+function frame(now) {
+  const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
+  lastTime = now;
+  if (run && shot === null && !paused) advance(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/** A click on a print: the panel tells where it landed, and the rules decide what it rang. */
+function onPointerDown(event) {
+  if (!run || shot !== null) return;
+  wakeAudio();
+  const at = panelAt(canvas, event.clientX, event.clientY);
+  if (at.panel < 0) return;
+  lastPointer = at;
+  if (run.stage !== 'play') return;
+  const result = click(run, at.x, at.y);
+  if (result.hit) {
+    soundFind(run.streak);
+    announce(`${run.found.length} of ${scene(run).total} found. ${run.streak > 1 ? `Streak ${run.streak}.` : ''}`);
+  } else if (!result.already) {
+    soundMiss();
+    announce(`Nothing there. ${RULES.missSeconds} seconds gone.`);
+  }
+}
+
+function onPointerMove(event) {
+  if (!run || shot !== null) return;
+  const at = panelAt(canvas, event.clientX, event.clientY);
+  if (at.panel < 0) return;
+  lastPointer = at;
+}
+
+function onKeyDown(event) {
+  if (!run) return;
+  const key = event.key.toLowerCase();
+  if (shot !== null) {
+    if (key === 'r') location.search = `?seed=${seed}`;
+    if (key === 'p') location.search = `?shot=play&seed=${seed}`;
+    return;
+  }
+  if (key === 'h') {
+    const change = spendHint(run);
+    if (change) {
+      soundHint();
+      announce(`Hint: ${change.label}.`);
     }
-  } else if (!res.hit) {
-    sfx.miss();
-  }
-  paint();
-}
-
-function onKey(ev) {
-  const k = ev.key.toLowerCase();
-  if (k === 'r') {
-    ev.preventDefault();
-    run = attachGetters(newRun(seed + Math.floor(performance.now() % 97), 0));
-    paint();
-    return;
-  }
-  if (k === 'h') {
-    ev.preventDefault();
-    const got = spendHint(run);
-    if (got) sfx.hint();
-    paint();
-    return;
-  }
-  if (k === 'p') {
-    ev.preventDefault();
-    togglePause(run);
-    paint();
+  } else if (key === 'p') {
+    paused = !paused;
+    announce(paused ? 'Paused.' : 'Carrying on.');
+  } else if (key === 'r') {
+    run = restart(run);
+    paused = false;
+    announce('New hunt.');
+  } else if (key === 'm') {
+    setMuted(!isMuted());
+    announce(isMuted() ? 'Sound off.' : 'Sound on.');
+  } else if (key === 'enter' && lastPointer && lastPointer.panel >= 0) {
+    const result = click(run, lastPointer.x, lastPointer.y);
+    if (result.hit) soundFind(run.streak);
+    else if (!result.already) soundMiss();
   }
 }
 
 function boot() {
-  resize();
-  if (shot === 'start' || shot === 'play' || shot === 'end') {
-    mode = 'still';
-    run = poseRun(shot, seed);
-    paint();
-    window.__diag = { shot, seed, scene: run.scene.name, remaining: remainingOf(run), found: run.found.length, score: Math.round(run.score) };
-    window.__rings = run.found.map((f) => ({ n: f.n, cx: f.cx, cy: f.cy, r: f.r }));
-    window.__unfound = run.changes
-      .filter((c) => !run.found.some((f) => f.tag === c.tag))
-      .map((c) => ({ kind: c.kind, tag: c.tag, box: c.box }));
-    requestAnimationFrame(() => {
-      window.__shotReady = true;
-    });
+  if (shot === 'end') {
+    const built = buildShot('end', seed);
+    run = built.run;
+    view = built.view;
+    draw();
+    announce(`Run over: ${run.totalFound} differences found, score ${run.score}.`);
     return;
   }
-  run = attachGetters(newRun(seed, 0));
-  paint();
-  requestAnimationFrame(loop);
+  run = newRun(seed, 0);
+  if (shot === 'start' || shot === 'play') {
+    view = poseShot(run, shot, shotPose(shot, seed));
+    draw();
+    announce(shot === 'start'
+      ? `${scene(run).scene.name}: ${scene(run).total} differences to find.`
+      : `${run.found.length} of ${scene(run).total} found.`);
+    return;
+  }
+  announce(`${scene(run).scene.name}: ${scene(run).total} differences to find. Click a difference on either print.`);
+  requestAnimationFrame(frame);
 }
 
-window.addEventListener('resize', () => {
-  resize();
-  if (mode === 'still') paint();
-  else paint();
-});
-canvas.addEventListener('pointermove', onPointerMove);
+window.addEventListener('resize', resize);
 canvas.addEventListener('pointerdown', onPointerDown);
-canvas.addEventListener('pointerleave', () => { if (run) run.magnifier = null; });
-window.addEventListener('keydown', onKey);
+canvas.addEventListener('pointermove', onPointerMove);
+window.addEventListener('keydown', onKeyDown);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && run && shot === null) paused = true;
+});
 
-try {
-  boot();
-} catch (err) {
-  window.__err = String(err && err.stack || err);
-  throw err;
-}
+boot();
+resize();
+// The stills a screenshot needs are painted synchronously, so the page is ready the moment this is set.
+window.__shotReady = true;

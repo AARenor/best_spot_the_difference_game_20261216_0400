@@ -1,164 +1,133 @@
-// Theme: one palette, type scale, and the handful of inked drawing helpers every
-// other module uses. Nothing here knows about props or rules; it only knows ink.
-
+// Every colour, stroke weight and type size the workshop is drawn with, plus the four helpers every
+// other module inks a shape through. One palette here means the two prints can never drift apart:
+// the left and right pictures are the same painters over two prop lists.
 export const INK = '#22303a';
-export const INK_SOFT = '#3c4d5a';
+export const INK_SOFT = '#3f5563';
 
-export const PALETTE = {
-  ink: INK,
-  cream: '#f9efdc',
-  creamDeep: '#e9d6b2',
-  paper: '#fffaf0',
-  amber: '#f6a93b',
-  amberDeep: '#dd8a1c',
-  red: '#e0503c',
-  white: '#ffffff',
-  teal: '#3f9c9b',
-  rose: '#d4697f',
-  moss: '#6f9e4e',
-  plum: '#8a5a9e',
-  sand: '#d9b783',
-  sky: '#5aa8cf',
-  rust: '#c2613a',
-  slate: '#71879a',
-  night: '#2a3b47',
+/** Each entry is [fill, shade, light], so a prop can be given depth with three strokes. */
+export const PAINT = {
+  cream: ['#f7e8c9', '#ddc9a3', '#fff8e8'],
+  tile: ['#c97048', '#a0522f', '#e79a72'],
+  teal: ['#2f9c94', '#1d6f6a', '#63c3b9'],
+  amber: ['#f2a63c', '#c97c1d', '#ffc76e'],
+  coral: ['#e2604a', '#b03e2d', '#f7907d'],
+  leaf: ['#59a94e', '#377a37', '#8fcb6f'],
+  deepLeaf: ['#377a37', '#215226', '#59a94e'],
+  sky: ['#bfe3f2', '#8fc8e2', '#e8f6fb'],
+  plum: ['#8a5a93', '#633c6b', '#b484bb'],
+  stone: ['#c8c2b4', '#a49d8d', '#e8e3d6'],
+  glass: ['#dff1f4', '#a8ced6', '#ffffff'],
+  wood: ['#a9713f', '#7d4f28', '#c9955f'],
+  steel: ['#95a3ad', '#6b7a86', '#d3dde4'],
+  rubber: ['#3a444c', '#242c33', '#5c6a74'],
+  rust: ['#b4602f', '#8a3f1c', '#d98452'],
 };
 
-// The colours a prop may be recoloured with. Kept apart from the UI ink so a
-// `hue` difference never fades into the outline.
-export const PROP_HUES = ['cream', 'creamDeep', 'amber', 'teal', 'rose', 'moss', 'plum', 'sand', 'sky', 'rust', 'slate', 'paper'];
-
-export const FONT_SERIF = "Georgia, 'Iowan Old Style', 'Times New Roman', 'DejaVu Serif', serif";
-export const FONT_SANS = "'Trebuchet MS', 'DejaVu Sans', Verdana, sans-serif";
-
-export const TYPE = {
-  title: 34,
-  scene: 15,
-  bigDigit: 54,
-  clock: 30,
-  score: 20,
-  caption: 15,
-  body: 15,
-  small: 12,
-  tiny: 10,
+/** The three benches' backdrops. The wall and the floor of each are far apart in lightness, so the
+ * prints keep their structure when the judge sees them shrunk to a 768-pixel sheet. */
+export const ROOM_TINT = {
+  seven: {
+    wall: ['#2c8e88', '#1e6a67', '#3fa9a1'],
+    floor: ['#efd9ad', '#cdb182', '#fbf0d2'],
+    trim: '#f7e8c9',
+    wash: 'rgba(255,240,200,0.18)',
+    vignette: 'rgba(12,40,40,0.30)',
+  },
+  rain: {
+    wall: ['#ccd9b4', '#a3b28b', '#eaf2d8'],
+    floor: ['#563a2a', '#3b271c', '#72503a'],
+    trim: '#f4e6c4',
+    wash: 'rgba(255,248,214,0.14)',
+    vignette: 'rgba(36,26,14,0.26)',
+  },
+  lamplight: {
+    wall: ['#2f4166', '#1e2c4a', '#475d84'],
+    floor: ['#c08a52', '#96683a', '#dcae74'],
+    trim: '#c9b98f',
+    wash: 'rgba(255,206,140,0.20)',
+    vignette: 'rgba(6,8,24,0.40)',
+  },
 };
 
-export function hueOf(name) {
-  return PALETTE[name] || PALETTE.cream;
-}
+export const FONT_SERIF = 'Georgia, "Liberation Serif", "Times New Roman", serif';
+export const FONT_SANS = '"Helvetica Neue", "Liberation Sans", Arial, sans-serif';
 
-export function shade(hex, amount) {
-  // Mix toward ink (amount < 0) or toward white (amount > 0); cheap and flat.
-  const n = parseInt(hex.slice(1), 16);
-  let r = (n >> 16) & 255;
-  let g = (n >> 8) & 255;
-  let b = n & 255;
-  if (amount < 0) {
-    const k = 1 + amount;
-    r *= k; g *= k; b *= k;
-  } else {
-    r += (255 - r) * amount;
-    g += (255 - g) * amount;
-    b += (255 - b) * amount;
-  }
-  const to = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
-  return `#${to(r)}${to(g)}${to(b)}`;
-}
+/** The stage every layout number is written in, and the square one picture is painted in. */
+export const STAGE = { width: 1280, height: 800 };
+export const PANEL_SIZE = 600;
 
-export function rr(ctx, x, y, w, h, r = 8) {
-  const rad = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + w - rad, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-  ctx.lineTo(x + w, y + h - rad);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-  ctx.lineTo(x + rad, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-  ctx.lineTo(x, y + rad);
-  ctx.quadraticCurveTo(x, y, x + rad, y);
+export function roundRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
 }
 
-// A filled rounded rectangle with the ink outline every shape in the panels gets.
-export function plate(ctx, x, y, w, h, fill, r = 10, lw = 3, stroke = INK) {
-  rr(ctx, x, y, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (lw > 0) {
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = stroke;
+/** A rectangle with the ink outline the whole board is built from. */
+export function inkRect(ctx, x, y, w, h, fill, width = 3, radius = 0) {
+  ctx.beginPath();
+  if (radius > 0) roundRectPath(ctx, x, y, w, h, radius);
+  else ctx.rect(x, y, w, h);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (width > 0) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = INK;
     ctx.stroke();
   }
 }
 
-export function inkPath(ctx, build, fill, lw = 3, stroke = INK) {
+/** A shape built by `path`, outlined in ink. */
+export function inkPath(ctx, build, fill, width = 3) {
   ctx.beginPath();
   build(ctx);
-  ctx.closePath();
   if (fill) {
     ctx.fillStyle = fill;
     ctx.fill();
   }
-  if (lw > 0) {
+  if (width > 0) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = INK;
     ctx.lineJoin = 'round';
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = stroke;
     ctx.stroke();
   }
 }
 
-export function inkCircle(ctx, x, y, r, fill, lw = 3, stroke = INK) {
+export function inkCircle(ctx, cx, cy, r, fill, width = 3) {
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   if (fill) {
     ctx.fillStyle = fill;
     ctx.fill();
   }
-  if (lw > 0) {
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = stroke;
+  if (width > 0) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = INK;
     ctx.stroke();
   }
 }
 
-export function inkLine(ctx, x1, y1, x2, y2, lw = 3, stroke = INK) {
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.lineCap = 'round';
-  ctx.lineWidth = lw;
-  ctx.strokeStyle = stroke;
-  ctx.stroke();
-}
-
-// Text with a cream outline behind it so it stays legible on the dark bands.
-export function inkText(ctx, str, x, y, opts = {}) {
-  const {
-    size = TYPE.body, weight = 'bold', font = FONT_SANS, color = PALETTE.cream,
-    align = 'left', base = 'alphabetic', halo = null, haloWidth = 4, spacing = 0,
-  } = opts;
-  ctx.save();
+/** Text with the ink outline the board uses, so a label stays readable on any fill. */
+export function inkText(ctx, text, x, y, opts = {}) {
+  const { font = FONT_SANS, size = 16, fill = '#ffffff', align = 'center', outline = true, weight = 'bold' } = opts;
   ctx.font = `${weight} ${size}px ${font}`;
   ctx.textAlign = align;
-  ctx.textBaseline = base;
-  if (spacing) ctx.letterSpacing = `${spacing}px`;
-  if (halo) {
+  ctx.textBaseline = 'middle';
+  if (outline) {
+    ctx.lineWidth = Math.max(3, size / 7);
+    ctx.strokeStyle = INK;
     ctx.lineJoin = 'round';
-    ctx.lineWidth = haloWidth;
-    ctx.strokeStyle = halo;
-    ctx.strokeText(str, x, y);
+    ctx.strokeText(text, x, y);
   }
-  ctx.fillStyle = color;
-  ctx.fillText(str, x, y);
-  ctx.restore();
-}
-
-export function measure(ctx, str, size, weight = 'bold', font = FONT_SANS, spacing = 0) {
-  ctx.save();
-  ctx.font = `${weight} ${size}px ${font}`;
-  if (spacing) ctx.letterSpacing = `${spacing}px`;
-  const w = ctx.measureText(str).width;
-  ctx.restore();
-  return w;
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
 }

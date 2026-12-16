@@ -1,45 +1,55 @@
-// The hand-in program: copy game/ and screenshots/ into the output directory and
-// write the dossier that describes them. Run it as `node main.ts` with
-// MAKEFUN_OUTPUT_DIR pointing at an empty directory (default /output).
+// Hands in Workbench No. 2: copies game/ and screenshots/ from beside this file into the output
+// directory and writes the scorer's dossier.json there with the kit's own buildDossier, so the dossier
+// the judge reads is the library's byte for byte. Run it locally with
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+import { cpSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 
-import { cpSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { buildDossier } from './vendor/makefun-game.ts';
+const source = import.meta.dirname;
+const output = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const dossierPath = join(output, 'dossier.json');
 
-const OUT_DIR = resolve(process.env.MAKEFUN_OUTPUT_DIR || '/output');
-const HERE = import.meta.dirname;
-
-// The caps the bounty's gate names. Only text_max_bytes shapes the dossier's
-// bytes; the rest are here so this program refuses what the scorer would refuse.
-const CAPS = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-};
-
-function copyInto(name) {
-  const from = join(HERE, name);
-  if (!existsSync(from)) throw new Error(`main.ts: ${name}/ is missing from the repository`);
-  const to = join(OUT_DIR, name);
-  rmSync(to, { recursive: true, force: true });
-  mkdirSync(to, { recursive: true });
-  cpSync(from, to, { recursive: true });
+/** Every file and directory under `root`, relative, so the hand-in can be counted before it ships. */
+function walk(root, prefix = '') {
+  const found = [];
+  for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) found.push(`${path}/`, ...walk(root, path));
+    else found.push(path);
+  }
+  return found;
 }
 
-mkdirSync(OUT_DIR, { recursive: true });
-copyInto('game');
-copyInto('screenshots');
+try {
+  mkdirSync(output, { recursive: true });
+  for (const directory of ['game', 'screenshots']) {
+    cpSync(join(source, directory), join(output, directory), { recursive: true });
+  }
 
-const dossier = buildDossier(OUT_DIR, CAPS);
-writeFileSync(join(OUT_DIR, 'dossier.json'), dossier);
+  // The scorer's own caps: the text budget shapes the dossier's bytes, the rest refuse an entry the
+  // scorer would refuse (more than 4 screenshots or one over 256 KiB, more than 993 files or 48 MiB
+  // under game/, or a path there over 1000 bytes).
+  const dossier = buildDossier(output, {
+    text_max_bytes: 163840,
+    screenshots: { max: 4, max_bytes: 262144 },
+    game_max_files: 993,
+    game_max_bytes: 50331648,
+    game_path_max_bytes: 1000,
+  });
+  writeFileSync(dossierPath, dossier);
 
-if (dossier.length > 1500 * 1024) {
-  throw new Error(`main.ts: dossier.json is ${dossier.length} bytes, over the 1.5 MB the hand-in allows`);
+  // A one-line hand-in summary of what the dossier holds and how big the shipped game is. It prints to
+  // stdout only, so the program's two runs still write exactly the same bytes.
+  const shots = readdirSync(join(output, 'screenshots')).filter((name) => !name.startsWith('.')).sort();
+  const gameFiles = walk(join(output, 'game')).filter((path) => !path.endsWith('/'));
+  const bytes = gameFiles.reduce((sum, path) => sum + statSync(join(output, 'game', path)).size, 0);
+  console.log(`dossier: ${dossier.length} bytes · game: ${gameFiles.length} files, ${bytes} bytes · screenshots: ${shots.join(', ')}`);
+} catch (error) {
+  if (error instanceof DossierError) {
+    console.error(`main.ts: buildDossier refused this entry: ${error.message}`);
+    process.exitCode = 1;
+  } else {
+    throw error;
+  }
 }
-
-console.log(
-  `Workbench No. 2 handed in: game/ and screenshots/ copied to ${OUT_DIR}, dossier.json ${dossier.length} bytes (caps text ${CAPS.text_max_bytes}, shots ${CAPS.screenshots.max}/${CAPS.screenshots.max_bytes}, game ${CAPS.game_max_files} files/${CAPS.game_max_bytes} bytes).`,
-);
-process.exit(0);

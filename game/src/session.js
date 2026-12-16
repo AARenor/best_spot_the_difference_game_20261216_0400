@@ -1,238 +1,169 @@
-// The rules of a run, and nothing about drawing except the numbers marksFor
-// hands to the renderer. A run walks the three scenes; each scene has a clock,
-// a pair of prop lists, and the changes still to be found.
+// The rules of a hunt, kept apart from anything that draws: a run is a list of benches, each with its
+// own clock, and a click either rings the difference nearest it or costs time. Every number a player
+// feels is here, so the clock, the marks and the end card all agree.
+import { SCENES, buildPair } from './scenes.js';
 
-import { SCENES, buildPair, ringOf } from './scenes.js';
+export const RULES = {
+  /** Seconds on each bench's clock when it opens. */
+  secondsPerScene: 75,
+  /** Added to the clock for each difference found. */
+  rewardSeconds: 4,
+  /** Taken off the clock by a click that rings nothing. */
+  missSeconds: 5,
+  /** Points for a find, before the streak multiplier. */
+  findPoints: 100,
+  /** Seconds between finds that still counts as a streak. */
+  streakWindow: 9,
+  /** Hints in the whole run, and what one costs in seconds. */
+  hints: 3,
+  hintSeconds: 6,
+  /** How long a hint's ring stays up, and how long a miss cross fades. */
+  hintLife: 3.2,
+  missLife: 0.7,
+};
 
-export const SCENE_TIME = 75;
-export const FIND_BONUS = 4;
-export const MISS_PENALTY = 5;
-export const HINT_COST = 6;
-export const HINTS_PER_RUN = 3;
-export const STREAK_WINDOW = 9;
-export const BASE_POINTS = 100;
-
+/** A fresh run over every bench at one seed, all clocks full and nothing found. */
 export function newRun(seed, startIndex = 0) {
-  const run = {
+  const scenes = SCENES.map((scene, index) => {
+    const pair = buildPair(scene, seed, index);
+    return { scene, index, ...pair, total: pair.changes.length };
+  });
+  return {
     seed,
-    sceneIndex: startIndex,
-    scenes: SCENES.map((s) => ({ id: s.id, name: s.name, count: s.count })),
-    scene: null,
-    pair: null,
-    changes: [],
+    scenes,
+    index: Math.min(Math.max(0, startIndex), scenes.length - 1),
     found: [],
-    timeLeft: SCENE_TIME,
+    foundAt: new Map(),
+    seconds: RULES.secondsPerScene,
     score: 0,
     streak: 0,
     bestStreak: 0,
-    quickCount: 0,
-    sinceFind: 0,
+    lastFindAt: -999,
     misses: 0,
-    hintsLeft: HINTS_PER_RUN,
-    hintsUsed: 0,
-    totalTimeLeft: 0,
-    history: [],
-    phase: 'play', // play | banner | cleared | paused | over
-    phaseT: 0,
-    shake: 0,
-    cardPulse: 0,
-    misses3: [],
-    hintMark: null,
-    sparkles: [],
-    magnifier: null,
-    pausedFrom: null,
-    bannerText: '',
-    bannerSub: '',
+    hints: RULES.hints,
+    hintsSpent: 0,
+    totalFound: 0,
+    stage: 'play',
+    elapsed: 0,
+    missAt: [],
+    hintUntil: -1,
+    hintChange: null,
+    hintAt: -999,
+    sceneDoneAt: -1,
+    banner: null,
   };
-  loadScene(run, startIndex);
-  return run;
 }
 
-export function loadScene(run, index) {
-  const scene = SCENES[index % SCENES.length];
-  run.sceneIndex = index % SCENES.length;
-  run.scene = scene;
-  run.pair = buildPair(scene, run.seed, index);
-  run.changes = run.pair.changes;
-  run.found = [];
-  run.timeLeft = SCENE_TIME;
-  run.sinceFind = 0;
-  run.misses3 = [];
-  run.hintMark = null;
-  run.sparkles = [];
-  run.phase = 'banner';
-  run.phaseT = 0;
-  run.bannerText = scene.name;
-  run.bannerSub = `${scene.count} DIFFERENCES · 75 SECONDS`;
+export function scene(run) {
+  return run.scenes[run.index];
 }
 
-// differences left in the current scene
-export function remainingOf(run) {
-  return Math.max(0, run.changes.length - run.found.length);
+/** The differences of the current bench that are still unfound. */
+export function remaining(run) {
+  const found = new Set(run.found);
+  return scene(run).changes.filter((change) => !found.has(change.id));
 }
 
-// The run exposes `remaining` as a getter so the HUD can read it directly.
-export function attachGetters(run) {
-  Object.defineProperty(run, 'remaining', { get() { return remainingOf(run); }, configurable: true, enumerable: false });
-  Object.defineProperty(run, 'totalChanges', { get() { return run.scenes.reduce((a, s) => a + s.count, 0); }, configurable: true, enumerable: false });
-  return run;
-}
-
-// A click at panel coordinates (px, py) of either panel. Returns
-// { hit:true, change, points } when it lands on an unfound difference,
-// { hit:true, change:null } when it lands only on an already-found one, and
-// { hit:false } for a genuine miss.
+/**
+ * Takes a click at `point` in picture coordinates. A hit rings the nearest unfound difference and
+ * returns it; a miss books the time and returns null. A click already-found difference is a miss too,
+ * so a player cannot farm the clock by clicking what they have.
+ */
 export function click(run, x, y) {
-  if (run.phase === 'cleared' || run.phase === 'over' || run.phase === 'paused') return { hit: false, ignored: true };
-  if (run.phase === 'banner') run.phase = 'play';
-
-  // Unfound differences get first refusal on a click, so a big ring around an
-  // already-found thing never swallows a tap meant for a neighbour.
+  if (run.stage !== 'play') return { hit: null, already: false };
+  const here = scene(run);
   let best = null;
-  for (const ch of run.changes) {
-    if (run.found.some((f) => f.tag === ch.tag)) continue;
-    const ring = ringOf(ch);
-    const d = Math.hypot(x - ring.cx, y - ring.cy);
-    // The tap target follows the ring but is capped: generous enough for a mouse,
-    // never so wide that two differences share a target.
-    const reach = Math.max(26, Math.min(46, ring.r * 0.92));
-    if (d <= reach && (best === null || d < best.d)) best = { ch, ring, d };
-  }
-
-  if (best === null) {
-    for (const f of run.found) {
-      if (Math.hypot(x - f.cx, y - f.cy) <= f.r + 6) return { hit: true, change: null, repeat: true };
+  let bestDistance = Infinity;
+  for (const change of here.changes) {
+    const distance = Math.hypot(change.ring.cx - x, change.ring.cy - y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = change;
     }
   }
-
-  if (best) {
-    const ring = best.ring;
-    const quick = run.sinceFind <= STREAK_WINDOW;
-    run.streak = quick ? run.streak + 1 : 1;
-    // points: 100 * (1 + 0.25 per earlier quick find)
-    const mult = 1 + 0.25 * Math.max(0, run.streak - 1);
-    const points = Math.round(BASE_POINTS * mult);
-    run.score += points;
-    run.quickCount += 1;
+  if (best && bestDistance <= Math.max(48, best.ring.r * 0.9)) {
+    if (run.found.includes(best.id)) return { hit: null, already: true };
+    run.found.push(best.id);
+    run.totalFound += 1;
+    // A streak is kept by finds inside the window, and each step adds a quarter to a find's worth.
+    if (run.elapsed - run.lastFindAt <= RULES.streakWindow) run.streak = Math.min(5, run.streak + 1);
+    else run.streak = 1;
     run.bestStreak = Math.max(run.bestStreak, run.streak);
-    run.found.push({ tag: best.ch.tag, kind: best.ch.kind, cx: ring.cx, cy: ring.cy, r: ring.r, n: run.found.length + 1, points, fresh: 1 });
-    run.timeLeft += FIND_BONUS;
-    run.sinceFind = 0;
-    run.hintMark = null;
-    run.sparkles.push({ x: ring.cx, y: ring.cy, t: 1 });
-    const out = { hit: true, change: best.ch, points, ring, number: run.found.length, done: remainingOf(run) === 0 };
-    if (out.done) clearScene(run);
-    return out;
+    run.lastFindAt = run.elapsed;
+    run.foundAt.set(`${run.index}:${best.id}`, run.elapsed);
+    const points = Math.round(RULES.findPoints * (1 + 0.25 * Math.max(0, run.streak - 1)));
+    run.score += points;
+    run.seconds = Math.min(RULES.secondsPerScene + 20, run.seconds + RULES.rewardSeconds);
+    if (run.hintChange && run.hintChange.id === best.id) run.hintUntil = -1;
+    if (run.found.length >= here.total) run.sceneDoneAt = run.elapsed;
+    return { hit: best, points, already: false };
   }
-
-  // A miss: the clock loses time and the print shakes.
   run.misses += 1;
   run.streak = 0;
-  run.timeLeft = Math.max(0, run.timeLeft - MISS_PENALTY);
-  run.shake = 1;
-  run.misses3.push({ x, y, life: 1 });
-  if (run.misses3.length > 4) run.misses3.shift();
-  if (run.timeLeft <= 0) endRun(run, 'time');
-  return { hit: false, change: null };
+  run.seconds -= RULES.missSeconds;
+  run.missAt.push({ x, y, at: run.elapsed });
+  return { hit: null, already: false };
 }
 
-function clearScene(run) {
-  run.phase = 'cleared';
-  run.phaseT = 0;
-  run.totalTimeLeft += run.timeLeft;
-  run.history.push({ name: run.scene.name, found: run.found.length, total: run.changes.length, cleared: true });
-}
-
-function endRun(run, why) {
-  if (run.history.length <= run.sceneIndex) {
-    run.history.push({ name: run.scene.name, found: run.found.length, total: run.changes.length, cleared: false });
-  }
-  run.phase = 'over';
-  run.phaseT = 0;
-  run.overWhy = why;
-  run.timeLeft = Math.max(0, run.timeLeft);
-  run.totalTimeLeft += run.timeLeft;
-}
-
+/** Spends a hint charge to ring the nearest unfound difference for a few seconds. */
 export function spendHint(run) {
-  if (run.hintsLeft <= 0 || run.phase === 'over' || run.phase === 'paused') return null;
-  const unfound = run.changes.filter((ch) => !run.found.some((f) => f.tag === ch.tag));
-  if (unfound.length === 0) return null;
-  // Ring the one nearest the top left, so a hint is deterministic and readable.
-  unfound.sort((a, b) => (a.box.y - b.box.y) || (a.box.x - b.box.x));
-  const target = unfound[0];
-  const ring = ringOf(target);
-  run.hintsLeft -= 1;
-  run.hintsUsed += 1;
-  run.timeLeft = Math.max(0, run.timeLeft - HINT_COST);
-  run.hintMark = { cx: ring.cx, cy: ring.cy, r: ring.r, life: 3, tag: target.tag };
-  if (run.timeLeft <= 0) endRun(run, 'time');
-  return { ring, tag: target.tag };
+  if (run.hints <= 0 || run.stage !== 'play') return null;
+  const left = remaining(run);
+  if (left.length === 0) return null;
+  run.hints -= 1;
+  run.hintsSpent += 1;
+  run.seconds = Math.max(0, run.seconds - RULES.hintSeconds);
+  run.hintChange = left[0];
+  run.hintAt = run.elapsed;
+  run.hintUntil = run.elapsed + RULES.hintLife;
+  return run.hintChange;
 }
 
-export function togglePause(run) {
-  if (run.phase === 'paused') {
-    run.phase = run.pausedFrom || 'play';
-    run.pausedFrom = null;
-  } else if (run.phase === 'play' || run.phase === 'banner') {
-    run.pausedFrom = run.phase;
-    run.phase = 'paused';
-  }
-}
-
+/** Advances the clocks and the animation timers by `dt` seconds, and moves the run between stages. */
 export function step(run, dt) {
-  run.cardPulse += dt;
-  if (run.phase === 'paused' || run.phase === 'over') {
-    // The card keeps its own slow pulse but the clock is stopped.
-    for (const m of run.misses3) m.life -= dt;
-    run.misses3 = run.misses3.filter((m) => m.life > 0);
-    return;
+  run.elapsed += dt;
+  if (run.banner && run.elapsed - run.banner.at > 2.5) run.banner = null;
+  run.missAt = run.missAt.filter((miss) => run.elapsed - miss.at < RULES.missLife);
+  if (run.stage !== 'play') return;
+  run.seconds -= dt;
+  if (run.hintUntil > 0 && run.elapsed > run.hintUntil) {
+    run.hintChange = null;
+    run.hintUntil = -1;
   }
-  if (run.phase === 'banner') {
-    run.phaseT += dt;
-    if (run.phaseT > 1.6) {
-      run.phase = 'play';
-      run.phaseT = 0;
+  if (run.sceneDoneAt > 0 && run.elapsed - run.sceneDoneAt > 1.1) {
+    run.sceneDoneAt = -1;
+    if (run.index + 1 < run.scenes.length) {
+      run.index += 1;
+      run.found = [];
+      run.hintChange = null;
+      run.hintUntil = -1;
+      run.seconds = RULES.secondsPerScene;
+      run.streak = 0;
+      const next = run.scenes[run.index];
+      run.banner = { title: next.scene.name, sub: `${next.total} differences · ${next.scene.subtitle}`, at: run.elapsed };
+    } else {
+      run.stage = 'end';
     }
-    return;
   }
-  if (run.phase === 'cleared') {
-    run.phaseT += dt;
-    if (run.phaseT > 1.9) {
-      const next = run.sceneIndex + 1;
-      if (next >= SCENES.length) {
-        run.phase = 'over';
-        run.phaseT = 0;
-      } else {
-        loadScene(run, next);
-      }
-    }
-    return;
+  if (run.seconds <= 0) {
+    run.seconds = 0;
+    run.stage = 'end';
   }
-
-  run.timeLeft = Math.max(0, run.timeLeft - dt);
-  run.sinceFind += dt;
-  if (run.sinceFind > STREAK_WINDOW) run.streak = 0;
-
-  run.shake = Math.max(0, run.shake - dt * 3.2);
-  for (const m of run.misses3) m.life -= dt * 1.6;
-  run.misses3 = run.misses3.filter((m) => m.life > 0);
-  for (const s of run.sparkles) s.t -= dt * 1.8;
-  run.sparkles = run.sparkles.filter((s) => s.t > 0);
-  for (const f of run.found) if (f.fresh > 0) f.fresh = Math.max(0, f.fresh - dt * 2.2);
-  if (run.hintMark) {
-    run.hintMark.life -= dt;
-    if (run.hintMark.life <= 0) run.hintMark = null;
-  }
-
-  if (run.timeLeft <= 0) endRun(run, 'time');
 }
 
-// Everything the renderer needs to draw the marks, in one place. `mark` is the
-// shape to draw, kept apart from the change's own `kind`.
+/** The marks a print should draw now: found rings with their ages, the hint and the misses. */
 export function marksFor(run) {
-  const marks = [];
-  for (const f of run.found) marks.push({ ...f, mark: 'found' });
-  if (run.hintMark) marks.push({ ...run.hintMark, mark: 'hint' });
-  return marks;
+  const here = scene(run);
+  const finds = run.found.map((id, order) => {
+    const change = here.changes.find((entry) => entry.id === id);
+    const at = run.foundAt.get(`${run.index}:${id}`) ?? -99;
+    return { ring: change.ring, n: order + 1, age: run.elapsed - at, kind: change.kind };
+  });
+  const hint = run.hintChange ? { ring: run.hintChange.ring, pulse: run.elapsed - run.hintAt } : null;
+  return { finds, hint, misses: run.missAt.map((miss) => ({ x: miss.x, y: miss.y, age: run.elapsed - miss.at })) };
+}
+
+/** Restarts the hunt at the same seed, from the first bench. */
+export function restart(run) {
+  return newRun(run.seed, 0);
 }

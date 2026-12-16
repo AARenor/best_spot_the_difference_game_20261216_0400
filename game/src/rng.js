@@ -1,50 +1,42 @@
-// The only source of randomness in the game (audio may use Math.random; nothing
-// else does). A 32-bit string hash plus mulberry32, so a seed always replays.
-
-export function hashString(str) {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  h ^= h >>> 13;
-  h = Math.imul(h, 2246822507) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-// A seed for one scene of one run: seed + scene id + index, hashed once.
-export function hashSeed(seed, salt, index = 0) {
-  return hashString(`${seed}:${salt}:${index}`);
-}
-
-export function makeRng(state) {
-  let a = state >>> 0;
+// One small deterministic generator, so a seed always builds the same workshop and the same changes.
+// Nothing in the game calls Math.random: a screenshot must be reproducible from its query alone.
+export function makeRng(seed) {
+  let state = (seed >>> 0) || 0x9e3779b9;
   const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  next.int = (n) => Math.floor(next() * n);
-  next.pick = (arr) => arr[Math.floor(next() * arr.length)];
-  next.chance = (p) => next() < p;
-  next.shuffle = (arr) => {
-    const out = arr.slice();
-    for (let i = out.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(next() * (i + 1));
-      const t = out[i];
-      out[i] = out[j];
-      out[j] = t;
-    }
-    return out;
+  return {
+    next,
+    int(lo, hi) {
+      return lo + Math.floor(next() * (hi - lo + 1));
+    },
+    pick(list) {
+      return list[Math.floor(next() * list.length) % list.length];
+    },
+    /** The list in a shuffled copy, by Fisher and Yates. */
+    shuffle(list) {
+      const copy = list.slice();
+      for (let index = copy.length - 1; index > 0; index -= 1) {
+        const at = Math.floor(next() * (index + 1));
+        const held = copy[index];
+        copy[index] = copy[at];
+        copy[at] = held;
+      }
+      return copy;
+    },
   };
-  return next;
 }
 
-// A tiny deterministic jitter for placing props, derived from the seed alone.
-export function jitter(seed, salt, span) {
-  const r = makeRng(hashSeed(seed, salt, 7));
-  return Math.round((r() - 0.5) * 2 * span);
+/** A number hashed from a seed and a salt, so two benches of one seed never share an arrangement. */
+export function hashSeed(seed, salt) {
+  let h = 2166136261 ^ (seed >>> 0);
+  for (let index = 0; index < salt.length; index += 1) {
+    h ^= salt.charCodeAt(index);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }

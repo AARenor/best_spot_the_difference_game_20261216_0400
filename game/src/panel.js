@@ -1,115 +1,108 @@
-// One whole picture of the workshop: wall, pegboard with hooks, wainscot, floor,
-// shelf, then the props in their list order. 560x560 logical panel coordinates;
-// the caller has already translated and clipped.
-
-import { PALETTE, INK, plate, inkPath, inkCircle, inkLine, shade } from './theme.js';
+// Draws one whole print of the workshop: the wall with its pegboard, the dado rail, the floor boards,
+// the shelf the small things stand on, and then every prop in the order the bench lists them. The left
+// and right prints are this same function over two prop lists, so the pair is identical except where
+// a change was applied — never a second artist.
+import { PAINT, ROOM_TINT, inkRect, roundRectPath } from './theme.js';
 import { paintProp } from './props.js';
-import { FURNITURE } from './scenes.js';
 
-export const PANEL_SIZE = 560;
+/** The painted shell of the workshop, always the same, so both prints share it stroke for stroke. */
+function paintRoom(ctx, scene) {
+  const tint = ROOM_TINT[scene.tint] ?? ROOM_TINT.seven;
+  const size = 600;
+  const railY = 366;
 
-export function paintRoom(ctx, scene) {
-  const S = PANEL_SIZE;
-  // Wall, with a soft vertical wash so it is not a dead flat field.
-  const g = ctx.createLinearGradient(0, 0, 0, FURNITURE.floorY);
-  g.addColorStop(0, scene.wall);
-  g.addColorStop(1, scene.wallLow || scene.wall);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = tint.wall[0];
+  ctx.fillRect(0, 0, size, size);
+  // A band of light falling from the upper left.
+  ctx.fillStyle = tint.wall[2];
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(size * 0.66, 0);
+  ctx.lineTo(size * 0.3, railY);
+  ctx.lineTo(0, railY);
+  ctx.closePath();
+  ctx.fill();
 
-  // Wall boards: faint vertical seams, ink-light.
-  ctx.save();
-  ctx.globalAlpha = 0.16;
-  for (let x = 56; x < S; x += 56) inkLine(ctx, x, 0, x, FURNITURE.floorY, 2, PALETTE.white);
-  ctx.restore();
-
-  // Skirting board where wall meets floor.
-  ctx.fillStyle = shade(scene.wall, -0.35);
-  ctx.fillRect(0, FURNITURE.floorY - 16, S, 16);
-  inkLine(ctx, 0, FURNITURE.floorY - 16, S, FURNITURE.floorY - 16, 3, INK);
-  inkLine(ctx, 0, FURNITURE.floorY, S, FURNITURE.floorY, 3, INK);
-
-  // Pegboard.
-  const pg = FURNITURE.peg;
-  plate(ctx, pg.x, pg.y, pg.w, pg.h, scene.peg, 8, 3);
-  ctx.save();
-  ctx.globalAlpha = 0.55;
-  for (let y = pg.y + 22; y < pg.y + pg.h - 10; y += 26) {
-    for (let x = pg.x + 20; x < pg.x + pg.w - 10; x += 26) {
-      inkCircle(ctx, x, y, 3.4, scene.pegHole, 0);
+  // The pegboard: a lighter panel of holes where the tools hang.
+  ctx.beginPath();
+  roundRectPath(ctx, 226, 60, 300, 200, 10);
+  ctx.fillStyle = tint.wall[1];
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#22303a';
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let row = 0; row < 6; row += 1) {
+    for (let column = 0; column < 10; column += 1) {
+      ctx.beginPath();
+      ctx.arc(244 + column * 29, 80 + row * 30, 3.4, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
-  ctx.restore();
-  // Hooks along a rail.
-  inkLine(ctx, pg.x + 12, pg.y + 44, pg.x + pg.w - 12, pg.y + 44, 3, INK);
-  for (const hx of [pg.x + 52, pg.x + 116, pg.x + 180]) {
-    inkPath(ctx, (c) => {
-      c.moveTo(hx, pg.y + 44);
-      c.lineTo(hx, pg.y + 58);
-      c.quadraticCurveTo(hx, pg.y + 66, hx + 8, pg.y + 64);
-    }, null, 3);
-  }
 
-  // Shelf plank with two brackets.
-  const sh = FURNITURE.shelf;
-  ctx.fillStyle = shade(scene.floor, -0.42);
-  for (const bx of [sh.x + 30, sh.x + sh.w - 44]) {
-    inkPath(ctx, (c) => {
-      c.moveTo(bx, sh.y + sh.h);
-      c.lineTo(bx + 8, sh.y + sh.h);
-      c.lineTo(bx + 8, sh.y + sh.h + 20);
-      c.lineTo(bx, sh.y + sh.h + 30);
-      c.closePath();
-    }, shade(scene.shelf, -0.4), 2);
-  }
-  plate(ctx, sh.x, sh.y, sh.w, sh.h, scene.shelf, 3, 3);
-  inkLine(ctx, sh.x + 4, sh.y + 4, sh.x + sh.w - 4, sh.y + 4, 2, shade(scene.shelf, 0.35));
-
-  // Floor boards.
-  ctx.fillStyle = scene.floor;
-  ctx.fillRect(0, FURNITURE.floorY, S, S - FURNITURE.floorY);
-  ctx.save();
-  ctx.globalAlpha = 0.75;
-  for (let y = FURNITURE.floorY + 34; y < S; y += 34) inkLine(ctx, 0, y, S, y, 2, scene.floorLine);
-  ctx.restore();
-  // A floor shadow band under the props, keeping the floor from floating.
-  const fg = ctx.createLinearGradient(0, FURNITURE.floorY, 0, S);
-  fg.addColorStop(0, 'rgba(0,0,0,0.10)');
-  fg.addColorStop(0.35, 'rgba(0,0,0,0)');
-  fg.addColorStop(1, 'rgba(0,0,0,0.08)');
-  ctx.fillStyle = fg;
-  ctx.fillRect(0, FURNITURE.floorY, S, S - FURNITURE.floorY);
-}
-
-// Contact shadows, drawn once under everything on the floor so props sit down.
-function paintFloorShadows(ctx, props) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(34,48,58,0.20)';
-  for (const prop of props) {
-    if (prop.hidden) continue;
-    if (prop.y < FURNITURE.floorY + 60) continue;
-    if (prop.kind === 'lamp' || prop.kind === 'clock' || prop.kind === 'poster') continue;
-    const w = prop.kind === 'stand' ? 62 : prop.kind === 'wheel' ? 54 : 44;
-    ctx.beginPath();
-    ctx.ellipse(prop.x + (prop.shift || 0), prop.y - 2, w * (prop.scale || 1), 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-export function paintScene(ctx, scene, props) {
-  ctx.save();
+  // Dado rail, then the floor boards.
+  ctx.fillStyle = tint.trim;
+  ctx.fillRect(0, railY, size, 24);
+  ctx.strokeStyle = '#22303a';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.rect(0, 0, PANEL_SIZE, PANEL_SIZE);
-  ctx.clip();
+  ctx.moveTo(0, railY + 0.5);
+  ctx.lineTo(size, railY + 0.5);
+  ctx.moveTo(0, railY + 24.5);
+  ctx.lineTo(size, railY + 24.5);
+  ctx.stroke();
+
+  ctx.fillStyle = tint.floor[0];
+  ctx.fillRect(0, railY + 26, size, size - railY - 26);
+  ctx.strokeStyle = tint.floor[1];
+  ctx.lineWidth = 2.5;
+  for (let index = 0; index < 9; index += 1) {
+    const x = -60 + index * 82;
+    ctx.beginPath();
+    ctx.moveTo(x, railY + 26);
+    ctx.lineTo(x + 44, size);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#22303a';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(0, railY + 26.5);
+  ctx.lineTo(size, railY + 26.5);
+  ctx.stroke();
+
+  // The shelf the small things stand on, with its two brackets.
+  const shelf = scene.shelf;
+  ctx.fillStyle = tint.floor[2];
+  ctx.fillRect(shelf.from, shelf.y, shelf.to - shelf.from, 15);
+  inkRect(ctx, shelf.from, shelf.y, shelf.to - shelf.from, 15, null, 3.5, 2);
+  ctx.fillStyle = PAINT.wood[1];
+  for (const bx of [shelf.from + 26, shelf.to - 34]) {
+    ctx.beginPath();
+    ctx.moveTo(bx, shelf.y + 15);
+    ctx.lineTo(bx + 10, shelf.y + 15);
+    ctx.lineTo(bx + 3, shelf.y + 40);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#22303a';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+
+  // The light that makes it a room, and a vignette so the print has edges the eye can feel.
+  const wash = ctx.createLinearGradient(0, 0, size * 0.9, size);
+  wash.addColorStop(0, tint.wash);
+  wash.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, size, size);
+  const vignette = ctx.createRadialGradient(size / 2, size / 2, size * 0.36, size / 2, size / 2, size * 0.8);
+  vignette.addColorStop(0, 'rgba(0,0,0,0)');
+  vignette.addColorStop(1, tint.vignette);
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, size, size);
+}
+
+/** Paints one whole print: the shell, then each prop, back to front as the bench lists them. */
+export function paintPanel(ctx, scene, props) {
   paintRoom(ctx, scene);
-  paintFloorShadows(ctx, props);
   for (const prop of props) paintProp(ctx, prop);
-  // A vignette to hold the eye in, very light.
-  const v = ctx.createRadialGradient(PANEL_SIZE / 2, PANEL_SIZE / 2, PANEL_SIZE * 0.34, PANEL_SIZE / 2, PANEL_SIZE / 2, PANEL_SIZE * 0.78);
-  v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, 'rgba(20,28,36,0.30)');
-  ctx.fillStyle = v;
-  ctx.fillRect(0, 0, PANEL_SIZE, PANEL_SIZE);
-  ctx.restore();
 }

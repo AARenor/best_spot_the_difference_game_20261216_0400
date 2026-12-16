@@ -1,78 +1,81 @@
-// Short synthesised tones. One AudioContext, created lazily on the first click
-// (never at load, so a headless screenshot needs no audio), and every call is
-// guarded: the game is fully playable in silence.
-
-let ctx = null;
+// The sounds of a find, a miss, a hint and a bench cleared, synthesised on the spot with one
+// oscillator: no audio file is loaded and the game still runs with the sound off.
+let context = null;
 let master = null;
 let muted = false;
 
-function ac() {
-  if (muted) return null;
-  if (ctx === null) {
-    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-    if (!AC) return null;
-    try {
-      ctx = new AC();
-      master = ctx.createGain();
-      master.gain.value = 0.18;
-      master.connect(ctx.destination);
-    } catch {
-      ctx = null;
-      return null;
-    }
-  }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  return ctx;
+function ensure() {
+  if (context) return context;
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor) return null;
+  context = new AudioCtor();
+  master = context.createGain();
+  master.gain.value = 0.2;
+  master.connect(context.destination);
+  return context;
 }
 
-export function startAudio() {
-  ac();
+/** Must be called from a real user gesture the first time, or the browser keeps the audio asleep. */
+export function wakeAudio() {
+  const ctx = ensure();
+  if (ctx && ctx.state === 'suspended') ctx.resume();
 }
 
-export function setMuted(v) {
-  muted = !!v;
+export function setMuted(value) {
+  muted = value;
+  if (master) master.gain.value = value ? 0 : 0.2;
 }
 
-function tone(freq, dur, { type = 'sine', gain = 0.6, slide = 0, delay = 0 } = {}) {
-  const c = ac();
-  if (!c) return;
-  const t0 = c.currentTime + delay;
-  const osc = c.createOscillator();
-  const g = c.createGain();
+export function isMuted() {
+  return muted;
+}
+
+function tone({ from, to, seconds, type = 'sine', gain = 0.5, delay = 0 }) {
+  const ctx = ensure();
+  if (!ctx || muted) return;
+  const at = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const env = ctx.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, t0);
-  if (slide !== 0) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g);
-  g.connect(master);
-  osc.start(t0);
-  osc.stop(t0 + dur + 0.02);
+  osc.frequency.setValueAtTime(from, at);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(30, to), at + seconds);
+  env.gain.setValueAtTime(0.0001, at);
+  env.gain.exponentialRampToValueAtTime(gain, at + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
+  osc.connect(env);
+  env.connect(master);
+  osc.start(at);
+  osc.stop(at + seconds + 0.02);
 }
 
-export const sfx = {
-  find(n = 0) {
-    const base = 523.25 * Math.pow(2, Math.min(6, n) / 12);
-    tone(base, 0.12, { type: 'triangle', gain: 0.55 });
-    tone(base * 1.5, 0.2, { type: 'sine', gain: 0.32, delay: 0.06 });
-  },
-  miss() {
-    tone(190, 0.18, { type: 'sawtooth', gain: 0.28, slide: -80 });
-  },
-  hint() {
-    tone(880, 0.1, { type: 'sine', gain: 0.3 });
-    tone(1174, 0.14, { type: 'sine', gain: 0.24, delay: 0.09 });
-  },
-  cleared() {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((f, i) => tone(f, 0.22, { type: 'triangle', gain: 0.4, delay: i * 0.085 }));
-  },
-  over() {
-    const notes = [392, 329.6, 261.6, 196];
-    notes.forEach((f, i) => tone(f, 0.34, { type: 'sine', gain: 0.42, delay: i * 0.14 }));
-  },
-  tick() {
-    tone(1200, 0.05, { type: 'square', gain: 0.12 });
-  },
-};
+/** A find: two bright steps up, the higher one for a longer streak. */
+export function soundFind(streak = 1) {
+  const base = 600 + Math.min(4, streak) * 70;
+  tone({ from: base, to: base * 1.5, seconds: 0.14, type: 'triangle', gain: 0.45 });
+  tone({ from: base * 1.5, to: base * 2.1, seconds: 0.2, type: 'sine', gain: 0.34, delay: 0.09 });
+}
+
+/** A miss: one dull knock, downward. */
+export function soundMiss() {
+  tone({ from: 220, to: 96, seconds: 0.22, type: 'square', gain: 0.26 });
+}
+
+/** A hint: a soft rising chime, quieter than a find so it never reads as one. */
+export function soundHint() {
+  tone({ from: 880, to: 1180, seconds: 0.26, type: 'sine', gain: 0.22 });
+}
+
+/** A bench cleared: a small four-note figure. */
+export function soundSceneClear() {
+  [523, 659, 784, 1046].forEach((note, index) => tone({ from: note, to: note, seconds: 0.22, type: 'triangle', gain: 0.34, delay: index * 0.1 }));
+}
+
+/** The run's end: the same figure, lower and slower. */
+export function soundRunEnd() {
+  [392, 523, 659, 523].forEach((note, index) => tone({ from: note, to: note, seconds: 0.4, type: 'sine', gain: 0.36, delay: index * 0.16 }));
+}
+
+/** The last ten seconds tick, so the pressure is heard as well as seen. */
+export function soundTick() {
+  tone({ from: 1200, to: 900, seconds: 0.05, type: 'square', gain: 0.14 });
+}
