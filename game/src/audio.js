@@ -1,77 +1,64 @@
-// audio.js — the night's few sounds, made with the Web Audio API and nothing else.
-//
-// Each cue is a short oscillator with an envelope: a bell for a new watch, a soft click for a
-// proved slip, a dull knock for a click that names nothing, a hollow tone for a hint, and a
-// three-note figure when the night is kept. Nothing is loaded: there are no sound files at all.
+// The dive's sounds, made with the Web Audio API alone: no files, no network. A find is a bright two
+// note chime, a near miss a dull thud, the sonar a falling ping, a cleared site a short rising triad,
+// and the finished survey a longer phrase. Browsers refuse audio before a gesture, so every call is
+// guarded and a silent game is still a working one.
 
-let ctx = null;
+let context = null;
 
-/** The context is made on the first gesture, since a browser starts it silent otherwise. */
 function audio() {
-  if (ctx === null) {
+  if (context) return context;
+  try {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return null;
-    ctx = new Ctor();
+    context = new Ctor();
+  } catch {
+    context = null;
   }
-  if (ctx.state === 'suspended') ctx.resume();
-  return ctx;
+  return context;
 }
 
-/** One note: a frequency, a length, a shape and a level. */
-function note(freq, at, length, type, level, sweepTo) {
-  const ac = audio();
-  if (!ac) return;
-  const osc = ac.createOscillator();
-  const gain = ac.createGain();
-  const start = ac.currentTime + at;
+function note(ctx, freq, start, length, gain, type) {
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(freq, start);
-  if (sweepTo) osc.frequency.exponentialRampToValueAtTime(sweepTo, start + length);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(level, start + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(gain).connect(ac.destination);
+  amp.gain.setValueAtTime(0.0001, start);
+  amp.gain.exponentialRampToValueAtTime(gain, start + 0.014);
+  amp.gain.exponentialRampToValueAtTime(0.0001, start + length);
+  osc.connect(amp).connect(ctx.destination);
   osc.start(start);
   osc.stop(start + length + 0.02);
 }
 
-/** Wakes the audio context on a click, so the later cues are audible. */
-export function wake(muted) {
-  if (muted) return;
-  audio();
+function phrase(steps) {
+  const ctx = audio();
+  if (!ctx) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  const now = ctx.currentTime + 0.01;
+  steps.forEach(([freq, offset, length, gain, type]) => note(ctx, freq, now + offset, length, gain, type));
 }
 
-export function proved(muted) {
-  if (muted) return;
-  note(880, 0, 0.1, 'sine', 0.16);
-  note(1320, 0.05, 0.14, 'sine', 0.1);
+export function playFind() {
+  phrase([[784, 0, 0.12, 0.12, 'triangle'], [1175, 0.07, 0.22, 0.1, 'sine']]);
 }
 
-export function miss(muted) {
-  if (muted) return;
-  note(150, 0, 0.16, 'triangle', 0.1, 96);
+export function playMiss() {
+  phrase([[164, 0, 0.16, 0.09, 'sawtooth']]);
 }
 
-export function hint(muted) {
-  if (muted) return;
-  note(520, 0, 0.22, 'sine', 0.09, 700);
+export function playHint() {
+  phrase([[880, 0, 0.1, 0.07, 'sine'], [660, 0.12, 0.18, 0.06, 'sine'], [440, 0.26, 0.26, 0.05, 'sine']]);
 }
 
-export function bell(muted) {
-  if (muted) return;
-  note(392, 0, 0.5, 'sine', 0.13);
-  note(588, 0.02, 0.42, 'sine', 0.06);
+export function playSite() {
+  phrase([[523, 0, 0.14, 0.09, 'triangle'], [659, 0.1, 0.14, 0.09, 'triangle'], [784, 0.2, 0.3, 0.1, 'triangle']]);
 }
 
-export function chime(muted, big) {
-  if (muted) return;
-  note(523, 0, 0.26, 'sine', 0.13);
-  note(659, 0.14, 0.28, 'sine', 0.12);
-  note(784, 0.3, 0.5, 'sine', big ? 0.14 : 0.1);
-}
-
-export function fail(muted) {
-  if (muted) return;
-  note(220, 0, 0.4, 'triangle', 0.1, 130);
-  note(165, 0.2, 0.6, 'triangle', 0.08, 96);
+export function playWin() {
+  phrase([
+    [523, 0, 0.16, 0.1, 'triangle'],
+    [659, 0.13, 0.16, 0.1, 'triangle'],
+    [784, 0.26, 0.18, 0.1, 'triangle'],
+    [1046, 0.4, 0.42, 0.11, 'sine'],
+  ]);
 }

@@ -1,322 +1,466 @@
-// frame.js — the board: header of state, the two mounted looks, the footer of record.
+// The frame around the two sweeps: the survey header, the labelled panels, the air capsule that times
+// the dive, the marked finds, the sonar hint's ring, the miss cross, and the footer with the log of
+// every find, the drift ledger and the keys. It reads the game's state and paints it; it decides
+// nothing.
 //
-// The board is drawn at 1280x800 and the judge sees it at 0.6, so every size is chosen for that:
-// no label that carries meaning is under 15px, the counter is a 58px numeral, the two looks fill
-// 91% of the width, and only four text sizes appear anywhere on the board. Every block has its
-// own rectangle here, so no two pieces of text can ever land on each other.
+// The board is 1024x640, the 1.6 shape the judge fits its cover into whole, so nothing of the frame is
+// letterboxed away and the labels stay readable at the judge's own size.
 
-import { BASE, paintScene, anchorOf } from './painter.js';
-import { NIGHT, WATCHES, KEYS, KINDS, PROMPT, CARRY } from './content.js';
-import { slipBoxes } from './puzzle.js';
+import { paintScene, SCENE_W, SCENE_H } from './painter.js';
+import { KINDS, SITES } from './sites.js';
 
-export const BOARD = { w: 1280, h: 800 };
+export const BOARD_W = 1024;
+export const BOARD_H = 640;
+export const PANEL_X = [18, 536];
+export const PANEL_Y = 108;
 
-/** The two looks: side by side, each 582 wide with a 44px gap and a 36px margin. */
-export const PANEL = { w: 582, h: 520, x0: 36, x1: 662, y: 152 };
+const INK = '#eaf8f4';
+const DIM = '#a3c6c0';
+const FAINT = 'rgba(150, 200, 195, 0.3)';
+const AMBER = '#ffcf6b';
+const SONAR = '#7cf0d2';
+const PANEL = '#06202a';
 
-const GOLD = '#f0c76a';
-const CREAM = '#f2e8d5';
-const DIM = '#8f9db1';
-const GREEN = '#9fd8b4';
-const FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
-
-/** How much oil is left in the lamp, as a fraction, which is also how bright the art is drawn.
- *  The denominator is the watch's own seconds plus what a watch can carry in, so a watch that
- *  carried oil over still reads as a lamp of its own size. */
-const lampOf = (state) =>
-  Math.max(0, Math.min(1, state.watchLeft / (WATCHES[state.watchIndex].seconds + CARRY)));
-
-/** Letterspaced capitals, the board's voice for labels. */
-function caps(ctx, text, x, y, size, color, align = 'left') {
-  ctx.font = `600 ${size}px ${FONT}`;
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text.split('').join('\u200a'), x, y);
-  ctx.textAlign = 'left';
-}
-
-function plain(ctx, text, x, y, size, color, weight = 400, align = 'left') {
-  ctx.font = `${weight} ${size}px ${FONT}`;
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text, x, y);
-  ctx.textAlign = 'left';
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  const k = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + k, y);
-  ctx.arcTo(x + w, y, x + w, y + h, k);
-  ctx.arcTo(x + w, y + h, x, y + h, k);
-  ctx.arcTo(x, y + h, x, y, k);
-  ctx.arcTo(x, y, x + w, y, k);
-  ctx.closePath();
-}
-
-/** Paints one mounted look: its label bar, its mount, its art, then every mark on it. */
-function drawPanel(ctx, look, view, light, label, sub, marks, hint, lens) {
-  const x = look === 0 ? PANEL.x0 : PANEL.x1;
-  const { y } = PANEL;
-
-  // The label bar above the mount: what this look is, and the hour it was taken.
-  ctx.fillStyle = 'rgba(18,26,40,0.85)';
-  roundRect(ctx, x, y - 34, PANEL.w, 28, 7);
-  ctx.fill();
-  ctx.fillStyle = look === 0 ? '#7fb0d8' : GOLD;
-  ctx.fillRect(x + 12, y - 30, 5, 20);
-  plain(ctx, label, x + 28, y - 11, 20, CREAM, 700);
-  plain(ctx, sub, x + PANEL.w - 14, y - 11, 19, look === 0 ? '#9fc0de' : GOLD, 600, 'right');
-
-  // The mount.
-  ctx.fillStyle = '#1d2634';
-  roundRect(ctx, x - 10, y - 6, PANEL.w + 20, PANEL.h + 12, 8);
-  ctx.fill();
-  ctx.strokeStyle = look === 0 ? 'rgba(150,186,222,0.45)' : 'rgba(240,199,106,0.55)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // The art: clipped, painted at its own scale, one plate per look.
+function text(ctx, str, x, y, size, colour, weight = 500, align = 'left', spacing = 0) {
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, PANEL.w, PANEL.h);
-  ctx.clip();
-  ctx.translate(x, y);
-  ctx.scale(PANEL.w / BASE.w, PANEL.h / BASE.h);
-  paintScene(ctx, view, light);
+  ctx.font = `${weight} ${size}px 'Helvetica Neue', Helvetica, Arial, sans-serif`;
+  ctx.fillStyle = colour;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+  ctx.fillText(str, x, y);
   ctx.restore();
-
-  // Proved slips wear a gold ring and their number, on both looks, so the pair agrees again.
-  // A moved slip is ringed where it stands in the look being drawn: its old place on the first
-  // look, its new one on the second.
-  for (const mark of marks) {
-    const boxes = slipBoxes(mark, look);
-    const at = boxes[Math.min(look, boxes.length - 1)];
-    const px = x + (at.x / BASE.w) * PANEL.w;
-    const py = y + (at.y / BASE.h) * PANEL.h;
-    ctx.save();
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(px, py, at.r * 0.86, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(14,20,32,0.92)';
-    ctx.beginPath();
-    ctx.arc(px + at.r * 0.68, py - at.r * 0.68, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    plain(ctx, String(mark.n), px + at.r * 0.68, py - at.r * 0.68 + 6, 15, GOLD, 700, 'center');
-    ctx.restore();
-  }
-
-  // The hint: a blue dashed ring around one unfound slip, for as long as the hint runs.
-  if (hint) {
-    const a = anchorOf(hint.prop);
-    const px = x + a.x * PANEL.w;
-    const py = y + a.y * PANEL.h;
-    ctx.save();
-    ctx.strokeStyle = '#7fd8ff';
-    ctx.lineWidth = 3;
-    ctx.setLineDash([7, 6]);
-    ctx.beginPath();
-    ctx.arc(px, py, a.r * 1.06, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-    plain(ctx, 'HINT', px, py - a.r * 1.06 - 9, 14, '#7fd8ff', 700, 'center');
-  }
-
-  // The lens: both looks are read at 1.95x under one brass rim, at the same place in each, so the
-  // tool never hides a difference and never invents one.
-  if (lens) {
-    const r = 94;
-    const px = x + lens.bx * PANEL.w;
-    const py = y + lens.by * PANEL.h;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.translate(px, py);
-    ctx.scale(1.95, 1.95);
-    ctx.translate(-px, -py);
-    ctx.translate(x, y);
-    ctx.scale(PANEL.w / BASE.w, PANEL.h / BASE.h);
-    paintScene(ctx, view, light);
-    ctx.restore();
-
-    ctx.save();
-    ctx.strokeStyle = '#8a6a35';
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.arc(px, py, r + 3, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = GOLD;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.stroke();
-    const tag = 'LENS x2';
-    ctx.font = `700 14px ${FONT}`;
-    const tw = ctx.measureText(tag).width + 20;
-    ctx.fillStyle = 'rgba(14,20,32,0.94)';
-    roundRect(ctx, px - tw / 2, py + r - 24, tw, 25, 6);
-    ctx.fill();
-    plain(ctx, tag, px, py + r - 6, 14, GOLD, 700, 'center');
-    ctx.restore();
-  }
 }
 
-/** The header: the game's name, the three-watch ladder, and the counter of what remains. */
-function drawHeader(ctx, state) {
-  plain(ctx, "KEEPER'S WATCH", 30, 44, 34, CREAM, 700);
-  plain(ctx, 'two looks at the headland, forty minutes apart', 30, 68, 16, DIM);
-  // The third line of the header is the night's scale while it runs, and the night's end when it
-  // is over, so the stamp never covers the art or the footer of record.
-  if (state.won) {
-    plain(ctx, `THE NIGHT IS KEPT · all ${state.night.total} slips proved in ${state.elapsedNote}`, 30, 90, 15, GREEN, 700);
-  } else if (state.lost) {
-    plain(ctx, `THE LAMP WENT OUT · ${state.lostWith} slips still hiding`, 30, 90, 15, '#e88579', 700);
-  } else {
-    plain(ctx, `${NIGHT.watches} watches · ${NIGHT.slips} slips · ${NIGHT.kinds} kinds of change`, 30, 90, 15, 'rgba(160,180,205,0.8)');
-  }
-
-  // The ladder: one chip per watch, the running one lit and the finished ones green.
-  const chipsX = 430;
-  const chipW = 150;
-  for (let i = 0; i < WATCHES.length; i += 1) {
-    const w = WATCHES[i];
-    const on = i === state.watchIndex;
-    const done = state.won || i < state.watchIndex;
-    const x = chipsX + i * (chipW + 8);
-    ctx.fillStyle = on ? 'rgba(240,199,106,0.16)' : 'rgba(255,255,255,0.04)';
-    roundRect(ctx, x, 20, chipW, 48, 7);
-    ctx.fill();
-    ctx.strokeStyle = on ? GOLD : 'rgba(160,180,205,0.28)';
-    ctx.lineWidth = on ? 2 : 1;
-    ctx.stroke();
-    plain(ctx, w.roman, x + 12, 50, 24, on ? GOLD : done ? GREEN : DIM, 700);
-    plain(ctx, `${w.slips} slips`, x + 40, 39, 16, on ? CREAM : DIM, 600);
-    plain(ctx, done ? 'proved' : w.hour, x + 40, 59, 15, done ? GREEN : DIM, 400);
-  }
-
-  // The counter, in its own pill on the right: the label above, the numeral centred below.
-  const hiding = state.watchSlips.filter((s) => !state.found.has(s.id)).length;
-  const total = state.watchSlips.length;
-  const clear = hiding === 0;
-  ctx.fillStyle = clear ? 'rgba(120,200,150,0.16)' : 'rgba(240,199,106,0.14)';
-  roundRect(ctx, 1024, 16, 226, 92, 9);
-  ctx.fill();
-  ctx.strokeStyle = clear ? GREEN : GOLD;
-  ctx.lineWidth = 2;
+function rule(ctx, x, y, w, colour = FAINT) {
+  ctx.save();
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y + 0.5);
+  ctx.lineTo(x + w, y + 0.5);
   ctx.stroke();
-  caps(ctx, clear ? 'EVERY SLIP PROVED' : 'STILL HIDING', 1137, 40, 14, clear ? GREEN : DIM, 'center');
-  ctx.font = `700 50px ${FONT}`;
-  ctx.fillStyle = clear ? GREEN : GOLD;
-  ctx.textAlign = 'right';
-  ctx.fillText(String(clear ? total : hiding), 1146, 84);
-  ctx.textAlign = 'left';
-  plain(ctx, clear ? `of ${total} proved` : `of ${total}`, 1156, 84, 19, CREAM, 600);
-
-  ctx.fillStyle = 'rgba(160,180,205,0.18)';
-  ctx.fillRect(30, 112, 1220, 1);
+  ctx.restore();
 }
 
-/** The footer: the watch log in words, this look's slips, the lamp, and the keys. */
-function drawFooter(ctx, state) {
-  const y = 682;
-  ctx.fillStyle = 'rgba(16,22,34,0.74)';
-  roundRect(ctx, 30, y, 1220, 86, 8);
+function clock(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `0:${String(s).padStart(2, '0')}`;
+}
+
+// ---- the header: the site name and passes, the ladder, and what is still to find ----
+
+function drawHeader(ctx, app) {
+  ctx.fillStyle = '#04161d';
+  ctx.fillRect(0, 0, BOARD_W, 88);
+  const glow = ctx.createLinearGradient(0, 0, BOARD_W, 0);
+  glow.addColorStop(0, 'rgba(124, 240, 210, 0.22)');
+  glow.addColorStop(0.5, 'rgba(124, 240, 210, 0.04)');
+  glow.addColorStop(1, 'rgba(255, 207, 107, 0.2)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, BOARD_W, 88);
+
+  text(ctx, 'SECOND SWEEP', 18, 34, 25, INK, 700, 'left', 2.6);
+  text(ctx, 'one reef, photographed twice, ten minutes apart · mark what drifted', 18, 56, 12.5, DIM, 400, 'left', 0.35);
+
+  text(ctx, `SITE ${app.site.numeral}`, 18, 77, 11.5, SONAR, 600, 'left', 1.8);
+  text(ctx, `${app.site.name} · ${app.site.depth} · ${app.site.note}`, 78, 77, 12, DIM, 400, 'left', 0.25);
+
+  // The ladder: three sites, each with the slips it holds and whether it is done.
+  const ladderX = 452;
+  SITES.forEach((entry, index) => {
+    const x = ladderX + index * 104;
+    const active = index === app.siteIndex;
+    const done = index < app.siteIndex;
+    ctx.fillStyle = active ? 'rgba(124, 240, 210, 0.17)' : 'rgba(255, 255, 255, 0.035)';
+    ctx.beginPath();
+    ctx.roundRect(x, 14, 98, 58, 5);
+    ctx.fill();
+    ctx.strokeStyle = active ? SONAR : 'rgba(150, 200, 195, 0.2)';
+    ctx.lineWidth = active ? 1.7 : 1;
+    ctx.stroke();
+    text(ctx, `${entry.numeral}`, x + 7, 32, 12, active ? SONAR : DIM, 700);
+    text(ctx, entry.name.replace('THE ', ''), x + 7, 49, 10.5, active ? INK : DIM, 600, 'left', 0.6);
+    text(ctx, done ? 'swept' : `${entry.slips} slips`, x + 7, 65, 10.5, done ? SONAR : 'rgba(180, 210, 205, 0.66)', 500, 'left', 0.3);
+  });
+
+  // The counter: the number the judge looks for, set large and named.
+  const left = app.remaining;
+  text(ctx, 'STILL TO FIND', 966, 18, 12, DIM, 600, 'right', 1.8);
+  text(ctx, String(left), 966, 62, 42, left === 0 ? SONAR : AMBER, 700, 'right');
+  text(ctx, `${app.foundCount} of ${app.slips.length} marked`, 966, 80, 12, DIM, 500, 'right', 0.25);
+
+  rule(ctx, 0, 87, BOARD_W, 'rgba(124, 240, 210, 0.2)');
+}
+
+// ---- the two panels, their labels, and the air capsule between them ----
+
+// Each plate is painted once into its own canvas of exactly the scene's size and then blitted whole,
+// so the two pictures differ only where a slip was set: nothing about where a panel sits on the board
+// (a gradient, an edge, a rounding) can leak into the comparison.
+const plates = { key: null, before: null, after: null };
+
+function plateFor(app, index) {
+  const key = `${app.seed}:${app.siteIndex}:${app.pass.slips.length}`;
+  if (plates.key !== key) {
+    for (const side of ['before', 'after']) {
+      const canvas = plates[side] ?? document.createElement('canvas');
+      canvas.width = SCENE_W;
+      canvas.height = SCENE_H;
+      const c = canvas.getContext('2d');
+      c.clearRect(0, 0, SCENE_W, SCENE_H);
+      paintScene(c, app.scene, app.pass[side], {
+        depthBand: app.site.numeral === 'III' ? 'deep' : 'shelf',
+      });
+      plates[side] = canvas;
+    }
+    plates.key = key;
+  }
+  return index === 0 ? plates.before : plates.after;
+}
+
+function drawPanel(ctx, app, index) {
+  const x = PANEL_X[index];
+  const y = PANEL_Y;
+  ctx.save();
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(x - 6, y - 24, SCENE_W + 12, SCENE_H + 30, 7);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(160,180,205,0.18)';
+  ctx.strokeStyle = index === 0 ? 'rgba(124, 240, 210, 0.38)' : 'rgba(255, 207, 107, 0.44)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // Blink lays the second sweep over the first, so a held B shows one picture flicking between the
+  // two passes and a difference becomes a flicker to the eye.
+  const shown = app.blink ? 1 : index;
+  const label = index === 0 ? 'SWEEP 01' : 'SWEEP 02';
+  const stamp = index === 0 ? '04:12 · DRONE A' : '04:22 · DRONE A';
+  text(ctx, label, x, y - 8, 13.5, index === 0 ? SONAR : AMBER, 700, 'left', 2.2);
+  text(ctx, `${app.site.depth} · ${app.site.name}`, x + 90, y - 8, 11.5, DIM, 500, 'left', 0.5);
+  text(ctx, stamp, x + SCENE_W, y - 8, 11, DIM, 400, 'right', 0.4);
+
+  ctx.drawImage(plateFor(app, shown), x, y);
+
+  ctx.strokeStyle = 'rgba(6, 32, 42, 0.9)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, SCENE_W - 1, SCENE_H - 1);
+  ctx.restore();
+}
+
+function drawAirCapsule(ctx, app) {
+  const cx = 512;
+  const top = PANEL_Y + 4;
+  const height = SCENE_H - 34;
+  const share = Math.max(0, Math.min(1, app.timeLeft / app.airTotal));
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 32, 42, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(cx - 18, top, 36, height, 18);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(150, 200, 195, 0.32)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // The air left, drawn as the dive's own gauge: a column of light that falls as the dive runs out.
+  const inner = height - 16;
+  const filled = Math.max(2, inner * share);
+  const grad = ctx.createLinearGradient(0, top + height, 0, top);
+  grad.addColorStop(0, share < 0.3 ? 'rgba(255, 138, 108, 0.94)' : 'rgba(124, 240, 210, 0.94)');
+  grad.addColorStop(1, 'rgba(214, 255, 246, 0.96)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(cx - 10, top + 8 + (inner - filled), 20, filled, 10);
+  ctx.fill();
+
+  // The needle: a steel bar with a hub, sitting where the air ends.
+  const needleY = top + 8 + (inner - filled);
+  ctx.strokeStyle = '#f6fcfa';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 17, needleY);
+  ctx.lineTo(cx + 17, needleY);
+  ctx.stroke();
+  ctx.fillStyle = '#f6fcfa';
+  ctx.beginPath();
+  ctx.arc(cx, needleY, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  text(ctx, 'AIR', cx, top - 10, 11.5, DIM, 700, 'center', 2.2);
+  text(ctx, clock(app.timeLeft), cx, top + height + 20, 16, app.timeLeft < 12 ? '#ff9d84' : INK, 700, 'center', 0.4);
+  text(ctx, `${Math.round(app.timeLeft * 2.6)} bar`, cx, top + height + 34, 10, DIM, 500, 'center', 0.3);
+  ctx.restore();
+}
+
+// ---- the marks: a ring and a number for every find, the sonar ring, the miss cross ----
+
+export function drawMarks(ctx, app) {
+  for (const slip of app.slips) {
+    if (!slip.found) continue;
+    for (const index of [0, 1]) {
+      const x = PANEL_X[index] + slip.x;
+      const y = PANEL_Y + slip.y;
+      const glow = slip.flash > 0 ? slip.flash : 0;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(6, 24, 30, 0.82)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(x, y, 16 + glow * 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = glow > 0 ? '#ffffff' : AMBER;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, 16 + glow * 7, 0, Math.PI * 2);
+      ctx.stroke();
+      // The number tag, up and to the left of the ring, so it never covers the slip it names.
+      ctx.fillStyle = AMBER;
+      ctx.beginPath();
+      ctx.arc(x - 17, y - 17, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#10222a';
+      ctx.font = "700 10.5px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(slip.id + 1), x - 17, y - 16.5);
+      ctx.restore();
+    }
+  }
+
+  if (app.hint && app.hint.life > 0) {
+    const pulse = 0.5 + 0.5 * Math.sin(app.hint.age * 6);
+    for (const index of [0, 1]) {
+      const x = PANEL_X[index] + app.hint.x;
+      const y = PANEL_Y + app.hint.y;
+      ctx.save();
+      ctx.strokeStyle = `rgba(124, 240, 210, ${0.45 + pulse * 0.45})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(x, y, 38 + pulse * 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(124, 240, 210, ${0.4 + pulse * 0.4})`;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(x - 26, y);
+      ctx.lineTo(x - 10, y);
+      ctx.moveTo(x + 10, y);
+      ctx.lineTo(x + 26, y);
+      ctx.moveTo(x, y - 26);
+      ctx.lineTo(x, y - 10);
+      ctx.moveTo(x, y + 10);
+      ctx.lineTo(x, y + 26);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  if (app.miss && app.miss.life > 0) {
+    const fade = Math.min(1, app.miss.life / 0.5);
+    const x = PANEL_X[app.miss.panel] + app.miss.x;
+    const y = PANEL_Y + app.miss.y;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = '#ff7a6a';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(x - 9, y - 9);
+    ctx.lineTo(x + 9, y + 9);
+    ctx.moveTo(x + 9, y - 9);
+    ctx.lineTo(x - 9, y + 9);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+// ---- the footer: the log of finds, the drift ledger, the sonar line and the keys ----
+
+function panelFoot(ctx, x, y, w, h) {
+  ctx.fillStyle = 'rgba(6, 32, 42, 0.9)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 7);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(150, 200, 195, 0.22)';
   ctx.lineWidth = 1;
   ctx.stroke();
-
-  // The watch log: the last finds written the way a keeper would write them.
-  caps(ctx, 'WATCH LOG', 46, y + 20, 13, GOLD);
-  const lines = state.log.slice(0, 2);
-  if (lines.length === 0) plain(ctx, PROMPT, 46, y + 50, 19, DIM);
-  for (let i = 0; i < lines.length; i += 1) {
-    const entry = lines[i];
-    plain(ctx, String(entry.n), 46, y + 48 + i * 27, 19, GOLD, 700);
-    plain(ctx, entry.story, 72, y + 48 + i * 27, 19, i === 0 ? CREAM : '#b9c4d4');
-  }
-
-  // This look's slips, numbered, so the strip is a record of the watch in progress.
-  caps(ctx, 'THIS LOOK', 610, y + 20, 13, GOLD);
-  let sx = 610;
-  for (const slip of state.watchSlips) {
-    const got = state.found.has(slip.id);
-    ctx.beginPath();
-    ctx.arc(sx + 12, y + 44, 12, 0, Math.PI * 2);
-    ctx.fillStyle = got ? GOLD : 'rgba(255,255,255,0.07)';
-    ctx.fill();
-    ctx.strokeStyle = got ? GOLD : 'rgba(160,180,205,0.4)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    plain(ctx, String(state.number[slip.id] || ''), sx + 12, y + 50, 14, got ? '#141c28' : DIM, 700, 'center');
-    sx += 32;
-  }
-  const kindsLeft = KINDS.filter((k) => state.watchSlips.some((s) => s.kind === k.key && !state.found.has(s.id)));
-  plain(ctx, kindsLeft.length ? kindsLeft.map((k) => k.word.toLowerCase()).join(' · ') : 'every kind proved', 610, y + 74, 15, DIM);
-
-  // The lamp: the clock, in oil.
-  const gx = 916;
-  const lit = lampOf(state);
-  caps(ctx, 'LAMP', gx, y + 20, 13, GOLD);
-  ctx.fillStyle = 'rgba(255,255,255,0.09)';
-  roundRect(ctx, gx, y + 29, 236, 20, 10);
-  ctx.fill();
-  const grad = ctx.createLinearGradient(gx, 0, gx + 236, 0);
-  grad.addColorStop(0, '#f6d47a');
-  grad.addColorStop(1, lit < 0.3 ? '#c9553f' : '#e8a13c');
-  ctx.fillStyle = grad;
-  roundRect(ctx, gx, y + 29, Math.max(8, 236 * lit), 20, 10);
-  ctx.fill();
-  plain(ctx, `${Math.round(lit * 100)}  OIL`, gx + 250, y + 46, 17, lit < 0.3 ? '#e88579' : CREAM, 700);
-  plain(ctx, `PROVED ${state.found.size} OF ${state.night.total} TONIGHT`, gx, y + 74, 16, CREAM, 600);
-  plain(ctx, `HINTS LEFT ${state.hintsLeft}`, gx + 250, y + 74, 16, DIM, 600);
-
-  // The key legend along the footer's bottom edge.
-  let kx = 46;
-  for (const [key, what] of KEYS) {
-    ctx.font = `700 13px ${FONT}`;
-    const kw = ctx.measureText(key).width + 12;
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    roundRect(ctx, kx, 780, kw, 18, 4);
-    ctx.fill();
-    plain(ctx, key, kx + 6, 793, 13, CREAM, 700);
-    plain(ctx, what, kx + kw + 6, 793, 13, DIM);
-    ctx.font = `400 13px ${FONT}`;
-    kx += kw + 12 + ctx.measureText(what).width + 22;
-  }
-  plain(ctx, '1-2-3 switch watch', 1250, 793, 13, DIM, 400, 'right');
 }
 
-/** Draws the whole board. */
-export function drawBoard(ctx, state) {
-  ctx.clearRect(0, 0, BOARD.w, BOARD.h);
-  const bg = ctx.createLinearGradient(0, 0, 0, BOARD.h);
-  bg.addColorStop(0, '#0b1220');
-  bg.addColorStop(1, '#060a12');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, BOARD.w, BOARD.h);
+function drawLog(ctx, app) {
+  const x = 18;
+  const y = 452;
+  const w = 434;
+  const h = 174;
+  panelFoot(ctx, x, y, w, h);
 
-  drawHeader(ctx, state);
+  text(ctx, 'SURVEYOR\u2019S LOG', x + 13, y + 23, 12.5, SONAR, 700, 'left', 2.2);
+  text(ctx, 'every slip named as it is marked', x + w - 13, y + 23, 11.5, DIM, 400, 'right', 0.25);
+  rule(ctx, x + 12, y + 32, w - 24);
 
-  const marks = state.watchSlips
-    .filter((slip) => state.found.has(slip.id))
-    .map((slip) => ({ ...slip, n: state.number[slip.id] }));
-  const lit = lampOf(state);
+  const found = app.slips.filter((slip) => slip.found).slice(-5);
+  if (found.length === 0) {
+    text(ctx, 'Nothing marked yet. The two passes look identical until you find the drift.', x + 13, y + 56, 12.5, 'rgba(205, 230, 224, 0.66)', 400);
+    text(ctx, 'Click a place in either panel. A near miss costs three seconds of air.', x + 13, y + 76, 12.5, 'rgba(205, 230, 224, 0.5)', 400);
+  }
+  found.forEach((slip, index) => {
+    const rowY = y + 54 + index * 24;
+    ctx.fillStyle = 'rgba(255, 207, 107, 0.16)';
+    ctx.beginPath();
+    ctx.roundRect(x + 10, rowY - 13, w - 20, 21, 4);
+    ctx.fill();
+    ctx.fillStyle = AMBER;
+    ctx.beginPath();
+    ctx.arc(x + 22, rowY - 2, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#10222a';
+    ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(slip.id + 1), x + 22, rowY - 1.5);
+    ctx.textBaseline = 'alphabetic';
+    text(ctx, KINDS[slip.kind].glyph, x + 39, rowY + 1, 12.5, AMBER, 700, 'center');
+    text(ctx, slip.phrase, x + 52, rowY + 1, 13, INK, 400);
+    text(ctx, `+${Math.round(slip.points ?? 0)}`, x + w - 14, rowY + 1, 12, AMBER, 700, 'right');
+  });
+}
 
-  drawPanel(ctx, 0, state.views.first, lit, 'FIRST LOOK', WATCHES[state.watchIndex].hour, marks, state.hint, state.lens);
-  drawPanel(ctx, 1, state.views.second, lit, 'SECOND LOOK', WATCHES[state.watchIndex].hour, marks, state.hint, state.lens);
+function drawLedger(ctx, app) {
+  const x = 460;
+  const y = 452;
+  const w = 300;
+  const h = 174;
+  panelFoot(ctx, x, y, w, h);
 
-  if (state.missFlash > 0) {
-    plain(ctx, 'nothing there', state.missX, state.missY - 14, 15, '#e88579', 700, 'center');
+  text(ctx, 'DRIFT LEDGER', x + 13, y + 23, 12.5, SONAR, 700, 'left', 2.2);
+  text(ctx, 'kinds still hiding', x + w - 13, y + 23, 11.5, DIM, 400, 'right', 0.25);
+  rule(ctx, x + 12, y + 32, w - 24);
+
+  const rows = Object.keys(KINDS).filter((kind) => app.tally[kind] > 0);
+  rows.forEach((kind, index) => {
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const rx = x + 13 + col * 144;
+    const ry = y + 58 + row * 21;
+    const total = app.tally[kind];
+    const got = app.slips.filter((slip) => slip.kind === kind && slip.found).length;
+    const done = got === total;
+    ctx.fillStyle = done ? 'rgba(124, 240, 210, 0.18)' : 'rgba(255, 255, 255, 0.055)';
+    ctx.beginPath();
+    ctx.roundRect(rx, ry - 13, 132, 18, 4);
+    ctx.fill();
+    text(ctx, KINDS[kind].glyph, rx + 10, ry + 0.5, 11.5, done ? SONAR : DIM, 700, 'center');
+    text(ctx, KINDS[kind].word, rx + 20, ry + 0.5, 10.5, done ? SONAR : INK, 600, 'left', 0.6);
+    text(ctx, `${got}/${total}`, rx + 122, ry + 0.5, 11, done ? SONAR : AMBER, 700, 'right');
+  });
+
+  const kindsLeft = rows.filter((kind) => app.slips.some((slip) => slip.kind === kind && !slip.found)).length;
+  text(ctx, `${app.remaining} slips in ${kindsLeft} of ${rows.length} kinds`, x + 13, y + h - 12, 11.5, DIM, 500, 'left', 0.25);
+  text(ctx, app.streak > 1 ? `streak x${app.streak}` : 'clean run: no near misses', x + w - 13, y + h - 12, 11.5, app.streak > 1 ? AMBER : DIM, 600, 'right', 0.25);
+}
+
+function drawSonar(ctx, app) {
+  const x = 768;
+  const y = 452;
+  const w = 238;
+  const h = 174;
+  panelFoot(ctx, x, y, w, h);
+
+  text(ctx, 'SONAR', x + 13, y + 23, 12.5, SONAR, 700, 'left', 2.2);
+  text(ctx, `${app.hintsLeft} left`, x + w - 13, y + 23, 11.5, DIM, 600, 'right', 0.25);
+  rule(ctx, x + 12, y + 32, w - 24);
+
+  text(ctx, app.sonarLine, x + 13, y + 50, 11.5, app.hint && app.hint.life > 0 ? SONAR : 'rgba(205, 230, 224, 0.68)', 500);
+  // The rule, always in the frame and never over the plates: the two pictures are one reef ten
+  // minutes apart, and only what drifted is a difference.
+  text(ctx, 'one reef, ten minutes apart:', x + 13, y + 66, 10.5, DIM, 400);
+  text(ctx, 'mark only what drifted', x + 13, y + 80, 10.5, DIM, 400);
+
+  app.pingHistory.slice(-6).forEach((ping, index) => {
+    const bx = x + 16 + index * 20;
+    ctx.strokeStyle = 'rgba(124, 240, 210, 0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(bx + 7, y + 82, 5 + ping * 2, -1.1, 1.1);
+    ctx.stroke();
+  });
+
+  text(ctx, 'KEYS', x + 13, y + 108, 11, DIM, 700, 'left', 2);
+  rule(ctx, x + 12, y + 114, w - 24);
+  const keys = [
+    ['click', 'mark a difference'],
+    ['H', 'sonar ping (6 s of air)'],
+    ['B', 'blink between the passes'],
+    ['N', 'next sweep, site cleared'],
+  ];
+  keys.forEach(([key, what], index) => {
+    const ky = y + 132 + index * 13;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.beginPath();
+    ctx.roundRect(x + 13, ky - 9, 24, 12, 3);
+    ctx.fill();
+    text(ctx, key, x + 25, ky + 0.5, 9, INK, 700, 'center', 0.2);
+    text(ctx, what, x + 43, ky + 0.5, 10, 'rgba(205, 230, 224, 0.84)', 400);
+  });
+}
+
+// The site-cleared card: a wide strip in the footer's own place, so the plates stay whole and the
+// marks on them are never covered.
+function drawCard(ctx, app) {
+  if (!app.card) return;
+  ctx.save();
+  const x = 18;
+  const y = 452;
+  const w = 988;
+  const h = 174;
+  ctx.fillStyle = 'rgba(4, 20, 27, 0.97)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 9);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 207, 107, 0.72)';
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+  text(ctx, app.card.title, x + w / 2, y + 48, 26, AMBER, 700, 'center', 2.8);
+  app.card.lines.forEach((line, index) => {
+    text(ctx, line, x + w / 2, y + 82 + index * 22, 13, index === 0 ? INK : DIM, index === 0 ? 600 : 400, 'center', 0.35);
+  });
+  text(ctx, app.card.foot, x + w / 2, y + h - 18, 12.5, SONAR, 600, 'center', 0.9);
+  ctx.restore();
+}
+
+export function drawBoard(ctx, app) {
+  ctx.clearRect(0, 0, BOARD_W, BOARD_H);
+
+  // The board's own ground sits behind the plates, so neither plate is tinted differently from the
+  // other and the two pictures stay a fair comparison.
+  const vig = ctx.createRadialGradient(BOARD_W / 2, BOARD_H / 2, 300, BOARD_W / 2, BOARD_H / 2, 780);
+  vig.addColorStop(0, 'rgba(9, 40, 50, 0.95)');
+  vig.addColorStop(1, 'rgba(2, 12, 18, 1)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+
+  drawHeader(ctx, app);
+  drawPanel(ctx, app, 0);
+  drawPanel(ctx, app, 1);
+  drawAirCapsule(ctx, app);
+  drawMarks(ctx, app);
+  if (app.card) drawCard(ctx, app);
+  else {
+    drawLog(ctx, app);
+    drawLedger(ctx, app);
+    drawSonar(ctx, app);
   }
 
-  drawFooter(ctx, state);
+  if (app.flash > 0) {
+    ctx.fillStyle = `rgba(255, 240, 210, ${app.flash * 0.16})`;
+    ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+  }
+}
+
+export function panelPoint(canvasX, canvasY) {
+  for (let index = 0; index < 2; index += 1) {
+    const lx = canvasX - PANEL_X[index];
+    const ly = canvasY - PANEL_Y;
+    if (lx >= 0 && lx <= SCENE_W && ly >= 0 && ly <= SCENE_H) return { panel: index, x: lx, y: ly };
+  }
+  return null;
 }

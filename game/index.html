@@ -3,11 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Keeper's Watch — two looks at the same headland</title>
+    <title>Second Sweep — two drone passes over one reef</title>
     <style>
       :root {
         color-scheme: dark;
-        --ink: #f2e8d5;
+        --ink: #eaf6f3;
       }
       * {
         box-sizing: border-box;
@@ -17,7 +17,7 @@
         margin: 0;
         height: 100%;
         overflow: hidden;
-        background: #05080e;
+        background: #04141c;
         color: var(--ink);
         font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
       }
@@ -25,16 +25,16 @@
         display: grid;
         place-items: center;
       }
-      /* The board is drawn at 1280x800 and scaled to the window by main.js. */
+      /* The board is drawn at 1024x640 and scaled to the window by main.js. */
       #stage {
-        width: 1280px;
-        height: 800px;
+        width: 1024px;
+        height: 640px;
         transform-origin: center center;
       }
       #board {
         display: block;
-        width: 1280px;
-        height: 800px;
+        width: 1024px;
+        height: 640px;
         cursor: crosshair;
         touch-action: manipulation;
       }
@@ -51,9 +51,9 @@
   </head>
   <body>
     <div id="stage">
-      <canvas id="board" width="1280" height="800" aria-label="Keeper's Watch: two looks at a lighthouse headland"></canvas>
+      <canvas id="board" width="1024" height="640" aria-label="Second Sweep: two drone passes over one reef patch, ten minutes apart"></canvas>
     </div>
-    <p id="said" role="status" aria-live="polite">Keeper's Watch. Two looks at the headland, forty minutes apart.</p>
+    <p id="said" role="status" aria-live="polite">Second Sweep. Two drone passes over the same reef, ten minutes apart. Mark what changed.</p>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

@@ -1,34 +1,35 @@
-// rng.js — a small seeded shuffle, so one seed always deals the same night.
-//
-// The generator is a 32-bit linear congruential step over a mixed seed: enough for dealing
-// fifteen slips from sixteen, and small enough to read in one sitting.
+// Seeded numbers: one seed gives the same reef, the same slips and the same screenshots every run,
+// so ?seed=N reproduces a site exactly and the three ?shot= frames never drift between builds.
 
-/** Mixes a seed into a 32-bit state, so seeds 1 and 2 do not start side by side. */
-export function seedState(seed) {
-  let s = (Number(seed) || 1) >>> 0;
-  s = (s ^ (s >>> 15)) * (s | 1);
-  s ^= s + ((s ^ (s >>> 7)) * (s | 61));
-  return (s ^ (s >>> 14)) >>> 0 || 1;
+export function seedFrom(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
-/** A generator of fractions in [0, 1) from a seed. */
-export function seeded(seed) {
-  let s = seedState(seed);
+// mulberry32: small, fast, and good enough to scatter coral without visible rows.
+export function makeRng(seed) {
+  let a = seed >>> 0;
   return function next() {
-    s = (s * 1103515245 + 12345) & 0x7fffffff;
-    return s / 0x80000000;
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-/** Returns a new array holding the same items in a seeded order. */
-export function shuffled(items, seed) {
-  const next = seeded(seed);
-  const out = items.slice();
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(next() * (i + 1));
-    const swap = out[i];
-    out[i] = out[j];
-    out[j] = swap;
-  }
-  return out;
+export function between(rng, low, high) {
+  return low + rng() * (high - low);
+}
+
+export function whole(rng, low, high) {
+  return Math.floor(between(rng, low, high + 1 - 1e-9));
+}
+
+export function pick(rng, list) {
+  return list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
 }
