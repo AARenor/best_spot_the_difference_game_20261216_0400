@@ -125,7 +125,10 @@ function placeOf(slip) {
 function cellText(ctx, slip, x, cy, w, hh) {
   const place = placeOf(slip);
   if (!slip.found) {
-    label(ctx, 'unmarked', x, cy + 4, { size: 15, min: 10, weight: '500', color: SOFT, maxW: w });
+    // An unmarked cell takes the same 13px size as a found one, so every cell in a row shares one
+    // size: 13px reads "unmarked" at 64% of the 102.4px band, against 74% at 15px. Its weight stays
+    // lighter than a found cell's on purpose, so an empty slot reads as empty rather than as a find.
+    label(ctx, 'unmarked', x, cy + 4, { size: 13, min: 10, weight: '500', color: SOFT, maxW: w });
   } else if (!(hh >= 27)) {
     // Only reachable with eleven or more slips: one compact line, sized to the cell.
     label(ctx, kindOf(slip) + ' - ' + place, x, cy + 4, {
