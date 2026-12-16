@@ -1,93 +1,99 @@
-// The three posed frames the entry ships, all built from one table so a seed always gives the same picture.
-import { newRun, click } from './session.js';
+// Poses a run for the three shipped screenshots, from one shared table, so the
+// same seed always gives the same frame and no hand-tuning lives in main.js.
 
-export const POSE = {
-  start: { scene: 0, finds: 0, time: 75, score: 0, lens: false, state: 'play' },
-  play: { scene: 1, finds: 4, time: 62, score: 640, lens: true, state: 'play' },
-  end: { scene: 0, finds: 0, time: 42, score: 2140, lens: false, state: 'over' },
+import { newRun, click, attachGetters, marksFor, loadScene } from './session.js';
+import { ringOf } from './scenes.js';
+
+export const SHOT_POSES = {
+  start: { scene: 0, finds: [], hint: false, lens: false, clock: 75, phase: 'play' },
+  play: { scene: 0, finds: 3, hint: false, lens: true, clock: 58, phase: 'play' },
+  end: { scene: 2, finds: 'all', hint: false, lens: false, clock: 0, phase: 'over' },
 };
 
-/** Pick `n` changes spread as far apart as the panel allows, so the rings never bunch in one corner. */
-function spreadPick(changes, n) {
-  if (n <= 0) return [];
-  if (changes.length <= n) return changes.slice();
-  const out = [changes[0]];
-  const rest = changes.slice(1);
-  while (out.length < n && rest.length) {
-    let bestI = 0;
-    let bestD = -1;
-    rest.forEach((c, i) => {
-      let d = Infinity;
-      for (const o of out) d = Math.min(d, Math.hypot(c.ring.cx - o.ring.cx, c.ring.cy - o.ring.cy));
-      if (d > bestD) { bestD = d; bestI = i; }
-    });
-    out.push(rest.splice(bestI, 1)[0]);
-  }
-  return out;
+// Clicks the centre of a change's ring, as a player would.
+function findChange(run, change) {
+  const ring = ringOf(change);
+  return click(run, ring.cx, ring.cy);
 }
 
-/** Find the first `n` differences by clicking each ring in order; deterministic with the pair's own layout. */
-function poseFinds(run, n) {
-  const pair = run.pairs[run.idx];
-  const order = spreadPick(pair.changes, n);
-  for (const c of order) {
-    click(run, c.ring.cx, c.ring.cy);
-  }
-  return order;
-}
+export function poseRun(shot, seed) {
+  const pose = SHOT_POSES[shot] || SHOT_POSES.start;
+  const run = attachGetters(newRun(seed, pose.scene));
+  run.phase = 'play';
+  run.phaseT = 0;
 
-export function poseRun(name, seed) {
-  const base = POSE[name] || POSE.start;
-  // The play pose walks a different bench per seed, so two hunts never pose the same scene.
-  const pose = name === 'play' ? { ...base, scene: [1, 2, 1][Math.abs(seed) % 3] } : base;
-  const run = newRun(seed, pose.scene);
-  run.state = 'play';
-  run.stateClock = 0;
-  run.time = pose.time;
-  run.lastFindAt = run.clock - 3;
-  const found = poseFinds(run, pose.finds);
-  run.clock = 8.4;
-  run.time = pose.time;
-  run.score = pose.score || run.score;
-  run.streak = pose.finds > 0 ? Math.min(pose.finds, 4) : 0;
-  run.quick = pose.finds > 0 ? Math.min(pose.finds, 4) : 0;
-  run.bestStreak = Math.max(run.bestStreak, run.streak);
-  run.hintsSpent = name === 'end' ? 2 : name === 'play' ? 1 : 0;
-  run.hintsLeft = 3 - run.hintsSpent;
-  run.misses = name === 'end' ? 5 : name === 'play' ? 2 : 0;
-  run.crosses = [];
-  run.sparks = [];
+  if (shot === 'end') {
+    // Walk every scene, finding everything, then close the shop.
+    for (let i = 0; i < 3; i += 1) {
+      if (i > 0) loadScene(run, i);
+      run.phase = 'play';
+      run.phaseT = 0;
+      const n = pose.finds === 'all' ? run.changes.length : pose.finds;
+      for (let k = 0; k < n; k += 1) {
+        const unfound = run.changes.filter((c) => !run.found.some((f) => f.tag === c.tag));
+        if (unfound.length === 0) break;
+        findChange(run, unfound[0]);
+      }
+      // Clear the little animation state the finds created.
+      run.sparkles = [];
+      run.hintMark = null;
+      run.misses3 = [];
+      run.found.forEach((f) => { f.fresh = 0; });
+    }
+    run.phase = 'over';
+    run.phaseT = 0;
+    run.cardPulse = 0.4;
+    run.timeLeft = 0;
+    run.score = Math.round(run.score * 100) / 100;
+    // A couple of honest misses and one hint spent, so the card has texture.
+    run.misses = Math.max(run.misses, 2);
+    run.hintsUsed = Math.max(run.hintsUsed, 1);
+    run.hintsLeft = 2;
+    run.bestStreak = Math.max(run.bestStreak, 6);
+    run.streak = 4;
+    return run;
+  }
+
+  const n = pose.finds === 'all' ? run.changes.length : Number(pose.finds) || 0;
+  for (let k = 0; k < n; k += 1) {
+    const unfound = run.changes.filter((c) => !run.found.some((f) => f.tag === c.tag));
+    if (unfound.length === 0) break;
+    findChange(run, unfound[0]);
+  }
+  // Settle the transient effects: the screenshot should show the steady state,
+  // with the rings numbered and the counter reading the remaining count.
+  run.sparkles = [];
+  run.misses3 = [];
+  run.hintMark = null;
   run.shake = 0;
-  run.state = pose.state;
+  run.found.forEach((f) => { f.fresh = 0; });
+  run.phase = 'play';
+  run.phaseT = 0;
+  run.timeLeft = pose.clock;
+  run.streak = Math.max(0, n);
+  run.bestStreak = Math.max(run.bestStreak, n);
+  run.sinceFind = 1.2;
 
-  let lens = null;
   if (pose.lens) {
-    const pair = run.pairs[run.idx];
-    const open = pair.changes.filter((c) => !run.found.includes(c.id));
-    const target = open[0] || pair.changes[0];
-    const from = target.ring.cx > 280 ? 'right' : 'left';
-    lens = {
-      from,
-      sx: Math.min(500, Math.max(60, target.ring.cx)),
-      sy: Math.min(500, Math.max(60, target.ring.cy)),
-      dx: 1160,
-      dy: 606,
-      r: 56,
-      zoom: 2.0,
-    };
+    const unfound = run.changes.filter((c) => !run.found.some((f) => f.tag === c.tag));
+    const target = unfound[0];
+    const ring = target ? ringOf(target) : { cx: 300, cy: 300 };
+    // Sit the lens beside a still-unfound difference: it shows the region around
+    // the hunt without solving it. Nudge it clear of every ring already drawn,
+    // so the lens never covers a numbered find.
+    const offsets = [[112, 96], [-112, 96], [112, -96], [-112, -96], [0, 132], [128, 0]];
+    let spot = { x: ring.cx + 108, y: ring.cy + 96 };
+    for (const [ox, oy] of offsets) {
+      const cand = { x: ring.cx + ox, y: ring.cy + oy };
+      if (cand.x < 74 || cand.x > 486 || cand.y < 74 || cand.y > 486) continue;
+      const clear = run.found.every((f) => Math.hypot(cand.x - f.cx, cand.y - f.cy) > f.r + 70);
+      if (clear) { spot = cand; break; }
+    }
+    run.magnifier = { x: spot.x, y: spot.y, r: 62 };
   }
+  return run;
+}
 
-  if (pose.state === 'over') {
-    run.clearedCount = 1;
-    // Give the final card a plausible history.
-    run.score = pose.score;
-    run.bestStreak = 6;
-    run.misses = 5;
-    run.hintsSpent = 2;
-    run.hintsLeft = 1;
-    run.time = 42;
-    found.length = 0;
-  }
-
-  return { run, lens };
+export function marksForShot(run) {
+  return marksFor(run);
 }

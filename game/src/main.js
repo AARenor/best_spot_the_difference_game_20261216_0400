@@ -1,9 +1,12 @@
-// Boot: read the query, pose a shot or start a run, wire pointer and keys, run the frame loop.
-import { W, H } from './theme.js';
-import { paintBoard, hitPanel } from './board.js';
-import { newRun, click, spendHint, step, clockText, leftOf } from './session.js';
+// Boot: read the query, build a run, wire pointer and keys, run the frame loop.
+// A named shot (?shot=start|play|end) is drawn once, held still, and then the
+// page says it is ready to be photographed.
+
+import { newRun, click, attachGetters, spendHint, step, togglePause, remainingOf } from './session.js';
+import { paintBoard, panelHit, layout } from './board.js';
 import { poseRun } from './shots.js';
-import { unlockAudio, sfx } from './audio.js';
+import { sfx, startAudio } from './audio.js';
+import { W, H } from './hud.js';
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
@@ -11,151 +14,156 @@ const ctx = canvas.getContext('2d');
 
 const params = new URLSearchParams(location.search);
 const shot = params.get('shot');
-const seed = Number(params.get('seed') || 1) | 0;
+const seed = Number(params.get('seed') || 1) || 1;
 
-let view = { scale: 1, ox: 0, oy: 0 };
+const DPR = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 100) / 100));
+
+let run = null;
+let mode = 'play'; // play | still
+let last = 0;
+let announced = '';
+
+function say(text) {
+  if (status && text !== announced) {
+    status.textContent = text;
+    announced = text;
+  }
+}
 
 function resize() {
-  const dpr = shot ? 1 : Math.min(2, window.devicePixelRatio || 1);
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const scale = Math.min(vw / W, vh / H);
+  const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
   const cssW = Math.round(W * scale);
   const cssH = Math.round(H * scale);
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
-  canvas.width = Math.round(W * dpr);
-  canvas.height = Math.round(H * dpr);
-  view = { scale: cssW / W, ox: 0, oy: 0, dpr };
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.imageSmoothingEnabled = true;
 }
 
-function say(text) {
-  if (status) status.textContent = text;
-}
-
-/* ------------------------------------------------------------------ state */
-
-let run = null;
-let lens = null;
-let paused = false;
-let last = 0;
-let frozen = false;
-
-function boot(startSeed) {
-  const made = shot ? poseRun(shot, startSeed) : { run: newRun(startSeed, 0), lens: null };
-  run = made.run;
-  lens = made.lens;
-  paused = false;
-  frozen = !!shot;
-  say(shot ? `Posed frame: ${shot}.` : 'Workbench No. 2. Find every difference.');
-}
-
-function draw() {
+function paint() {
   ctx.save();
-  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  paintBoard(ctx, run, { lens, paused });
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  paintBoard(ctx, run);
   ctx.restore();
+  const left = remainingOf(run);
+  if (run.phase === 'over') {
+    say(`Run over. Final score ${Math.round(run.score)}. Best streak ${run.bestStreak}. Press R to play again.`);
+  } else {
+    say(`${run.scene.name}. ${left} differences left. ${Math.max(0, Math.ceil(run.timeLeft))} seconds on the clock.`);
+  }
 }
 
-/* ------------------------------------------------------------------ input */
-
-function toLogical(ev) {
-  const rect = canvas.getBoundingClientRect();
-  const x = ((ev.clientX - rect.left) / rect.width) * W;
-  const y = ((ev.clientY - rect.top) / rect.height) * H;
-  return { x, y };
-}
-
-canvas.addEventListener('pointerdown', (ev) => {
-  if (shot) return;
-  unlockAudio();
-  if (run.state === 'over') return;
-  if (paused) return;
-  const { x, y } = toLogical(ev);
-  const hit = hitPanel(x, y);
-  if (!hit) return;
-  const result = click(run, hit.x, hit.y);
-  if (!result) return;
-  if (result.hit === 'find') {
-    sfx.find();
-    say(`Found one. ${leftOf(run)} left.`);
-  } else if (result.hit === 'miss') {
-    sfx.miss();
-    say('Not that one.');
-  }
-});
-
-window.addEventListener('keydown', (ev) => {
-  if (shot) return;
-  const k = ev.key.toLowerCase();
-  if (k === 'r') {
-    boot(seed + 1);
-    draw();
-    return;
-  }
-  if (k === 'p') {
-    if (run.state === 'over') return;
-    paused = !paused;
-    draw();
-    return;
-  }
-  if (k === 'h') {
-    if (paused || run.state !== 'play') return;
-    unlockAudio();
-    const got = spendHint(run);
-    if (got) {
-      sfx.hint();
-      say('A hint rings one of the differences.');
-    }
-  }
-});
-
-window.addEventListener('resize', () => {
-  resize();
-  if (!shot) draw();
-});
-
-/* ------------------------------------------------------------------- loop */
-
-function frame(now) {
+function loop(now) {
   if (!last) last = now;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (run && !paused) {
-    const before = run.state;
-    step(run, dt);
-    if (before !== run.state) {
-      if (run.state === 'cleared') sfx.cleared();
-      if (run.state === 'over') sfx.over();
-      if (run.state === 'play') say(`Scene ${run.idx + 1}: ${run.scene.name}.`);
-      if (run.state === 'over') say(`Run over. ${Math.round(run.score)} points. Press R.`);
-    }
-    draw();
+  const before = run.phase;
+  step(run, dt);
+  if (before !== run.phase) {
+    if (run.phase === 'cleared') sfx.cleared();
+    if (run.phase === 'over') sfx.over();
+    if (run.phase === 'banner') sfx.tick();
   }
-  if (!frozen) requestAnimationFrame(frame);
+  paint();
+  requestAnimationFrame(loop);
 }
 
-/* ------------------------------------------------------------------- boot */
+function toPanel(ev) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = ((ev.clientX - rect.left) / rect.width) * W;
+  const my = ((ev.clientY - rect.top) / rect.height) * H;
+  return panelHit(mx, my);
+}
 
-resize();
-boot(seed);
-draw();
+function onPointerMove(ev) {
+  if (mode !== 'play') return;
+  const hit = toPanel(ev);
+  if (hit && hit.panel === 1) {
+    run.magnifier = { x: hit.x, y: hit.y, r: 58 };
+    canvas.style.cursor = 'crosshair';
+  } else {
+    run.magnifier = null;
+    canvas.style.cursor = hit ? 'crosshair' : 'default';
+  }
+}
 
-if (shot) {
-  // A named shot is drawn synchronously and held still for the camera.
-  window.__shotReady = true;
-  window.__shotInfo = {
-    shot, seed,
-    scene: run.scene.name,
-    total: run.pairs[run.idx].changes.length,
-    found: run.found.length,
-    left: run.pairs[run.idx].changes.length - run.found.length,
-    state: run.state,
-    lens: !!lens,
-  };
-  document.documentElement.dataset.shot = shot;
-} else {
-  requestAnimationFrame(frame);
+function onPointerDown(ev) {
+  if (mode !== 'play') return;
+  startAudio();
+  if (run.phase === 'over') return;
+  const hit = toPanel(ev);
+  if (!hit) return;
+  const res = click(run, hit.x, hit.y);
+  if (res.ignored) return;
+  if (res.hit && res.change) {
+    sfx.find(run.streak);
+    if (res.done) {
+      // the cleared animation is handled by the loop's phase change
+    }
+  } else if (!res.hit) {
+    sfx.miss();
+  }
+  paint();
+}
+
+function onKey(ev) {
+  const k = ev.key.toLowerCase();
+  if (k === 'r') {
+    ev.preventDefault();
+    run = attachGetters(newRun(seed + Math.floor(performance.now() % 97), 0));
+    paint();
+    return;
+  }
+  if (k === 'h') {
+    ev.preventDefault();
+    const got = spendHint(run);
+    if (got) sfx.hint();
+    paint();
+    return;
+  }
+  if (k === 'p') {
+    ev.preventDefault();
+    togglePause(run);
+    paint();
+  }
+}
+
+function boot() {
+  resize();
+  if (shot === 'start' || shot === 'play' || shot === 'end') {
+    mode = 'still';
+    run = poseRun(shot, seed);
+    paint();
+    window.__diag = { shot, seed, scene: run.scene.name, remaining: remainingOf(run), found: run.found.length, score: Math.round(run.score) };
+    window.__rings = run.found.map((f) => ({ n: f.n, cx: f.cx, cy: f.cy, r: f.r }));
+    window.__unfound = run.changes
+      .filter((c) => !run.found.some((f) => f.tag === c.tag))
+      .map((c) => ({ kind: c.kind, tag: c.tag, box: c.box }));
+    requestAnimationFrame(() => {
+      window.__shotReady = true;
+    });
+    return;
+  }
+  run = attachGetters(newRun(seed, 0));
+  paint();
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', () => {
+  resize();
+  if (mode === 'still') paint();
+  else paint();
+});
+canvas.addEventListener('pointermove', onPointerMove);
+canvas.addEventListener('pointerdown', onPointerDown);
+canvas.addEventListener('pointerleave', () => { if (run) run.magnifier = null; });
+window.addEventListener('keydown', onKey);
+
+try {
+  boot();
+} catch (err) {
+  window.__err = String(err && err.stack || err);
+  throw err;
 }

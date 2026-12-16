@@ -1,140 +1,155 @@
-// The marks laid over a picture: the found ring with its numbered badge, the hint's dashed ring, a
-// fading miss cross, and a small sparkle when a difference is found.
-import { PAL, withAlpha, inkCircle } from './theme.js';
+// The marks laid over a picture: the found ring with its numbered badge, the
+// hint's dashed ring, a fading miss cross, and a sparkle for a fresh find.
+// All of these draw in panel coordinates and are called once per panel, so a
+// find shows on both prints in the same place.
 
-export function foundRing(ctx, cx, cy, r, n, t = 1) {
-  const pop = 0.82 + 0.18 * Math.min(1, t * 3.2);
-  const rr = r * pop;
+import { PALETTE, INK, inkCircle, inkLine, inkPath, rr, FONT_SANS } from './theme.js';
+
+export function foundRing(ctx, cx, cy, r, n, pulse = 0) {
   ctx.save();
-  // A pale veil inside the ring lifts the found detail off a busy picture.
+  const rr2 = r + pulse;
+  // white halo
   ctx.beginPath();
-  ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 252, 240, 0.20)';
-  ctx.fill();
-  // White halo, ink stroke, amber stroke — in that order, so it reads at any size.
+  ctx.arc(cx, cy, rr2 + 5, 0, Math.PI * 2);
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.stroke();
+  // ink stroke
   ctx.beginPath();
-  ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-  ctx.lineWidth = 19;
-  ctx.strokeStyle = PAL.white;
+  ctx.arc(cx, cy, rr2 + 5, 0, Math.PI * 2);
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = INK;
   ctx.stroke();
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = PAL.ink;
+  // amber stroke inside it
+  ctx.beginPath();
+  ctx.arc(cx, cy, rr2, 0, Math.PI * 2);
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = PALETTE.amber;
   ctx.stroke();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = PAL.amber;
-  ctx.stroke();
+  ctx.restore();
 
-  // The number badge, up and to the right of the ring.
-  const bx = cx + rr * 0.72;
-  const by = cy - rr * 0.72;
+  // number badge, up and to the right of the ring, kept on the print so a ring
+  // near a corner never pushes its number off the paper
+  const pad = 16;
+  const bx = Math.min(560 - pad, Math.max(pad, cx + rr2 * 0.72));
+  const by = Math.min(560 - pad, Math.max(pad, cy - rr2 * 0.78));
+  ctx.save();
   ctx.beginPath();
-  ctx.arc(bx, by, 19, 0, Math.PI * 2);
-  ctx.fillStyle = PAL.amber;
+  ctx.arc(bx, by, 13, 0, Math.PI * 2);
+  ctx.fillStyle = PALETTE.amber;
   ctx.fill();
-  ctx.lineWidth = 4.5;
-  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
   ctx.stroke();
-  ctx.fillStyle = PAL.ink;
-  ctx.font = 'bold 22px "Trebuchet MS", Helvetica, sans-serif';
+  ctx.fillStyle = INK;
+  ctx.font = `bold 15px ${FONT_SANS}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(n), bx, by + 1);
+  ctx.fillText(String(n), bx, by + 0.5);
   ctx.restore();
 }
 
 export function hintRing(ctx, cx, cy, r, alpha = 1) {
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.beginPath();
   ctx.arc(cx, cy, r + 8, 0, Math.PI * 2);
+  ctx.setLineDash([9, 7]);
   ctx.lineWidth = 9;
-  ctx.strokeStyle = PAL.white;
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
   ctx.stroke();
-  ctx.setLineDash([13, 9]);
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = PAL.amber;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + 8, 0, Math.PI * 2);
+  ctx.setLineDash([9, 7]);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = PALETTE.sky;
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 }
 
-export function missCross(ctx, x, y, alpha = 1, size = 26) {
+export function missCross(ctx, x, y, life) {
+  const a = Math.max(0, Math.min(1, life));
+  const s = 15 + (1 - a) * 7;
   ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = PAL.white;
-  line(ctx, x, y, size);
+  ctx.globalAlpha = a;
+  ctx.beginPath();
+  ctx.arc(x, y, 19, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.fill();
   ctx.lineWidth = 7;
-  ctx.strokeStyle = PAL.red;
-  line(ctx, x, y, size);
+  ctx.strokeStyle = PALETTE.red;
+  ctx.lineCap = 'round';
+  inkLine(ctx, x - s, y - s, x + s, y + s, 5, PALETTE.red);
+  inkLine(ctx, x + s, y - s, x - s, y + s, 5, PALETTE.red);
   ctx.restore();
 }
 
-function line(ctx, x, y, s) {
-  ctx.beginPath();
-  ctx.moveTo(x - s, y - s);
-  ctx.lineTo(x + s, y + s);
-  ctx.moveTo(x + s, y - s);
-  ctx.lineTo(x - s, y + s);
-  ctx.stroke();
-}
-
 export function sparkle(ctx, x, y, t) {
+  // t goes 1 -> 0 as the sparkle lives out.
+  const a = Math.max(0, Math.min(1, t));
   ctx.save();
-  const a = 1 - Math.min(1, t);
-  ctx.globalAlpha = Math.max(0, a);
-  ctx.strokeStyle = PAL.white;
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  const d = 10 + 42 * Math.min(1, t);
-  for (let i = 0; i < 4; i++) {
-    const ang = (i / 4) * Math.PI * 2 + 0.3;
+  ctx.globalAlpha = a;
+  ctx.translate(x, y);
+  const r = 10 + (1 - a) * 16;
+  for (let i = 0; i < 4; i += 1) {
+    ctx.save();
+    ctx.rotate((i / 4) * Math.PI * 2 + (1 - a));
     ctx.beginPath();
-    ctx.moveTo(x + Math.cos(ang) * d * 0.5, y + Math.sin(ang) * d * 0.5);
-    ctx.lineTo(x + Math.cos(ang) * d, y + Math.sin(ang) * d);
-    ctx.stroke();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(2.6, -2.6);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-2.6, -2.6);
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.amber;
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }
 
-/** The magnifier lens: a ringed pane that shows the same spot enlarged. */
-export function magnifier(ctx, sx, sy, dx, dy, r, zoom, drawSource) {
+// A little magnifier lens showing a zoomed patch of the picture under it.
+export function lens(ctx, drawUnder, x, y, r, scale) {
   ctx.save();
-  // Handle.
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.translate(-x, -y);
+  drawUnder();
+  ctx.restore();
+  // glass tint and rim
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(210,235,255,0.12)';
+  ctx.fill();
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.restore();
+  // handle
+  ctx.save();
+  const hx = x + r * 0.7;
+  const hy = y + r * 0.7;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy);
+  ctx.lineTo(hx + 26, hy + 26);
   ctx.lineCap = 'round';
   ctx.lineWidth = 15;
-  ctx.strokeStyle = PAL.ink;
-  ctx.beginPath();
-  ctx.moveTo(dx + r * 0.66, dy + r * 0.66);
-  ctx.lineTo(dx + r * 1.18, dy + r * 1.18);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
   ctx.stroke();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = PAL.amber;
-  ctx.beginPath();
-  ctx.moveTo(dx + r * 0.66, dy + r * 0.66);
-  ctx.lineTo(dx + r * 1.18, dy + r * 1.18);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(dx, dy, r, 0, Math.PI * 2);
-  ctx.save();
-  ctx.clip();
-  ctx.translate(dx, dy);
-  ctx.scale(zoom, zoom);
-  ctx.translate(-sx, -sy);
-  drawSource(ctx);
-  ctx.restore();
-
-  ctx.beginPath();
-  ctx.arc(dx, dy, r, 0, Math.PI * 2);
   ctx.lineWidth = 10;
-  ctx.strokeStyle = PAL.white;
+  ctx.strokeStyle = PALETTE.amber;
   ctx.stroke();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = PAL.ink;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
   ctx.stroke();
   ctx.restore();
 }
-
-export { inkCircle };

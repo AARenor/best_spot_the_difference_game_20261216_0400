@@ -1,25 +1,30 @@
 {
+  "game": "Workbench No. 2",
+  "note": "Each frame is drawn once, synchronously, from the seed in the query; the same seed always gives the same frame.",
   "screenshots": [
     {
       "file": "1-cover.jpg",
       "shot": "play",
       "seed": 1,
       "query": "?shot=play&seed=1",
-      "shows": "Bench at Seven mid-hunt: three numbered rings on both panels, the counter at 3 with three filled pips, and the magnifier lens."
+      "shows": "Bench at Seven, three differences found and ringed on both prints, three still unfound, counter at 3 with the magnifier lens out"
     },
     {
       "file": "2-hunt.jpg",
       "shot": "play",
       "seed": 5,
       "query": "?shot=play&seed=5",
-      "shows": "A second seeded hunt, rings spread across the panels, several differences still unfound."
+      "shows": "a second hunt on the same bench from another seed: different props changed, three found, three left"
     },
     {
       "file": "3-cleared.jpg",
       "shot": "end",
       "seed": 1,
       "query": "?shot=end&seed=1",
-      "shows": "The final card: score, best streak, misses, hints spent, time left and Press R to hunt again."
+      "shows": "the final card: score, best streak, misses, hints spent, time left, and the three scenes of the run"
     }
-  ]
+  ],
+  "viewport": { "width": 1280, "height": 800, "deviceScaleFactor": 1 },
+  "format": "jpeg",
+  "quality": 92
 }

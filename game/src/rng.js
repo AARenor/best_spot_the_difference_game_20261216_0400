@@ -1,60 +1,50 @@
-// A small deterministic PRNG. Nothing else in the game may use Math.random.
+// The only source of randomness in the game (audio may use Math.random; nothing
+// else does). A 32-bit string hash plus mulberry32, so a seed always replays.
 
-/** Mulberry32: a 32-bit state generator returning floats in [0, 1). */
+export function hashString(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h ^= h >>> 13;
+  h = Math.imul(h, 2246822507) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+// A seed for one scene of one run: seed + scene id + index, hashed once.
+export function hashSeed(seed, salt, index = 0) {
+  return hashString(`${seed}:${salt}:${index}`);
+}
+
 export function makeRng(state) {
-  let s = state >>> 0;
-  return function next() {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
+  let a = state >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** Integer hash of any run of numbers, stable across runs and machines. */
-export function hashSeed(...parts) {
-  let h = 0x811c9dc5;
-  for (const p of parts) {
-    let v = (typeof p === 'string' ? stringHash(p) : Math.floor(p)) | 0;
-    for (let i = 0; i < 4; i++) {
-      h ^= (v >>> (i * 8)) & 255;
-      h = Math.imul(h, 0x01000193) >>> 0;
+  next.int = (n) => Math.floor(next() * n);
+  next.pick = (arr) => arr[Math.floor(next() * arr.length)];
+  next.chance = (p) => next() < p;
+  next.shuffle = (arr) => {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(next() * (i + 1));
+      const t = out[i];
+      out[i] = out[j];
+      out[j] = t;
     }
-  }
-  // A last avalanche so neighbouring salts look unrelated.
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2545f491) >>> 0;
-  h ^= h >>> 13;
-  return h >>> 0;
+    return out;
+  };
+  return next;
 }
 
-function stringHash(s) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h >>> 0;
-}
-
-export function rngFor(seed, salt) {
-  return makeRng(hashSeed(seed >>> 0, salt));
-}
-
-/** Pick one item from a list with the generator. */
-export function pick(rng, list) {
-  return list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
-}
-
-/** Fisher-Yates over a copy, with the generator. */
-export function shuffled(rng, list) {
-  const a = list.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const t = a[i];
-    a[i] = a[j];
-    a[j] = t;
-  }
-  return a;
+// A tiny deterministic jitter for placing props, derived from the seed alone.
+export function jitter(seed, salt, span) {
+  const r = makeRng(hashSeed(seed, salt, 7));
+  return Math.round((r() - 0.5) * 2 * span);
 }

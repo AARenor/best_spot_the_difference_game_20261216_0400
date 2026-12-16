@@ -1,115 +1,115 @@
-// One whole picture of the workshop: wall, pegboard and hooks, shelf, floor, then the props in order.
-import { PAL, inkRect, inkCircle, inkLine, roundRect, withAlpha, mix } from './theme.js';
-import { paintProp } from './props.js';
+// One whole picture of the workshop: wall, pegboard with hooks, wainscot, floor,
+// shelf, then the props in their list order. 560x560 logical panel coordinates;
+// the caller has already translated and clipped.
 
-export const PANEL = 560;
+import { PALETTE, INK, plate, inkPath, inkCircle, inkLine, shade } from './theme.js';
+import { paintProp } from './props.js';
+import { FURNITURE } from './scenes.js';
+
+export const PANEL_SIZE = 560;
 
 export function paintRoom(ctx, scene) {
-  // Wall, in a saturated tone far from the floor in lightness.
-  ctx.fillStyle = scene.wall;
-  ctx.fillRect(0, 0, PANEL, PANEL);
-  // A soft wash of light from the top left so the wall is not dead flat.
-  const g = ctx.createLinearGradient(0, 0, PANEL, PANEL);
-  g.addColorStop(0, withAlpha('#ffffff', 0.16));
-  g.addColorStop(0.55, withAlpha('#ffffff', 0.0));
-  g.addColorStop(1, withAlpha('#000000', 0.13));
+  const S = PANEL_SIZE;
+  // Wall, with a soft vertical wash so it is not a dead flat field.
+  const g = ctx.createLinearGradient(0, 0, 0, FURNITURE.floorY);
+  g.addColorStop(0, scene.wall);
+  g.addColorStop(1, scene.wallLow || scene.wall);
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, PANEL, PANEL);
+  ctx.fillRect(0, 0, S, S);
 
-  // A faint wallpaper stripe so the wall reads as a surface.
+  // Wall boards: faint vertical seams, ink-light.
   ctx.save();
-  ctx.globalAlpha = 0.07;
-  ctx.fillStyle = mix('#ffffff', scene.wall, 0.5);
-  for (let x = 26; x < PANEL; x += 56) ctx.fillRect(x, 0, 16, 366);
+  ctx.globalAlpha = 0.16;
+  for (let x = 56; x < S; x += 56) inkLine(ctx, x, 0, x, FURNITURE.floorY, 2, PALETTE.white);
   ctx.restore();
 
-  // Skirting where the wall meets the floor.
-  inkRect(ctx, 0, 352, PANEL, 22, 0, mix(scene.wallInk, scene.floor, 0.5), 3);
+  // Skirting board where wall meets floor.
+  ctx.fillStyle = shade(scene.wall, -0.35);
+  ctx.fillRect(0, FURNITURE.floorY - 16, S, 16);
+  inkLine(ctx, 0, FURNITURE.floorY - 16, S, FURNITURE.floorY - 16, 3, INK);
+  inkLine(ctx, 0, FURNITURE.floorY, S, FURNITURE.floorY, 3, INK);
 
-  // Floor: light, with planks.
+  // Pegboard.
+  const pg = FURNITURE.peg;
+  plate(ctx, pg.x, pg.y, pg.w, pg.h, scene.peg, 8, 3);
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  for (let y = pg.y + 22; y < pg.y + pg.h - 10; y += 26) {
+    for (let x = pg.x + 20; x < pg.x + pg.w - 10; x += 26) {
+      inkCircle(ctx, x, y, 3.4, scene.pegHole, 0);
+    }
+  }
+  ctx.restore();
+  // Hooks along a rail.
+  inkLine(ctx, pg.x + 12, pg.y + 44, pg.x + pg.w - 12, pg.y + 44, 3, INK);
+  for (const hx of [pg.x + 52, pg.x + 116, pg.x + 180]) {
+    inkPath(ctx, (c) => {
+      c.moveTo(hx, pg.y + 44);
+      c.lineTo(hx, pg.y + 58);
+      c.quadraticCurveTo(hx, pg.y + 66, hx + 8, pg.y + 64);
+    }, null, 3);
+  }
+
+  // Shelf plank with two brackets.
+  const sh = FURNITURE.shelf;
+  ctx.fillStyle = shade(scene.floor, -0.42);
+  for (const bx of [sh.x + 30, sh.x + sh.w - 44]) {
+    inkPath(ctx, (c) => {
+      c.moveTo(bx, sh.y + sh.h);
+      c.lineTo(bx + 8, sh.y + sh.h);
+      c.lineTo(bx + 8, sh.y + sh.h + 20);
+      c.lineTo(bx, sh.y + sh.h + 30);
+      c.closePath();
+    }, shade(scene.shelf, -0.4), 2);
+  }
+  plate(ctx, sh.x, sh.y, sh.w, sh.h, scene.shelf, 3, 3);
+  inkLine(ctx, sh.x + 4, sh.y + 4, sh.x + sh.w - 4, sh.y + 4, 2, shade(scene.shelf, 0.35));
+
+  // Floor boards.
   ctx.fillStyle = scene.floor;
-  ctx.fillRect(0, 372, PANEL, PANEL - 372);
+  ctx.fillRect(0, FURNITURE.floorY, S, S - FURNITURE.floorY);
+  ctx.save();
+  ctx.globalAlpha = 0.75;
+  for (let y = FURNITURE.floorY + 34; y < S; y += 34) inkLine(ctx, 0, y, S, y, 2, scene.floorLine);
+  ctx.restore();
+  // A floor shadow band under the props, keeping the floor from floating.
+  const fg = ctx.createLinearGradient(0, FURNITURE.floorY, 0, S);
+  fg.addColorStop(0, 'rgba(0,0,0,0.10)');
+  fg.addColorStop(0.35, 'rgba(0,0,0,0)');
+  fg.addColorStop(1, 'rgba(0,0,0,0.08)');
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, FURNITURE.floorY, S, S - FURNITURE.floorY);
+}
+
+// Contact shadows, drawn once under everything on the floor so props sit down.
+function paintFloorShadows(ctx, props) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(34,48,58,0.20)';
+  for (const prop of props) {
+    if (prop.hidden) continue;
+    if (prop.y < FURNITURE.floorY + 60) continue;
+    if (prop.kind === 'lamp' || prop.kind === 'clock' || prop.kind === 'poster') continue;
+    const w = prop.kind === 'stand' ? 62 : prop.kind === 'wheel' ? 54 : 44;
+    ctx.beginPath();
+    ctx.ellipse(prop.x + (prop.shift || 0), prop.y - 2, w * (prop.scale || 1), 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function paintScene(ctx, scene, props) {
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 372, PANEL, PANEL - 372);
+  ctx.rect(0, 0, PANEL_SIZE, PANEL_SIZE);
   ctx.clip();
-  ctx.strokeStyle = withAlpha('#000000', 0.13);
-  ctx.lineWidth = 2;
-  for (let y = 398; y < PANEL; y += 30) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(PANEL, y);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = withAlpha('#000000', 0.09);
-  for (let i = 0; i < 9; i++) {
-    const x = 18 + ((i * 137) % 540);
-    const y = 400 + ((i * 71) % 150);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 44, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-  ctx.strokeStyle = PAL.ink;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(0, 372);
-  ctx.lineTo(PANEL, 372);
-  ctx.stroke();
-
-  // Pegboard panel on the wall.
-  inkRect(ctx, 26, 40, 210, 140, 6, scene.board, 3);
-  ctx.save();
-  ctx.globalAlpha = 0.45;
-  ctx.fillStyle = PAL.ink;
-  for (let y = 58; y < 168; y += 18) {
-    for (let x = 44; x < 224; x += 18) inkCircle(ctx, x, y, 2.2, PAL.ink, 0);
-  }
-  ctx.restore();
-  inkRect(ctx, 26, 40, 210, 140, 6, null, 3);
-
-  // Shelf at the mid height, and its brackets.
-  inkRect(ctx, 26, 286, 232, 15, 3, scene.shelf, 3);
-  inkLine(ctx, 52, 301, 68, 326, PAL.ink, 4);
-  inkLine(ctx, 232, 301, 216, 326, PAL.ink, 4);
-  inkRect(ctx, 26, 286, 232, 6, 2, PAL.cream, 2);
-}
-
-/** Hooks drawn behind whatever hangs on them. */
-function paintHooks(ctx, scene) {
-  ctx.save();
-  ctx.strokeStyle = PAL.ink;
-  ctx.lineWidth = 3;
-  for (let i = 0; i < 3; i++) {
-    const x = 330 + i * 34;
-    ctx.beginPath();
-    ctx.moveTo(x, 78);
-    ctx.lineTo(x, 94);
-    ctx.stroke();
-    inkCircle(ctx, x, 96, 3.4, PAL.slate, 2);
-  }
-  // A little rail the spanners hang from.
-  inkLine(ctx, 316, 74, 414, 74, PAL.ink, 5);
-  ctx.restore();
-}
-
-export function paintScene(ctx, scene, props, opts = {}) {
-  ctx.save();
   paintRoom(ctx, scene);
-  paintHooks(ctx, scene);
-  for (const p of props) paintProp(ctx, p);
-  // Vignette so the panel edges settle, but keep it gentle.
-  const v = ctx.createRadialGradient(PANEL / 2, PANEL / 2, PANEL * 0.34, PANEL / 2, PANEL / 2, PANEL * 0.78);
+  paintFloorShadows(ctx, props);
+  for (const prop of props) paintProp(ctx, prop);
+  // A vignette to hold the eye in, very light.
+  const v = ctx.createRadialGradient(PANEL_SIZE / 2, PANEL_SIZE / 2, PANEL_SIZE * 0.34, PANEL_SIZE / 2, PANEL_SIZE / 2, PANEL_SIZE * 0.78);
   v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, 'rgba(0,0,0,0.20)');
+  v.addColorStop(1, 'rgba(20,28,36,0.30)');
   ctx.fillStyle = v;
-  ctx.fillRect(0, 0, PANEL, PANEL);
+  ctx.fillRect(0, 0, PANEL_SIZE, PANEL_SIZE);
   ctx.restore();
-  if (opts.frame) {
-    roundRect(ctx, 1.5, 1.5, PANEL - 3, PANEL - 3, 2);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = PAL.ink;
-    ctx.stroke();
-  }
 }

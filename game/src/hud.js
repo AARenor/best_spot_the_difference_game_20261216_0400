@@ -1,313 +1,231 @@
-// The furniture around the pictures: the top band with the counter, clock and score, the captions, the
-// bottom band with the keys and the scene chips, the scene banner and the final card.
-import { PAL, TYPE, SERIF, SANS, W, H, inkRect, inkCircle, inkLine, inkText, plate, withAlpha } from './theme.js';
-import { SCENES } from './scenes.js';
+// All the furniture around the two pictures: the ink top band with the big
+// remaining-differences plate, the ink bottom band with keys and scene chips,
+// the panel captions, the scene banner and the final card.
 
-export const TOP_H = 102;
-export const BOT_Y = H - 96;
-export const BOT_H = 96;
+import {
+  PALETTE, INK, TYPE, FONT_SERIF, FONT_SANS, plate, inkPath, inkCircle, inkLine, inkText, measure, rr,
+} from './theme.js';
+export const W = 1280;
+export const H = 800;
+export const TOP_H = 96;
+export const BOTTOM_Y = 708;
+export const BOTTOM_H = 92;
 
-export function topBand(ctx, run, state = {}) {
-  ctx.save();
-  ctx.fillStyle = PAL.ink;
+export function topBand(ctx, run, scene) {
+  ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(0, 0, W, TOP_H);
-  // A thin amber rule under the band.
-  ctx.fillStyle = PAL.amber;
-  ctx.fillRect(0, TOP_H - 4, W, 4);
-  ctx.restore();
+  // a warm hairline under the band so it reads as a printed edge
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillRect(0, TOP_H - 3, W, 3);
 
-  // Left: the game's name, then the scene's.
-  inkText(ctx, 'Workbench No. 2', 28, 46, { size: TYPE.title, family: SERIF, weight: 'bold', fill: PAL.cream, stroke: 0 });
-  ctx.save();
-  ctx.fillStyle = PAL.amber;
-  ctx.font = `bold 13px ${SANS}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('A BICYCLE WORKSHOP, PRINTED TWICE', 29, 68);
-  ctx.fillStyle = PAL.cream;
-  ctx.font = `italic ${TYPE.scene}px ${SERIF}`;
-  ctx.fillText(run.scene ? run.scene.name : SCENES[0].name, 29, 90);
-  ctx.restore();
-
-  // Middle: the cream plate with the very large number of differences left.
-  const pair = run.pairs[run.idx];
-  const total = pair ? pair.changes.length : 6;
-  const left = pair ? pair.changes.length - run.found.length : total;
-  const px = 414;
-  const py = 11;
-  const pw = 476;
-  const ph = 80;
-  inkRect(ctx, px, py, pw, ph, 16, PAL.cream, 3);
-  // The very large digit, with a thin rule after it.
-  inkText(ctx, String(left), px + 52, py + 65, {
-    size: TYPE.big, family: SERIF, weight: 'bold', align: 'center', fill: PAL.ink, stroke: 0,
+  // Title, left.
+  inkText(ctx, 'WORKBENCH No. 2', 34, 44, { size: TYPE.title, font: FONT_SERIF, weight: 'bold', color: PALETTE.cream });
+  inkText(ctx, scene.name.toUpperCase(), 36, 70, {
+    size: 13, weight: 'bold', color: PALETTE.amber, spacing: 2.4,
   });
+  inkText(ctx, 'a bicycle workshop, printed twice', 36, 88, { size: 11, weight: '400', color: '#9fb3c0' });
+
+  // Centre plate: the count that matters.
+  const left = run.remaining;
+  const plateW = 250;
+  const plateX = W / 2 - plateW / 2;
   ctx.save();
-  ctx.fillStyle = withAlpha(PAL.ink, 0.18);
-  ctx.fillRect(px + 100, py + 14, 2, ph - 28);
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 3;
+  plate(ctx, plateX, 10, plateW, 74, PALETTE.cream, 16, 3);
   ctx.restore();
-  ctx.save();
-  ctx.fillStyle = PAL.ink;
-  ctx.font = `bold 23px ${SANS}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('DIFFERENCES', px + 116, py + 38);
-  ctx.fillText('LEFT', px + 116, py + 64);
-  // One pip per difference in a row after the words: filled when found.
-  const pipY = py + 52;
-  let pipX = px + 290;
-  const gap = total > 7 ? 21 : 25;
-  for (let i = 0; i < total; i++) {
-    const done = i < run.found.length;
-    inkCircle(ctx, pipX + i * gap, pipY, 9, done ? PAL.amberDeep : PAL.creamDeep, 2.5);
-    if (done) {
-      ctx.save();
-      ctx.strokeStyle = PAL.cream;
-      ctx.lineWidth = 2.8;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(pipX + i * gap - 4, pipY);
-      ctx.lineTo(pipX + i * gap - 0.6, pipY + 3.6);
-      ctx.lineTo(pipX + i * gap + 4.6, pipY - 4);
-      ctx.stroke();
-      ctx.restore();
-    }
+  inkText(ctx, String(left), plateX + 52, 62, {
+    size: 58, weight: 'bold', font: FONT_SERIF, color: INK, align: 'center', base: 'alphabetic',
+  });
+  inkText(ctx, 'DIFFERENCES', plateX + 96, 44, { size: 16, weight: 'bold', color: INK, spacing: 1.2 });
+  inkText(ctx, 'LEFT', plateX + 96, 66, { size: 16, weight: 'bold', color: PALETTE.rust, spacing: 1.2 });
+
+  // One pip per difference in the scene: solid when found.
+  const total = run.changes.length;
+  const pipW = Math.min(13, 180 / Math.max(1, total));
+  const pipsX = W / 2 - (total * pipW) / 2;
+  for (let i = 0; i < total; i += 1) {
+    const cx = pipsX + i * pipW + pipW / 2;
+    const found = i < run.found.length;
+    inkCircle(ctx, cx, 93, 5.2, found ? PALETTE.amber : 'rgba(249,239,220,0.28)', 2, found ? INK : 'rgba(249,239,220,0.5)');
   }
-  // A little scene tally under the pips.
-  ctx.fillStyle = withAlpha(PAL.ink, 0.62);
-  ctx.font = `bold 11px ${SANS}`;
-  ctx.textAlign = 'left';
-  ctx.fillText(`scene ${run.idx + 1} of ${run.pairs.length}`, px + 290, py + 71);
-  ctx.restore();
 
-  // Right: the clock over its bar, then the score.
-  const cx = W - 40;
-  const clockStr = state.clockText || '1:15';
-  inkText(ctx, clockStr, cx, 50, {
-    size: TYPE.clock, family: SERIF, weight: 'bold', align: 'right', fill: PAL.cream, stroke: 0,
+  // Right: clock, time bar, score.
+  const secs = Math.max(0, Math.ceil(run.timeLeft));
+  const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+  const ss = String(secs % 60).padStart(2, '0');
+  const lowTime = run.timeLeft <= 12;
+  inkText(ctx, `${mm}:${ss}`, W - 36, 46, {
+    size: 34, weight: 'bold', font: FONT_SERIF, color: lowTime ? PALETTE.red : PALETTE.cream, align: 'right',
   });
-  ctx.save();
-  ctx.fillStyle = withAlpha(PAL.cream, 0.22);
-  ctx.fillRect(cx - 176, 62, 176, 12);
-  const frac = Math.max(0, Math.min(1, run.time / 75));
-  ctx.fillStyle = frac < 0.25 ? PAL.red : PAL.amber;
-  ctx.fillRect(cx - 176, 62, 176 * frac, 12);
-  ctx.strokeStyle = PAL.ink;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(cx - 176, 62, 176, 12);
-  ctx.fillStyle = PAL.cream;
-  ctx.font = `bold 13px ${SANS}`;
-  ctx.textAlign = 'right';
-  ctx.fillText('TIME', cx - 186, 73);
-  ctx.restore();
-  ctx.save();
-  ctx.fillStyle = PAL.cream;
-  ctx.textAlign = 'right';
-  ctx.font = `bold 13px ${SANS}`;
-  ctx.fillText('SCORE', cx - 186, 96);
-  ctx.fillStyle = PAL.amber;
-  ctx.font = `bold 24px ${SERIF}`;
-  ctx.fillText(String(run.score | 0), cx, 97);
-  ctx.restore();
+  inkText(ctx, 'TIME', W - 122, 44, { size: 11, weight: 'bold', color: '#9fb3c0', align: 'right', spacing: 2 });
+  // time bar
+  const bx = W - 296;
+  const bw = 260;
+  plate(ctx, bx, 56, bw, 12, '#16222b', 6, 2, '#4c6070');
+  const frac = Math.max(0, Math.min(1, run.timeLeft / 75));
+  if (frac > 0.001) {
+    rr(ctx, bx + 2, 58, Math.max(3, (bw - 4) * frac), 8, 4);
+    ctx.fillStyle = lowTime ? PALETTE.red : PALETTE.amber;
+    ctx.fill();
+  }
+  inkText(ctx, `SCORE ${Math.round(run.score).toString()}`, W - 36, 92, {
+    size: 19, weight: 'bold', color: PALETTE.cream, align: 'right',
+  });
 }
 
-export function captions(ctx, geo) {
-  ctx.save();
-  const place = (x, text) => {
-    inkText(ctx, text, x, geo.captionY, {
-      size: TYPE.caption, family: SERIF, weight: 'bold', align: 'center', fill: PAL.cream, stroke: 0,
+export function panelCaption(ctx, layout, i) {
+  const p = layout.panels[i];
+  const label = i === 0 ? 'THE ORIGINAL' : 'THE SECOND PRINT';
+  const sub = i === 0 ? 'as the bench was left' : 'look closely: it has changed';
+  inkText(ctx, label, p.x + 2, p.y - 12, { size: 15, weight: 'bold', font: FONT_SERIF, color: PALETTE.amber, spacing: 1.6 });
+  inkText(ctx, sub, p.x + p.size - 2, p.y - 12, { size: 11, weight: '400', color: '#b6c8d4', align: 'right' });
+}
+
+export function bottomBand(ctx, run) {
+  ctx.fillStyle = PALETTE.ink;
+  ctx.fillRect(0, BOTTOM_Y, W, BOTTOM_H);
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillRect(0, BOTTOM_Y, W, 3);
+
+  inkText(ctx, 'SPOT THE DIFFERENCE IN BOTH PRINTS', 34, BOTTOM_Y + 30, {
+    size: 13, weight: 'bold', color: PALETTE.amber, spacing: 2,
+  });
+  inkText(ctx, 'Click a changed thing on either picture. It rings on both.', 34, BOTTOM_Y + 52, {
+    size: 13, weight: '400', color: PALETTE.cream,
+  });
+  inkText(ctx, 'H hint (costs 6s)   P pause   R restart', 34, BOTTOM_Y + 74, {
+    size: 12, weight: 'bold', color: '#9fb3c0',
+  });
+
+  // Streak and hints, mid band.
+  const sx = 470;
+  inkText(ctx, 'STREAK', sx, BOTTOM_Y + 30, { size: 11, weight: 'bold', color: '#9fb3c0', spacing: 2 });
+  inkText(ctx, `${run.streak}`, sx + 74, BOTTOM_Y + 32, { size: 22, weight: 'bold', font: FONT_SERIF, color: PALETTE.cream });
+  inkText(ctx, `best ${run.bestStreak}`, sx + 100, BOTTOM_Y + 31, { size: 11, weight: '400', color: '#9fb3c0' });
+  inkText(ctx, 'HINTS', sx, BOTTOM_Y + 62, { size: 11, weight: 'bold', color: '#9fb3c0', spacing: 2 });
+  for (let i = 0; i < 3; i += 1) {
+    const on = i < run.hintsLeft;
+    inkCircle(ctx, sx + 66 + i * 22, BOTTOM_Y + 58, 7, on ? PALETTE.sky : 'rgba(249,239,220,0.16)', 2, on ? INK : 'rgba(249,239,220,0.4)');
+  }
+  inkText(ctx, `MISSES ${run.misses}`, sx, BOTTOM_Y + 84, { size: 11, weight: 'bold', color: PALETTE.rust, spacing: 1.4 });
+
+  // Three scene chips, right.
+  const chips = run.scenes;
+  let x = 760;
+  const cw = 158;
+  for (let i = 0; i < chips.length; i += 1) {
+    const s = chips[i];
+    const active = i === run.sceneIndex;
+    const done = i < run.sceneIndex;
+    plate(ctx, x, BOTTOM_Y + 26, cw, 46, active ? PALETTE.cream : done ? '#33454f' : '#26343e', 10, 2.5, active ? INK : '#4c6070');
+    inkText(ctx, s.name, x + 12, BOTTOM_Y + 45, {
+      size: 12.5, weight: 'bold', font: FONT_SERIF, color: active ? INK : done ? PALETTE.amber : '#8ea3b1',
     });
-    // A short amber rule under each caption.
-    ctx.fillStyle = PAL.amber;
-    const w = text.length * 7.4;
-    ctx.fillRect(x - w / 2, geo.captionY + 6, w, 3);
-  };
-  place(geo.leftX + 280, 'THE ORIGINAL');
-  place(geo.rightX + 280, 'THE SECOND PRINT');
-  ctx.restore();
-}
-
-export function bottomBand(ctx, run, state = {}) {
-  ctx.save();
-  ctx.fillStyle = PAL.ink;
-  ctx.fillRect(0, BOT_Y, W, BOT_H);
-  ctx.fillStyle = PAL.amber;
-  ctx.fillRect(0, BOT_Y, W, 4);
-  ctx.restore();
-
-  // How to play.
-  ctx.save();
-  ctx.fillStyle = PAL.cream;
-  ctx.font = `bold 16px ${SANS}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('Spot every difference between the two prints.', 28, BOT_Y + 33);
-  ctx.fillStyle = withAlpha(PAL.cream, 0.72);
-  ctx.font = `14px ${SANS}`;
-  ctx.fillText('Click a difference on either panel. Every find adds seconds.', 28, BOT_Y + 56);
-  ctx.fillText('A wrong click costs five; a hint costs six.', 28, BOT_Y + 76);
-  ctx.restore();
-
-  // The keys.
-  const keys = [['H', 'hint'], ['P', 'pause'], ['R', 'restart']];
-  let kx = 452;
-  ctx.save();
-  keys.forEach(([k, label]) => {
-    inkRect(ctx, kx, BOT_Y + 26, 32, 32, 7, PAL.cream, 2.5);
-    inkText(ctx, k, kx + 16, BOT_Y + 50, { size: 19, family: SANS, weight: 'bold', align: 'center', fill: PAL.ink, stroke: 0 });
-    ctx.fillStyle = withAlpha(PAL.cream, 0.8);
-    ctx.font = `13px ${SANS}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(label, kx + 37, BOT_Y + 48);
-    kx += 37 + ctx.measureText(label).width + 12;
-  });
-  ctx.restore();
-
-  // The three scene chips, right-aligned so they never run off the band.
-  const chips = SCENES.map((s, i) => {
-    const label = `${s.name}  ${s.count}`;
-    ctx.save();
-    ctx.font = `bold 12px ${SANS}`;
-    const tw = ctx.measureText(label).width;
-    ctx.restore();
-    return { i, label, w: tw + 26 };
-  });
-  const chipGap = 8;
-  const totalChips = chips.reduce((a, c) => a + c.w + chipGap, -chipGap);
-  let chipX = W - 24 - totalChips;
-  const chipStart = chipX;
-  ctx.save();
-  for (const c of chips) {
-    const active = c.i === run.idx;
-    inkRect(ctx, chipX, BOT_Y + 33, c.w, 28, 14, active ? PAL.amber : withAlpha(PAL.cream, 0.1), 2,
-      active ? PAL.ink : withAlpha(PAL.cream, 0.5));
-    ctx.fillStyle = active ? PAL.ink : withAlpha(PAL.cream, 0.85);
-    ctx.textAlign = 'left';
-    ctx.font = `bold 12px ${SANS}`;
-    ctx.fillText(c.label, chipX + 13, BOT_Y + 52);
-    chipX += c.w + chipGap;
+    inkText(ctx, `${s.count} differences${done ? ' · found' : ''}`, x + 12, BOTTOM_Y + 62, {
+      size: 10, weight: 'bold', color: active ? PALETTE.rust : '#7c93a2', spacing: 0.6,
+    });
+    if (active) {
+      inkCircle(ctx, x + cw - 16, BOTTOM_Y + 40, 5, PALETTE.amber, 2);
+    }
+    x += cw + 8;
   }
-  ctx.restore();
-
-  // The streak, between the keys and the chips.
-  const plankW = 116;
-  const streakX = Math.max(kx + 14, chipStart - plankW - 18);
-  inkRect(ctx, streakX, BOT_Y + 22, plankW, 40, 10, withAlpha(PAL.cream, 0.12), 2, withAlpha(PAL.cream, 0.4));
-  ctx.save();
-  ctx.fillStyle = PAL.amber;
-  ctx.font = `bold 24px ${SERIF}`;
-  ctx.textAlign = 'left';
-  ctx.fillText(`${run.streak}`, streakX + 14, BOT_Y + 52);
-  ctx.fillStyle = PAL.cream;
-  ctx.font = `bold 12px ${SANS}`;
-  ctx.fillText('STREAK', streakX + 46, BOT_Y + 40);
-  ctx.fillStyle = withAlpha(PAL.cream, 0.65);
-  ctx.font = `11px ${SANS}`;
-  ctx.fillText(`hints left ${run.hintsLeft}`, streakX + 46, BOT_Y + 56);
-  ctx.restore();
 }
 
-export function sceneBanner(ctx, run, t) {
-  const pair = run.pairs[run.idx];
-  const a = Math.min(1, t / 0.45);
+export function banner(ctx, text, sub, t) {
+  // t: 1 at the start of the banner, 0 at the end.
+  const a = Math.max(0, Math.min(1, t * 2.2));
   ctx.save();
   ctx.globalAlpha = a;
-  ctx.fillStyle = 'rgba(12, 20, 26, 0.62)';
-  ctx.fillRect(0, TOP_H, W, BOT_Y - TOP_H);
-  const bw = 620;
-  const bh = 190;
-  const bx = (W - bw) / 2;
-  const by = 300;
-  inkRect(ctx, bx, by, bw, bh, 20, PAL.cream, 4);
-  inkText(ctx, `SCENE ${run.idx + 1} OF ${run.pairs.length}`, W / 2, by + 44, {
-    size: 14, family: SANS, weight: 'bold', align: 'center', fill: PAL.amberDeep, stroke: 0, spacing: '3px',
+  const w = 560;
+  const h = 132;
+  const x = W / 2 - w / 2;
+  const y = 262;
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  plate(ctx, x, y, w, h, PALETTE.cream, 18, 4);
+  ctx.shadowColor = 'transparent';
+  inkText(ctx, text, W / 2, y + 62, { size: 40, weight: 'bold', font: FONT_SERIF, color: INK, align: 'center' });
+  inkText(ctx, sub, W / 2, y + 94, { size: 14, weight: 'bold', color: PALETTE.rust, align: 'center', spacing: 1.6 });
+  ctx.restore();
+}
+
+export function finalCard(ctx, run) {
+  // Dim the board behind the card.
+  ctx.save();
+  ctx.fillStyle = 'rgba(20,30,38,0.72)';
+  ctx.fillRect(0, TOP_H, W, BOTTOM_Y - TOP_H);
+
+  const w = 700;
+  const h = 470;
+  const x = W / 2 - w / 2;
+  const y = 148;
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 12;
+  plate(ctx, x, y, w, h, PALETTE.cream, 22, 4);
+  ctx.shadowColor = 'transparent';
+
+  // Amber header ribbon.
+  ctx.save();
+  rr(ctx, x, y, w, 86, 22);
+  ctx.clip();
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillRect(x, y, w, 86);
+  ctx.restore();
+  inkLine(ctx, x, y + 86, x + w, y + 86, 4, INK);
+  inkText(ctx, 'THE SHOP IS CLOSED', x + 34, y + 44, { size: 30, weight: 'bold', font: FONT_SERIF, color: INK });
+  inkText(ctx, 'every difference found', x + 36, y + 68, { size: 13, weight: 'bold', color: PALETTE.rust, spacing: 1.6 });
+
+  inkText(ctx, 'FINAL SCORE', x + w - 34, y + 40, { size: 12, weight: 'bold', color: INK, align: 'right', spacing: 2 });
+  inkText(ctx, String(Math.round(run.score)), x + w - 34, y + 76, {
+    size: 44, weight: 'bold', font: FONT_SERIF, color: INK, align: 'right',
   });
-  inkText(ctx, pair.scene.name, W / 2, by + 102, {
-    size: TYPE.banner, family: SERIF, weight: 'bold', align: 'center', fill: PAL.ink, stroke: 0,
+
+  const rows = [
+    ['best streak', `${run.bestStreak} quick finds in a row`],
+    ['misses', `${run.misses}`],
+    ['hints spent', `${run.hintsUsed}`],
+    ['time left', `${Math.max(0, Math.ceil(run.totalTimeLeft))}s across the run`],
+  ];
+  let ry = y + 132;
+  for (const [k, v] of rows) {
+    inkText(ctx, k.toUpperCase(), x + 40, ry, { size: 12, weight: 'bold', color: PALETTE.slate, spacing: 1.6 });
+    inkText(ctx, v, x + 232, ry, { size: 17, weight: 'bold', font: FONT_SERIF, color: INK });
+    inkLine(ctx, x + 40, ry + 14, x + w - 40, ry + 14, 1.4, '#d8c8a8');
+    ry += 46;
+  }
+
+  // The three scenes, one line each with what was found.
+  inkText(ctx, 'THE RUN', x + 40, ry + 12, { size: 12, weight: 'bold', color: PALETTE.slate, spacing: 1.6 });
+  let cx = x + 40;
+  for (const rec of run.history) {
+    const label = `${rec.name} ${rec.found}/${rec.total}`;
+    const tw = measure(ctx, label, 12) + 24;
+    plate(ctx, cx, ry + 24, tw, 28, rec.cleared ? PALETTE.moss : '#e2d3b6', 8, 2);
+    inkText(ctx, label, cx + 12, ry + 43, { size: 12, weight: 'bold', color: rec.cleared ? PALETTE.paper : INK });
+    cx += tw + 10;
+  }
+
+  // Call to action.
+  ctx.save();
+  ctx.globalAlpha = 0.82 + Math.sin(run.cardPulse * 4) * 0.18;
+  plate(ctx, x + 40, y + h - 78, w - 80, 52, PALETTE.ink, 12, 3);
+  inkText(ctx, 'Press R to hunt again', x + w / 2, y + h - 44, {
+    size: 20, weight: 'bold', font: FONT_SERIF, color: PALETTE.cream, align: 'center',
   });
-  inkText(ctx, `${pair.changes.length} differences are hiding in the second print`, W / 2, by + 140, {
-    size: 17, family: SERIF, align: 'center', fill: PAL.inkSoft, stroke: 0,
-  });
-  inkText(ctx, 'Ready in just a moment…', W / 2, by + 167, {
-    size: 13, family: SANS, align: 'center', fill: withAlpha('#22303a', 0.6), stroke: 0,
-  });
+  ctx.restore();
   ctx.restore();
 }
 
 export function pausedCard(ctx) {
   ctx.save();
-  ctx.fillStyle = 'rgba(12, 20, 26, 0.66)';
-  ctx.fillRect(0, TOP_H, W, BOT_Y - TOP_H);
-  inkRect(ctx, W / 2 - 220, 300, 440, 150, 18, PAL.cream, 4);
-  inkText(ctx, 'Paused', W / 2, 366, { size: 52, family: SERIF, weight: 'bold', align: 'center', fill: PAL.ink, stroke: 0 });
-  inkText(ctx, 'Press P to carry on', W / 2, 410, { size: 18, family: SANS, align: 'center', fill: PAL.inkSoft, stroke: 0 });
-  ctx.restore();
-}
-
-export function finalCard(ctx, run, opts = {}) {
-  ctx.save();
-  ctx.fillStyle = 'rgba(11, 18, 24, 0.86)';
-  ctx.fillRect(0, 0, W, H);
-  const w = 780;
-  const h = 560;
-  const x = (W - w) / 2;
-  const y = 112;
-  inkRect(ctx, x, y, w, h, 24, PAL.cream, 4);
-  // A header ribbon.
-  inkRect(ctx, x + 40, y - 24, w - 80, 52, 12, PAL.ink, 3);
-  inkText(ctx, 'THE WORKSHOP CLOSES', W / 2, y + 9, {
-    size: 20, family: SANS, weight: 'bold', align: 'center', fill: PAL.amber, stroke: 0, spacing: '4px',
-  });
-
-  const cleared = run.clearedCount >= run.pairs.length;
-  inkText(ctx, cleared ? 'Every print matched' : 'The clock ran out', W / 2, y + 92, {
-    size: 42, family: SERIF, weight: 'bold', align: 'center', fill: PAL.ink, stroke: 0,
-  });
-  inkText(ctx, cleared ? 'A clean sheet for all three benches.' : `Cleared ${run.clearedCount} of ${run.pairs.length} benches.`, W / 2, y + 122, {
-    size: 16, family: SERIF, align: 'center', fill: PAL.inkSoft, stroke: 0,
-  });
-
-  // The score, big.
-  ctx.save();
-  ctx.fillStyle = PAL.ink;
-  ctx.font = `bold 15px ${SANS}`;
-  ctx.textAlign = 'center';
-  ctx.fillText('FINAL SCORE', W / 2, y + 172);
-  ctx.fillStyle = PAL.amberDeep;
-  ctx.font = `bold 96px ${SERIF}`;
-  ctx.fillText(String(Math.round(run.score)), W / 2, y + 262);
-  ctx.restore();
-
-  // The four stats in a row.
-  const stats = [
-    ['BEST STREAK', String(run.bestStreak)],
-    ['MISSES', String(run.misses)],
-    ['HINTS SPENT', String(run.hintsSpent)],
-    ['TIME LEFT', opts.clockText || '0:00'],
-  ];
-  const cw = (w - 120) / 4;
-  stats.forEach(([label, value], i) => {
-    const sx = x + 60 + i * cw;
-    inkRect(ctx, sx + 6, y + 300, cw - 16, 88, 12, withAlpha(PAL.ink, 0.07), 2, withAlpha(PAL.ink, 0.25));
-    inkText(ctx, label, sx + cw / 2 - 2, y + 328, {
-      size: 11, family: SANS, weight: 'bold', align: 'center', fill: PAL.inkSoft, stroke: 0, spacing: '1px',
-    });
-    inkText(ctx, value, sx + cw / 2 - 2, y + 370, {
-      size: 34, family: SERIF, weight: 'bold', align: 'center', fill: PAL.ink, stroke: 0,
-    });
-  });
-
-  // Scenes cleared pips.
-  const py = y + 424;
-  inkText(ctx, 'BENCHES CLEARED', x + 60, py + 4, {
-    size: 12, family: SANS, weight: 'bold', fill: PAL.inkSoft, stroke: 0, spacing: '1px',
-  });
-  for (let i = 0; i < run.pairs.length; i++) {
-    const done = i < run.clearedCount;
-    inkCircle(ctx, x + 232 + i * 34, py, 13, done ? PAL.amber : withAlpha(PAL.ink, 0.12), 3);
-  }
-
-  // The call to hunt again.
-  inkRect(ctx, x + 200, y + 458, w - 400, 62, 31, PAL.ink, 3);
-  inkText(ctx, 'Press R to hunt again', W / 2, y + 498, {
-    size: 22, family: SERIF, weight: 'bold', align: 'center', fill: PAL.cream, stroke: 0,
-  });
+  ctx.fillStyle = 'rgba(20,30,38,0.6)';
+  ctx.fillRect(0, TOP_H, W, BOTTOM_Y - TOP_H);
+  plate(ctx, W / 2 - 180, 300, 360, 110, PALETTE.cream, 18, 4);
+  inkText(ctx, 'PAUSED', W / 2, 352, { size: 34, weight: 'bold', font: FONT_SERIF, color: INK, align: 'center' });
+  inkText(ctx, 'press P to go on', W / 2, 382, { size: 13, weight: 'bold', color: PALETTE.rust, align: 'center', spacing: 1.4 });
   ctx.restore();
 }
