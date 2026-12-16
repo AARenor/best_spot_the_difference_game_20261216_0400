@@ -1,6 +1,6 @@
-// The hand-in for The Twin Glasshouse (Node 22.18+, standard library only). It copies game/ and
-// screenshots/ from this repository to the output directory and writes dossier.json there with the
-// kit's own buildDossier, so the file we ship is byte for byte what the scorer would write.
+// The hand-in for Twice the Attic (Node 22.18+, standard library only). It copies game/ and
+// screenshots/ beside it into the output directory and writes dossier.json there with the kit's own
+// buildDossier, so the file we ship is byte for byte what the scorer would write.
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts      (locally; the grader uses /output)
 
@@ -23,8 +23,8 @@ const caps: DossierCaps = {
 
 mkdirSync(out, { recursive: true });
 
-// A stale copy would otherwise leave files behind that the dossier then lists; each target is wiped
-// first, so a second run writes the same dossier.json bytes as the first.
+// Each target is wiped before it is copied, so a second run writes the same dossier.json bytes as
+// the first and no stale file is left for the dossier to list.
 for (const name of ['game', 'screenshots'] as const) {
   const target: string = join(out, name);
   rmSync(target, { recursive: true, force: true });
@@ -34,4 +34,4 @@ for (const name of ['game', 'screenshots'] as const) {
 const dossier: Uint8Array = buildDossier(out, caps);
 writeFileSync(join(out, 'dossier.json'), dossier);
 
-console.log(`The Twin Glasshouse: wrote game/, screenshots/ and dossier.json to ${out} (${dossier.byteLength} bytes)`);
+console.log(`Twice the Attic: wrote game/, screenshots/ and dossier.json to ${out} (${dossier.byteLength} bytes)`);

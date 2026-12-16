@@ -1,108 +1,66 @@
-// The Twin Glasshouse - every sound is a bare oscillator; there are no audio files.
-// Nothing here may throw: a browser without Web Audio simply stays silent.
+// The attic's own sounds, synthesised on the spot with one oscillator each: no files, no network. A
+// find is a struck glass note that rises as the sweep goes on; a false mark is a dry knock; a lens is
+// a soft sweep; the end of a print is a small three-note rise.
+export function createSound() {
+  let audio = null;
 
-let ctx = null;
-let master = null;
-let muted = false;
-
-const LEVEL = 0.5;
-
-function audio() {
-  try {
-    if (ctx) {
-      if (ctx.state === 'suspended') ctx.resume().catch(function () {});
-      return ctx;
+  /** Browsers only allow sound after a gesture: open the context on the first click or key. */
+  function unlock() {
+    if (audio) {
+      if (audio.state === 'suspended') audio.resume();
+      return;
     }
-    const Ctor = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
-    if (!Ctor) return null;
-    ctx = new Ctor();
-    master = ctx.createGain();
-    master.gain.value = muted ? 0 : LEVEL;
-    master.connect(ctx.destination);
-    if (ctx.state === 'suspended') ctx.resume().catch(function () {});
-    return ctx;
-  } catch (err) {
-    ctx = null;
-    master = null;
-    return null;
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    try {
+      audio = new Ctor();
+    } catch {
+      audio = null;
+    }
   }
-}
 
-// Called from the first click or key: opens the context and wakes it if needed.
-export function unlockAudio() {
-  audio();
-}
-
-export function setMuted(on) {
-  muted = !!on;
-  try {
-    if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : LEVEL, ctx.currentTime, 0.015);
-  } catch (err) { /* stay silent */ }
-}
-
-export function isMuted() {
-  return muted;
-}
-
-function play(freq, at, dur, options) {
-  const c = ctx;
-  if (!c || muted) return;
-  const o = options || {};
-  try {
-    const start = c.currentTime + at;
-    const osc = c.createOscillator();
-    const amp = c.createGain();
-    osc.type = o.type || 'sine';
-    osc.frequency.setValueAtTime(freq, start);
-    if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), start + dur);
-    const peak = o.gain == null ? 0.12 : o.gain;
-    amp.gain.setValueAtTime(0.0001, start);
-    amp.gain.exponentialRampToValueAtTime(peak, start + (o.attack || 0.008));
-    amp.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    osc.connect(amp);
-    amp.connect(master);
-    osc.start(start);
-    osc.stop(start + dur + 0.02);
-  } catch (err) { /* stay silent */ }
-}
-
-// A struck bell partial: fast strike, long ring.
-function strike(freq, at, dur, gain) {
-  play(freq, at, dur, { type: 'sine', gain, attack: 0.005 });
-}
-
-export function foundCue(streak) {
-  if (!ctx || muted) return;
-  // Each quick find lifts the pair a little, so a run of finds climbs the octave.
-  const steps = Math.max(0, Math.min(5, (streak || 1) - 1));
-  const base = 523.25 * Math.pow(2, steps * 1.5 / 12);
-  strike(base, 0, 0.7, 0.17);
-  strike(base * 1.5, 0.06, 0.85, 0.14); // the second partial, a fifth up
-}
-
-export function missCue() {
-  play(196, 0, 0.2, { type: 'triangle', gain: 0.22, to: 86, attack: 0.004 });
-  play(84, 0, 0.16, { type: 'sine', gain: 0.1, to: 58 });
-}
-
-export function hintCue() {
-  play(740, 0, 0.38, { type: 'sine', gain: 0.08, to: 1480, attack: 0.03 });
-  play(1480, 0.02, 0.22, { type: 'sine', gain: 0.025, to: 2960, attack: 0.04 });
-}
-
-export function clearCue() {
-  const notes = [523.25, 659.25, 783.99];
-  for (let i = 0; i < notes.length; i++) {
-    strike(notes[i], i * 0.13, 0.55, 0.12);
-    strike(notes[i] * 2, i * 0.13, 0.3, 0.03);
+  /** One shaped note: `from` to `to` hertz over `dur` seconds, quietened as it fades. */
+  function note(from, to, dur, gain, kind) {
+    if (!audio) return;
+    const t = audio.currentTime;
+    const osc = audio.createOscillator();
+    const amp = audio.createGain();
+    osc.type = kind || 'sine';
+    osc.frequency.setValueAtTime(from, t);
+    if (to !== from) osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(amp).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
   }
-}
 
-export function tickCue() {
-  play(1568, 0, 0.035, { type: 'square', gain: 0.03, to: 1240, attack: 0.002 });
-}
-
-export function overCue() {
-  play(196, 0, 0.95, { type: 'triangle', gain: 0.18, to: 62 });
-  play(98, 0, 1.1, { type: 'sine', gain: 0.1, to: 49 });
+  return {
+    unlock,
+    /** A find: the note climbs with each find on the print, so the ear hears the sweep fill up. */
+    caught(n) {
+      const base = 392 * Math.pow(2, Math.min(9, n - 1) / 12);
+      note(base, base * 1.5, 0.18, 0.10, 'triangle');
+      note(base * 2, base * 2.01, 0.10, 0.05, 'sine');
+    },
+    missed() {
+      note(150, 92, 0.14, 0.09, 'square');
+    },
+    lens() {
+      note(520, 900, 0.30, 0.06, 'sine');
+    },
+    swept() {
+      note(523, 523, 0.14, 0.08, 'triangle');
+      setTimeout(() => note(659, 659, 0.14, 0.08, 'triangle'), 120);
+      setTimeout(() => note(784, 784, 0.26, 0.09, 'triangle'), 240);
+    },
+    won() {
+      [523, 659, 784, 1046].forEach((hz, i) => setTimeout(() => note(hz, hz, 0.34, 0.09, 'triangle'), i * 130));
+    },
+    lost() {
+      note(300, 150, 0.5, 0.08, 'sine');
+      setTimeout(() => note(180, 120, 0.6, 0.07, 'sine'), 180);
+    },
+  };
 }

@@ -1,21 +1,19 @@
-// A small static server for game/ (Node 22, standard library only) so the game can be played offline
-// without a build step: `node serve.ts` serves game/ at http://localhost:8080, and `--port <n>` picks
-// another port. It sends the MIME types a browser game needs, answers 404 for anything missing, and
-// refuses any path that resolves outside game/.
-
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+// Serve game/ the way the grader's static server does, so the hunt can be played in a desktop
+// browser exactly as it is handed in. No dependency outside Node's standard library.
+//
+//   node serve.ts [--port 8080]      then open http://localhost:8080
 import { createServer } from 'node:http';
-import { extname, join, resolve, sep } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root: string = resolve(fileURLToPath(new URL('./game', import.meta.url)));
+const here = fileURLToPath(new URL('.', import.meta.url));
+const root = resolve(join(here, 'game'));
+const args = process.argv.slice(2);
+const at = args.indexOf('--port');
+const port = at >= 0 ? Number(args[at + 1]) : Number(process.env.PORT || 8080);
 
-const flag: number = process.argv.indexOf('--port');
-const asked: number = flag === -1 ? 8080 : Number(process.argv[flag + 1]);
-const port: number = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
-
-const TYPES: Record<string, string> = {
+const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -23,43 +21,26 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
-  '.wav': 'audio/wav',
 };
 
-createServer(async (request, response) => {
-  let pathname: string;
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url || '/', 'http://localhost');
+  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
+  const path = resolve(join(root, rel === '/' ? 'index.html' : rel));
+  // Nothing outside game/ is served, and the page never asks for anything else.
+  if (!path.startsWith(root)) {
+    res.writeHead(403).end('outside game/');
+    return;
+  }
   try {
-    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    const body = await readFile(path);
+    res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(body);
   } catch {
-    response.writeHead(400, { 'cache-control': 'no-store' }).end('bad request');
-    return;
+    res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
   }
-  if (pathname.endsWith('/')) pathname += 'index.html';
+});
 
-  const file: string = resolve(join(root, pathname));
-  if (file !== root && !file.startsWith(root + sep)) {
-    response.writeHead(403, { 'cache-control': 'no-store' }).end('forbidden');
-    return;
-  }
-
-  let size: number;
-  try {
-    const stats = await stat(file);
-    if (!stats.isFile()) throw new Error('not a file');
-    size = stats.size;
-  } catch {
-    response.writeHead(404, { 'cache-control': 'no-store' }).end('not found');
-    return;
-  }
-
-  response.writeHead(200, {
-    'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'content-length': String(size),
-    'cache-control': 'no-store',
-  });
-  createReadStream(file).pipe(response);
-}).listen(port, () => {
-  console.log(`The Twin Glasshouse: http://localhost:${port} (serving ${root})`);
+server.listen(port, () => {
+  console.log(`Twice the Attic on http://localhost:${port} (serving ${root})`);
 });

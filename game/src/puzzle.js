@@ -1,244 +1,170 @@
-// The slips between the two photographs of one bench: six kinds of change, the click box each one
-// leaves on both plates, and the pass that hides a seeded handful of them in the second plate.
-
-import { paintsFor } from './props.js';
-import { shuffled } from './rng.js';
-
-const SCENE_W = 480;
-const SCENE_H = 360;
-const PAD = 3;
-
-// The full label for each kind. frame.js's kindOf draws the SHORT form into the ledger's narrow
-// cell and reaches these labels only for a kind that has no short form: at 13px five of the six run
-// past the 102px cell with at least one place, and three (Removed, Repainted, Swapped) run past it in
-// every place.
-export const KINDS = {
-  gone: { label: 'Removed', pen: '#b2452c' },
-  recolour: { label: 'Repainted', pen: '#2c6e68' },
-  moved: { label: 'Shifted', pen: '#7d54b8' },
-  resized: { label: 'Grown', pen: '#a8731a' },
-  leaned: { label: 'Tilted', pen: '#2b548e' },
-  swapped: { label: 'Swapped', pen: '#a02c5a' },
-};
-
-/** The one-word form of each kind, for the ledger's narrow cell. */
-export const SHORT = { gone: 'gone', recolour: 'paint', moved: 'move', resized: 'grow', leaned: 'tilt', swapped: 'swap' };
-
-const LADDER = Object.keys(KINDS);
-
-/** Where a painter puts the foot, as a share of the box height below the centre: a lean pivots there. */
-const FEET = { basket: 0.33, cage: 0.15, lantern: 0.29 };
-const footOf = (kind) => FEET[kind] ?? 0.6;
-
-/** A paint of one hue as hex, so the painters' own shading of it still works. */
-function paintedHex(hue, sat, light) {
-  const h = ((((hue % 360) + 360) % 360) / 60) % 6;
-  const c = (1 - Math.abs(2 * light - 1)) * sat;
-  const x = c * (1 - Math.abs((h % 2) - 1));
-  const m = light - c / 2;
-  const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h)];
-  return `#${[r, g, b].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('')}`;
-}
-
-/** The repainted copy of a thing: its own paints at a new hue, or a body repaint if the thing's
- *  painter takes no hue into its body (its clay, straw, brass or cloth comes out the same). */
-function repainted(prop, hue) {
-  const shown = { ...prop, hue, ...paintsFor(prop.kind, hue) };
-  if (shown.c1 === prop.c1 && shown.c2 === prop.c2 && shown.c3 === prop.c3) {
-    shown.c1 = paintedHex(hue, 0.58, 0.46);
-    shown.c2 = paintedHex(hue, 0.58, 0.3);
-  }
-  return shown;
-}
-
-/** The box a thing stands in, in scene pixels. */
-export function boxOf(prop) {
-  return { x: prop.x - prop.w / 2, y: prop.y - prop.h / 2, w: prop.w, h: prop.h };
-}
-
-/** Keeps a click box inside the plate, whatever a change did to the thing it holds. */
-function onPlate(box) {
-  const x = Math.min(Math.max(0, box.x), SCENE_W - 6);
-  const y = Math.min(Math.max(0, box.y), SCENE_H - 6);
-  return { x, y, w: Math.max(6, Math.min(SCENE_W, box.x + box.w) - x), h: Math.max(6, Math.min(SCENE_H, box.y + box.h) - y) };
-}
-
-const padded = (box, pad = PAD) => onPlate({ x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 });
-
-/** One maker per kind: the copy the second plate paints, and the box the reader must click. */
-const MAKERS = {
-  gone: (prop) => ({ shown: { ...prop }, box: padded(boxOf(prop)) }),
-
-  recolour: (prop, set, index) => ({ shown: repainted(prop, prop.hue + 145 + index * 19), box: padded(boxOf(prop)) }),
-
-  moved: (prop, set, index) => {
-    const want = 24 + (index % 3) * 6;
-    const right = SCENE_W - 2 - (prop.x + prop.w / 2);
-    const left = prop.x - prop.w / 2 - 2;
-    // No room to shift a thing clear of its old place: the sweep draws another kind instead.
-    if (right < want && left < want) return null;
-    const shown = { ...prop, x: prop.x + (right >= want ? want : -want) };
-    // The ring spans the path: from where the thing stood to where it stands now.
-    const x = Math.min(prop.x, shown.x) - prop.w / 2 - 2;
-    const box = { x, y: prop.y - prop.h / 2 - 2, w: prop.w + want + 4, h: prop.h + 4 };
-    return { shown, box };
-  },
-
-  resized: (prop, set, index) => {
-    const scale = prop.w < 66 ? 1.34 : 1.22;
-    // Grown about the foot, so a bigger thing still stands on its bench instead of sinking through it.
-    const y = prop.y - prop.h * (scale - 1) * footOf(prop.kind);
-    const w = prop.w * scale;
-    const h = prop.h * scale;
-    return { shown: { ...prop, scale, y }, box: padded({ x: prop.x - w / 2, y: y - h / 2, w, h }) };
-  },
-
-  leaned: (prop, set, index) => {
-    const angle = (index % 2 === 0 ? 1 : -1) * 0.26;
-    // A thing leans about its foot, so its top swings one way and its near corner the other: the box
-    // takes in both swings, which is what makes the tilt visible.
-    const swing = Math.sin(Math.abs(angle));
-    const foot = footOf(prop.kind);
-    const up = swing * prop.h * (0.5 + foot);
-    const down = swing * prop.h * Math.max(0, foot - 0.5);
-    const base = boxOf(prop);
-    const box = { x: base.x - (angle > 0 ? down : up), y: base.y, w: base.w + up + down, h: base.h };
-    return { shown: { ...prop, angle }, box: padded(box) };
-  },
-
-  swapped: (prop, set, index) => {
-    const others = set.bench.filter((kind) => kind !== prop.kind);
-    const kind = others[index % others.length] ?? prop.kind;
-    const hue = prop.hue + 35;
-    // The substitute takes the old thing's whole box and keeps its foot line, so a cage in a pot's
-    // place still stands on the bench, and the ring covers the change on both plates.
-    const y = prop.y + prop.h * (footOf(prop.kind) - footOf(kind));
-    return { shown: { ...prop, ...paintsFor(kind, hue), kind, hue, y, angle: 0, scale: 1 }, box: padded({ ...boxOf(prop), y: y - prop.h / 2 }) };
-  },
-};
-
-/** One change on one thing: its kind, the thing it changed, the plate's copy, the click box, and the
- *  mark the frame sets once the reader has found it. */
-function slipFor(type, prop, set, index) {
-  const made = MAKERS[type](prop, set, index);
-  return made ? { type, prop, shown: made.shown, box: onPlate(made.box), found: false } : null;
-}
-
-/** The kinds this sweep may draw for a thing, from the count already set: the sweep mixes the kinds,
- *  and a thing with no room for one change can still take the next in the ladder. No swap on a shelf. */
-function kindsFor(ladder, plain, prop, set, start) {
-  const list = prop.place === 'shelf' || !set.bench.some((kind) => kind !== prop.kind) ? plain : ladder;
-  return list.map((_, i) => list[(start + i) % list.length]);
-}
-
-/** How far apart two boxes lie: positive is clear, negative is how much they overlap. */
-function clearance(a, b) {
-  const dx = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
-  const dy = Math.max(b.y - (a.y + a.h), a.y - (b.y + b.h));
-  return Math.max(dx, dy);
-}
-
-/** The smallest gap a box has against every slip of the sweep but the one it replaces. */
-function crowding(box, slips, skip) {
-  let room = Infinity;
-  for (const slip of slips) if (slip !== skip) room = Math.min(room, clearance(box, slip.box));
-  return room;
-}
-
-/** One try at the count: a shuffled walk of the props, each slip kept clear of the ones already set. */
-function gather(props, ladder, plain, set, rng, count, gap) {
-  const slips = [];
-  for (const prop of shuffled(rng, props)) {
-    if (slips.length >= count) break;
-    for (const type of kindsFor(ladder, plain, prop, set, slips.length)) {
-      const slip = slipFor(type, prop, set, slips.length);
-      if (!slip || slips.some((other) => clearance(other.box, slip.box) < gap)) continue;
-      slips.push(slip);
-      break;
-    }
-  }
-  return slips;
-}
+// The slips a print run can make, and the hunt that asks you to catch them. A slip is always the same
+// object at the same spot, changed the way a second printing changes it: a tint off, a lid up, one
+// tooth fewer. Each has a weight, so the first print's slips are easy to catch and the last print's
+// are the kind you only see on a second look.
+import { SLOTS, slotCentre, slotReach } from './scene.js';
+import { mulberry32, shuffled } from './rng.js';
 
 /**
- * The last resort, so the count is always met: a walk of the things still free with the gap opened
- * wide enough to accept every change it meets. Six walks are tried and the one whose new slips stand
- * furthest apart is kept, so even a crowded plate keeps its final marks apart.
+ * For each object, the slips that suit it: the flags its painter reads, and how hard the change is
+ * to catch (1 plain, 2 needing a look, 3 needing a second look). The wording is the ledger's.
  */
-function fill(built, ladder, plain, set, rng, want, taken) {
-  let best = null;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const free = built.props.filter((prop) => !taken.some((slip) => slip.prop === prop));
-    const slips = taken.concat(gather(free, ladder, plain, set, rng, want - taken.length, -Infinity));
-    // Only a slip that is new to this walk tells the walks apart; the taken slips are the same in
-    // each, so counting those would flatten every walk to one fixed number.
-    let room = Infinity;
-    for (const slip of slips.slice(taken.length)) room = Math.min(room, crowding(slip.box, slips, slip));
-    if (!best || room > best.room) best = { slips, room };
-  }
-  // A crowded plate would otherwise take the first kind of the ladder over and over: the kinds the
-  // sweep has used least are handed out first, but only where a change keeps its box as clear as the
-  // old one was, so the reader still gets several kinds and no two marks crowd each other.
-  const used = new Map();
-  for (const slip of best.slips) used.set(slip.type, (used.get(slip.type) ?? 0) + 1);
-  for (const slip of best.slips) {
-    if (used.get(slip.type) < 2) continue;
-    for (const type of kindsFor(ladder, plain, slip.prop, set, 0)) {
-      if ((used.get(type) ?? 0) >= used.get(slip.type)) continue;
-      const swap = slipFor(type, slip.prop, set, 0);
-      if (!swap || crowding(swap.box, best.slips, slip) < crowding(slip.box, best.slips, slip)) continue;
-      used.set(slip.type, used.get(slip.type) - 1);
-      used.set(type, (used.get(type) ?? 0) + 1);
-      Object.assign(slip, swap);
-      break;
-    }
-  }
-  return best.slips;
-}
+export const SLIPS = {
+  jar: [
+    { id: 'tint', v: { hue: true }, weight: 1, note: 'the jar changed colour' },
+    { id: 'tall', v: { taller: true }, weight: 2, note: 'the jar grew taller' },
+    { id: 'emptied', v: { gone: true }, weight: 1, note: 'the jar left the shelf' },
+  ],
+  books: [
+    { id: 'spine', v: { hue: true }, weight: 2, note: 'the top book changed colour' },
+    { id: 'extra', v: { more: true }, weight: 2, note: 'a book was added' },
+    { id: 'swept', v: { gone: true }, weight: 1, note: 'the books were taken away' },
+  ],
+  window: [
+    { id: 'birds', v: { birds: 1 }, weight: 3, note: 'one bird left the sky' },
+    { id: 'flock', v: { birds: 3 }, weight: 2, note: 'a third bird crossed the sky' },
+    { id: 'moon', v: { moonless: true }, weight: 2, note: 'the moon went out' },
+  ],
+  lamp: [
+    { id: 'out', v: { dark: true }, weight: 1, note: 'the lamp went out' },
+    { id: 'hangs', v: { low: true }, weight: 3, note: 'the lamp hung lower' },
+  ],
+  globe: [
+    { id: 'sea', v: { hue: true }, weight: 2, note: 'the globe changed colour' },
+    { id: 'tilts', v: { lean: true }, weight: 3, note: 'the globe leaned further' },
+  ],
+  candle: [
+    { id: 'snuffed', v: { out: true }, weight: 1, note: 'the candle was snuffed' },
+    { id: 'taller', v: { tall: true }, weight: 2, note: 'the candle burned longer' },
+  ],
+  fern: [
+    { id: 'frond', v: { extra: true }, weight: 2, note: 'the fern put out two fronds' },
+    { id: 'pot', v: { hue: true }, weight: 2, note: 'the pot changed colour' },
+  ],
+  dividers: [{ id: 'open', v: { wide: true }, weight: 2, note: 'the dividers opened wider' }],
+  chart: [
+    { id: 'route', v: { noroute: true }, weight: 2, note: 'the route was left off the chart' },
+    { id: 'stamp', v: { stamp: true }, weight: 3, note: 'the chart was stamped' },
+  ],
+  chest: [
+    { id: 'lid', v: { open: true }, weight: 2, note: 'the chest lid lifted' },
+    { id: 'brass', v: { brass: true }, weight: 3, note: 'the chest bands turned brass' },
+  ],
+  clock: [{ id: 'hour', v: { late: true }, weight: 3, note: 'the clock struck another hour' }],
+  moth: [
+    { id: 'wing', v: { hue: true }, weight: 2, note: 'the moth changed colour' },
+    { id: 'turned', v: { turned: true }, weight: 3, note: 'the moth was pinned head down' },
+  ],
+  bottle: [
+    { id: 'glass', v: { hue: true }, weight: 2, note: 'the bottle changed colour' },
+    { id: 'drained', v: { low: true }, weight: 2, note: 'the bottle drained low' },
+  ],
+  mug: [
+    { id: 'tin', v: { hue: true }, weight: 1, note: 'the mug changed colour' },
+    { id: 'turned', v: { flip: true }, weight: 3, note: 'the mug turned its handle' },
+  ],
+  scroll: [{ id: 'ties', v: { more: true }, weight: 2, note: 'the rolled chart took a third tie' }],
+  gear: [{ id: 'teeth', v: { more: true }, weight: 2, note: 'the gear gained two teeth' }],
+  bell: [
+    { id: 'small', v: { small: true }, weight: 2, note: 'the bell shrank a size' },
+    { id: 'brass', v: { hue: true }, weight: 1, note: 'the bell lost its brass' },
+  ],
+  cat: [
+    { id: 'tail', v: { tail: true }, weight: 2, note: 'the cat flicked its tail out' },
+    { id: 'coat', v: { hue: true }, weight: 2, note: 'the cat changed colour' },
+    { id: 'head', v: { headup: true }, weight: 3, note: 'the cat lifted its head' },
+  ],
+};
+
+/** The three prints, in play order, with the clock the whole hunt gets. */
+export const PRINTS_IN_PLAY = [
+  { print: 0, count: 6, aim: 1, name: 'SEVEN IN THE MORNING' },
+  { print: 1, count: 7, aim: 2, name: 'ONE IN THE AFTERNOON' },
+  { print: 2, count: 8, aim: 3, name: 'EIGHT IN THE EVENING' },
+];
+
+export const CLOCK_SECONDS = 112;
+export const MISS_PENALTY = 3;
+export const HINT_COST = 5;
+export const HINTS = 3;
 
 /**
- * Makes the second plate: `count` things changed, no two of them the same thing, none so close to
- * another that a click could be meant for both. The gap starts wide and narrows only when the
- * bench is too crowded to fill the count at that spacing.
+ * One hunt from a seed: three prints, and for each the slips the second printing made, each tied to
+ * the slot whose object it altered. The same seed gives the same slips in the same places.
  */
-export function makePass(built, set, rng, count) {
-  const want = Math.max(0, Math.floor(count));
-  const ladder = shuffled(rng, LADDER);
-  const plain = ladder.filter((type) => type !== 'swapped');
-  let slips = [];
-  for (const gap of [26, 18, 12, 7, 3, 0]) {
-    slips = gather(built.props, ladder, plain, set, rng, want, gap);
-    if (slips.length >= want) break;
+export function buildHunt(seed) {
+  const rng = mulberry32(seed);
+  const prints = [];
+  const used = new Set();
+  for (const plan of PRINTS_IN_PLAY) {
+    // A print picks its slots without repeating one an earlier print used, so every plate is a fresh
+    // sweep of the attic rather than the same objects again.
+    const free = SLOTS.map((slot, index) => ({ slot, index })).filter((entry) => !used.has(entry.index));
+    const order = shuffled(rng, free);
+    const slips = [];
+    for (const entry of order) {
+      if (slips.length >= plan.count) break;
+      const options = (SLIPS[entry.slot.kind] || []).filter((slip) => slip.weight <= plan.aim + (plan.aim > 1 ? 1 : 0));
+      if (options.length === 0) continue;
+      const slip = options[Math.floor(rng() * options.length)];
+      const centre = slotCentre(entry.slot);
+      slips.push({
+        slot: entry.index,
+        kind: entry.slot.kind,
+        slip: slip.id,
+        variant: slip.v,
+        note: slip.note,
+        x: centre.x,
+        y: centre.y,
+        r: slotReach(entry.slot),
+        found: false,
+      });
+      used.add(entry.index);
+    }
+    prints.push({ print: plan.print, name: plan.name, slips });
   }
-  if (slips.length < want) slips = fill(built, ladder, plain, set, rng, want, slips);
-  return { byProp: new Map(slips.map((slip) => [slip.prop, slip])), extra: [], slips };
+  return { seed, prints };
 }
 
-/** The slip a click in scene pixels lands on, or null. The smallest box wins, so a small thing in
- *  front of a larger one can always be clicked on its own. */
-export function slipAt(plate, x, y) {
-  let best = null;
-  for (const slip of plate.slips) {
-    if (slip.found) continue;
-    const box = slip.box;
-    if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
-    if (!best || box.w * box.h < best.box.w * best.box.h) best = slip;
+/** How many slips the whole hunt holds, and how many are still to catch on the print at `index`. */
+export function tally(hunt, index) {
+  let total = 0;
+  let left = 0;
+  let foundHere = 0;
+  for (let p = 0; p < hunt.prints.length; p += 1) {
+    for (const slip of hunt.prints[p].slips) {
+      total += 1;
+      if (!slip.found) left += 1;
+      else if (p === index) foundHere += 1;
+    }
   }
-  return best;
+  const here = hunt.prints[index] ? hunt.prints[index].slips.length : 0;
+  return { total, left, foundHere, here, leftHere: here - foundHere };
 }
 
-/** The unfound slip nearest a point, so a hint always lands somewhere useful. */
-export function nearestUnfound(plate, x, y) {
+/** The slips of one print as a Map from slot index to the flags its painter should read. */
+export function slipsBySlot(print) {
+  const map = new Map();
+  for (const slip of print.slips) map.set(slip.slot, slip.variant);
+  return map;
+}
+
+/** The nearest slip to a point on the plate, found or not, or null when the click hit nothing. */
+export function slipAt(print, x, y) {
   let best = null;
-  let bestDist = Infinity;
-  for (const slip of plate.slips) {
-    if (slip.found) continue;
-    const dx = slip.box.x + slip.box.w / 2 - x;
-    const dy = slip.box.y + slip.box.h / 2 - y;
-    if (dx * dx + dy * dy < bestDist) {
-      bestDist = dx * dx + dy * dy;
+  let bestDistance = Infinity;
+  for (const slip of print.slips) {
+    const d = Math.hypot(x - slip.x, y - slip.y);
+    if (d <= slip.r && d < bestDistance) {
       best = slip;
+      bestDistance = d;
     }
   }
   return best;
+}
+
+/** The first slip not yet found on this print, for a hint to sweep toward. */
+export function nextSlipless(print) {
+  for (const slip of print.slips) if (!slip.found) return slip;
+  return null;
 }

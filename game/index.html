@@ -1,21 +1,18 @@
 <!doctype html>
-<!-- The Twin Glasshouse: one 1024x640 canvas, scaled to the window; all art and sound are generated. -->
+<!-- Twice the Attic: one 1024x640 stage, two prints of the same attic, every pixel drawn on the canvas. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Twin Glasshouse</title>
+<title>Twice the Attic</title>
 <style>
-  html, body { height: 100%; margin: 0; background: #241f18; }
-  /* The stage is always 1024x640 and is scaled as a whole, so the board never reflows. */
+  html, body { height: 100%; margin: 0; background: #0d1418; }
   body { overflow: hidden; display: grid; place-items: center; }
+  /* The stage never reflows: it is one fixed 1024x640 board, scaled whole to the window. */
   #stage { position: relative; width: 1024px; height: 640px; transform-origin: center center; }
-  #board {
-    display: block; width: 1024px; height: 640px;
-    border-radius: 12px; box-shadow: 0 26px 70px rgba(0, 0, 0, .55);
-  }
-  /* Readable to a screen reader, invisible on the board. */
-  .sr-only {
+  #board { display: block; width: 1024px; height: 640px; cursor: crosshair; touch-action: none; }
+  /* Only a screen reader meets this: the running commentary lives on the board itself. */
+  #live {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
     white-space: nowrap; border: 0;
@@ -25,26 +22,10 @@
 <body>
 <div id="stage">
   <canvas id="board" width="1024" height="640" role="img"
-    aria-label="The Twin Glasshouse: two photographs of one glasshouse bench, ten minutes apart. Spot the differences."></canvas>
-  <p id="live" class="sr-only" aria-live="polite"></p>
+    aria-label="Twice the Attic: a mapmaker's attic printed twice. Find the differences between the two prints."></canvas>
+  <p id="live" aria-live="polite"></p>
 </div>
-<noscript>The Twin Glasshouse needs JavaScript: the whole bench is drawn on a canvas.</noscript>
-
-<script>
-  // Fit the fixed-size stage to whatever window we get; called once and on every resize.
-  (function () {
-    var stage = document.getElementById('stage');
-    function fit() {
-      var pad = 28;
-      var scale = Math.min((window.innerWidth - pad) / 1024, (window.innerHeight - pad) / 640);
-      scale = Math.max(0.35, Math.min(scale, 1.35));
-      stage.style.transform = 'scale(' + scale + ')';
-    }
-    window.addEventListener('resize', fit);
-    fit();
-  })();
-</script>
-
+<noscript>Twice the Attic draws with JavaScript: the whole attic is canvas work, no pictures are loaded.</noscript>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
