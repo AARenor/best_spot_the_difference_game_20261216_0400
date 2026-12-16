@@ -1,15 +1,15 @@
-// The game: state, the air clock, input, and the three staged frames. The reef is built from a
-// seed, so `?shot=start|play|end&seed=N` always reproduces the same board.
+// The game: the three sweeps, the glasshouse clock, the pointer and the keys, and the three staged
+// frames behind ?shot=start|play|end. The bench is built from a seed and the frame is drawn once per
+// change, so a query and a seed always give the same photograph of the same game.
 
 import { makeRng, seedFrom } from './rng.js';
-import { SITES, KINDS, TOTAL_SLIPS, siteKinds } from './sites.js';
-import { buildScene, paintScene, SCENE_W, SCENE_H } from './painter.js';
-import { makePass, findSlipAt } from './puzzle.js';
+import { SETS, TOTAL_CHANGES, setFor } from './sets.js';
+import { buildScene, paintScene, SCENE_W, SCENE_H } from './scene.js';
+import { makePass, slipAt, nearestUnfound } from './puzzle.js';
 import {
-  drawBoard, panelPoint, slipPhrase, BOARD_W, BOARD_H,
-  PLATE_AX, PLATE_BX, PLATE_Y, PLATE_W, PLATE_H,
+  drawBoard, scenePoint, BOARD_W, BOARD_H, PLATE_AX, PLATE_BX, PLATE_Y, PLATE_W, PLATE_H, PLATE_SCALE,
 } from './frame.js';
-import { cue, unlockAudio } from './audio.js';
+import { foundCue, missCue, hintCue, clearCue, tickCue, overCue, unlockAudio, setMuted, isMuted } from './audio.js';
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
 const SEED = Math.max(1, Math.floor(Number(params.get('seed') ?? 1)) || 1);
@@ -30,30 +30,33 @@ function makePlateCanvas() {
 
 const app = {
   seed: SEED,
-  siteIndex: 0,
-  site: SITES[0],
-  phase: 'ready',
-  clock: 0,
-  timeLeft: SITES[0].air,
-  airMax: SITES[0].air,
+  setIndex: 0,
+  set: SETS[0],
+  phase: 'title',
+  timeLeft: SETS[0].seconds,
+  maxTime: SETS[0].seconds,
   slips: [],
-  scene: null,
+  plate: null,
   plates: [makePlateCanvas(), makePlateCanvas()],
-  panels: [{ x: PLATE_AX, y: PLATE_Y }, { x: PLATE_BX, y: PLATE_Y }],
-  log: [],
+  foundCount: 0,
+  remaining: SETS[0].changes,
+  score: 0,
+  streak: 0,
+  multiplier: 1,
+  hints: 3,
   hint: null,
   miss: null,
-  pings: 2,
-  score: 0,
-  misses: 0,
-  streak: 0,
-  heldB: false,
+  toast: null,
   card: null,
-  banner: null,
-  frozen: false,
-  foundCount: 0,
-  remaining: SITES[0].slips,
+  hoverPlate: null,
+  lens: { on: false, x: SCENE_W / 2, y: SCENE_H / 2, plate: 0 },
+  paused: false,
+  totalSeconds: 0,
 };
+
+function say(message) {
+  if (live) live.textContent = message;
+}
 
 function recount() {
   let n = 0;
@@ -62,331 +65,314 @@ function recount() {
   app.remaining = app.slips.length - n;
 }
 
-function say(message) {
-  if (live) live.textContent = message;
-}
+// ------------------------------------------------------------------ building one sweep
 
-// ---------------------------------------------------------------- building a site
+function buildSweep(index) {
+  const set = setFor(index);
+  app.setIndex = index;
+  app.set = set;
+  const rng = makeRng(seedFrom(SEED, set.numeral, set.name));
+  const built = buildScene(set, rng);
+  const pass = makePass(built, set, rng, set.changes);
 
-function setSite(index) {
-  const site = SITES[index];
-  const rng = makeRng(seedFrom(SEED, site.numeral, site.name));
-  const scene = buildScene(site, rng);
-  const pass = makePass(scene, site, rng);
+  paintScene(app.plates[0].getContext('2d'), built, { byProp: new Map(), extra: [], slips: [] });
+  paintScene(app.plates[1].getContext('2d'), built, pass);
 
-  paintScene(app.plates[0].getContext('2d'), scene, pass.before, { depthBand: site.depth >= 12 ? 'deep' : 'shelf' });
-  paintScene(app.plates[1].getContext('2d'), scene, pass.after, { depthBand: site.depth >= 12 ? 'deep' : 'shelf' });
-
-  app.siteIndex = index;
-  app.site = site;
-  app.scene = scene;
   app.slips = pass.slips;
-  app.timeLeft = site.air;
-  app.airMax = site.air;
-  app.pings = 2;
+  app.plate = pass;
+  app.timeLeft = set.seconds;
+  app.maxTime = set.seconds;
   app.hint = null;
   app.miss = null;
-  app.card = null;
-  app.banner = null;
-  app.heldB = false;
-  app.log = [];
-  app.misses = 0;
   app.streak = 0;
-  app.phase = 'ready';
+  app.multiplier = 1;
   recount();
-  say(`${site.roman}, ${site.name}, ${site.depth} metres. ${site.slips} slips. ${site.air} seconds of air.`);
 }
 
-// ---------------------------------------------------------------- marking
-
-function addLog(slip) {
-  const points = app.site.points;
-  app.log.push({
-    n: app.log.length + 1,
-    kind: slip.kind,
-    text: slipPhrase(slip),
-    points,
-  });
-  app.score += points + app.streak * 6;
+function titleCard() {
+  return {
+    title: 'THE TWIN GLASSHOUSE',
+    lines: [
+      'Two photographs of one bench, ten minutes apart. Mark what changed.',
+      `${SETS[0].changes} slips on the potting bench, then ${SETS[1].changes}, then ${SETS[2].changes} on the orchid table.`,
+      'A wrong click costs five seconds. A hint costs eight.',
+      'Arrows move the lens, Enter marks, Tab swaps plate, H hint, N next.',
+      `${TOTAL_CHANGES} slips in all — the run is a win once every bench is swept.`,
+    ],
+    foot: 'Click or press Enter to start sweep one',
+  };
 }
 
-function markSlip(slip) {
+function startRun() {
+  app.score = 0;
+  app.totalSeconds = 0;
+  app.hints = 3;
+  app.phase = 'hunt';
+  app.card = null;
+  app.toast = null;
+  buildSweep(0);
+  say(`Sweep one, ${app.set.name}. ${app.slips.length} slips to find.`);
+}
+
+function nextSweep() {
+  const next = app.setIndex + 1;
+  if (next >= SETS.length) {
+    finishRun();
+    return;
+  }
+  buildSweep(next);
+  app.phase = 'hunt';
+  app.card = null;
+  say(`Sweep ${app.set.numeral}, ${app.set.name}. ${app.slips.length} slips to find.`);
+}
+
+function finishRun() {
+  app.phase = 'over';
+  app.card = {
+    title: 'All three benches swept',
+    lines: [
+      `Score ${app.score} across ${SETS.length} sweeps`,
+      `Every slip on ${TOTAL_CHANGES} in all, in ${Math.round(app.totalSeconds)} s on the clock`,
+      `Each sweep hid more, and the last hid ${SETS[SETS.length - 1].changes}.`,
+    ],
+    foot: 'Press R to sweep them again',
+  };
+  overCue();
+  say('Run complete.');
+}
+
+// ------------------------------------------------------------------ finding a slip
+
+function toast(text) {
+  app.toast = { text, life: 2.2 };
+}
+
+function markFound(slip) {
   slip.found = true;
   app.streak += 1;
-  addLog(slip);
+  app.multiplier = Math.min(4, 1 + Math.floor(app.streak / 3));
+  const gain = 100 * app.multiplier;
+  app.score += gain;
   recount();
-  cue('found');
-  if (app.remaining === 0) clearSite();
-}
-
-function clearSite() {
-  const site = app.site;
-  const next = SITES[app.siteIndex + 1];
-  const last = app.siteIndex === SITES.length - 1;
-  const row = siteKinds(site)
-    .map((key) => `${KINDS[key].word} ${app.slips.filter((slip) => slip.kind === key).length}`)
-    .join(' \u00b7 ');
-  app.phase = last ? 'done' : 'cleared';
-  if (last) {
-    app.card = {
-      title: 'SURVEY COMPLETE',
-      lines: [
-        `three sites swept \u00b7 ${TOTAL_SLIPS} slips marked \u00b7 ${app.misses} miss${app.misses === 1 ? '' : 'es'}`,
-        `score ${Math.round(app.score)} \u00b7 air to spare ${Math.max(0, Math.ceil(app.timeLeft))} s on the last sweep`,
-        `${app.streak} finds without a miss \u00b7 every drift in the log`,
-      ],
-      foot: 'press R to run the survey again',
-      badge: `${Math.round(app.score)} PTS`,
-      allowNext: false,
-    };
-    cue('clear');
-    say(`Survey complete. ${TOTAL_SLIPS} slips marked. Press R to run the survey again.`);
-  } else {
-    app.card = {
-      title: 'SITE CLEARED',
-      lines: [
-        `${site.name} \u00b7 ${site.depth} m \u00b7 all ${site.slips} slips marked`,
-        `${row} \u00b7 ${Math.round(app.score)} points banked`,
-        `air to spare ${Math.max(0, Math.ceil(app.timeLeft))} s \u00b7 ${app.misses} miss${app.misses === 1 ? '' : 'es'} this site`,
-      ],
-      foot: `press N to descend to ${next.roman} \u2014 ${next.name} \u00b7 ${next.depth} m`,
-      badge: `${Math.round(app.score)} PTS`,
-      allowNext: true,
-    };
-    cue('clear');
-    say(`${site.name} cleared. ${next.name} is below. Press N to descend.`);
+  foundCue(app.streak);
+  toast(`Slip ${app.slips.indexOf(slip) + 1} marked · +${gain}${app.multiplier > 1 ? ` ×${app.multiplier}` : ''}`);
+  if (app.remaining === 0) {
+    clearCue();
+    if (app.setIndex + 1 >= SETS.length) {
+      finishRun();
+    } else {
+      app.phase = 'swept';
+      toast(`All ${app.slips.length} marked — press N for the ${setFor(app.setIndex + 1).name}`);
+      say(`Sweep ${app.set.numeral} complete. Score ${app.score}.`);
+    }
   }
 }
 
-function runOut() {
-  app.phase = 'out';
-  app.card = {
-    title: 'OUT OF AIR',
-    lines: [
-      `${app.foundCount} of ${app.slips.length} slips marked at ${app.site.name}`,
-      `${app.slips.length - app.foundCount} still adrift \u00b7 ${Math.round(app.score)} points banked`,
-      'a sweep is only worth the air you spend on it',
-    ],
-    foot: 'press R to run the survey again',
-    badge: 'SURFACE',
-    allowNext: false,
-  };
-  cue('down');
-  say('Out of air. Press R to run the survey again.');
-}
-
-function missAt(panel, x, y) {
-  app.timeLeft -= 3;
-  app.misses += 1;
-  app.streak = 0;
-  app.miss = { panel, x, y, life: 0.9 };
-  cue('miss');
-  if (app.timeLeft <= 0) {
-    app.timeLeft = 0;
-    runOut();
-  }
-}
-
-function beginDive() {
-  if (app.phase !== 'ready') return;
-  app.phase = 'dive';
-  say('Sweep running. Mark what drifted between the two photographs.');
-}
-
-function onPlate(panel, x, y) {
-  if (x < 0 || y < 0 || x > PLATE_W || y > PLATE_H) return;
-  if (app.phase === 'cleared' || app.phase === 'done' || app.phase === 'out') return;
-  beginDive();
-  const hit = findSlipAt(app.slips, x, y);
-  if (hit && !hit.found) {
-    markSlip(hit);
-  } else if (!hit) {
-    missAt(panel, x, y);
-  }
-}
-
-// ---------------------------------------------------------------- sonar
-
-const BANDS = ['high in the frame', 'mid-water', 'low on the sand'];
-const SIDES = ['at the left', 'in the centre', 'at the right'];
-
-function describe(slip) {
-  const band = BANDS[Math.min(2, Math.floor((slip.y / PLATE_H) * 3))];
-  const side = SIDES[Math.min(2, Math.floor((slip.x / PLATE_W) * 3))];
-  return `${band}, ${side}`;
-}
-
-function ping() {
-  beginDive();
-  if (app.phase !== 'dive') return;
-  if (app.pings <= 0) {
-    say('The sonar tank is empty for this site.');
+function tryMark(boardX, boardY, plateIndex) {
+  if (app.phase !== 'hunt') return;
+  const plateX = plateIndex === 0 ? PLATE_AX : PLATE_BX;
+  const scene = scenePoint(boardX, boardY, plateX);
+  if (!scene) return;
+  const slip = slipAt(app.plate, scene.x, scene.y);
+  if (slip) {
+    markFound(slip);
     return;
   }
-  const open = app.slips.filter((slip) => !slip.found);
-  if (open.length === 0) return;
-  app.pings -= 1;
-  app.timeLeft -= 6;
-  const rng = makeRng(seedFrom(SEED, app.site.numeral, app.pings, open.length, Math.round(app.clock * 7)));
-  const chosen = rng.pick(open);
-  app.hint = { slip: chosen.id, life: 4, words: describe(chosen) };
-  cue('ping');
-  say(`Sonar: one slip ${app.hint.words}.`);
+  app.streak = 0;
+  app.multiplier = 1;
+  app.timeLeft = Math.max(0, app.timeLeft - 5);
+  app.miss = { x: scene.x, y: scene.y, plate: plateIndex, life: 0.9 };
+  missCue();
+  toast('No slip there · 5 s off the clock');
+  say('No slip there.');
+}
+
+function spendHint() {
+  if (app.phase !== 'hunt' || app.hints <= 0) return;
+  const near = nearestUnfound(app.plate, app.lens.x, app.lens.y);
+  if (!near) return;
+  app.hints -= 1;
+  app.timeLeft = Math.max(1, app.timeLeft - 8);
+  app.hint = { slip: near, life: 2.6 };
+  app.score = Math.max(0, app.score - 40);
+  hintCue();
+  toast('A hint · 8 s off the clock');
+}
+
+// ------------------------------------------------------------------ the clock
+
+function advance(seconds) {
+  if (app.phase !== 'hunt') return;
+  app.timeLeft -= seconds;
+  app.totalSeconds += seconds;
+
+  const before = Math.ceil(app.timeLeft + seconds);
+  if (app.timeLeft <= 10 && before !== Math.ceil(app.timeLeft) && app.timeLeft > 0) tickCue();
+
   if (app.timeLeft <= 0) {
     app.timeLeft = 0;
-    runOut();
+    app.phase = 'over';
+    app.card = {
+      title: 'The light has gone',
+      lines: [
+        `${app.foundCount} of ${app.slips.length} slips marked on ${app.set.name}`,
+        `Score ${app.score} over ${SETS.length} sweeps`,
+        'The clock runs to the minute; the last slips are always the costly ones.',
+      ],
+      foot: 'Press R to sweep again',
+    };
+    overCue();
+    say('Out of time.');
   }
 }
 
-// ---------------------------------------------------------------- input
+// ------------------------------------------------------------------ input
 
-function toBoard(ev) {
-  const rect = canvas.getBoundingClientRect();
+function boardPoint(event) {
+  const box = canvas.getBoundingClientRect();
   return {
-    x: ((ev.clientX - rect.left) / rect.width) * BOARD_W,
-    y: ((ev.clientY - rect.top) / rect.height) * BOARD_H,
+    x: ((event.clientX - box.left) / box.width) * BOARD_W,
+    y: ((event.clientY - box.top) / box.height) * BOARD_H,
   };
 }
 
-function handlePoint(bx, by) {
+function plateUnder(point) {
+  const inBands = point.y >= PLATE_Y && point.y <= PLATE_Y + PLATE_H;
+  if (!inBands) return null;
+  if (point.x >= PLATE_AX && point.x <= PLATE_AX + PLATE_W) return 0;
+  if (point.x >= PLATE_BX && point.x <= PLATE_BX + PLATE_W) return 1;
+  return null;
+}
+
+canvas.addEventListener('mousemove', (event) => {
+  const point = boardPoint(event);
+  app.hoverPlate = plateUnder(point);
+  const plateIndex = app.hoverPlate;
+  if (plateIndex !== null) {
+    const plateX = plateIndex === 0 ? PLATE_AX : PLATE_BX;
+    const scene = scenePoint(point.x, point.y, plateX);
+    if (scene) {
+      app.lens.x = scene.x;
+      app.lens.y = scene.y;
+      app.lens.plate = plateIndex;
+    }
+  }
+  canvas.style.cursor = app.hoverPlate === null ? 'default' : 'crosshair';
+});
+
+canvas.addEventListener('click', (event) => {
   unlockAudio();
-  if (app.phase === 'done' || app.phase === 'out') return;
-  if (app.card && app.card.allowNext && by > 452 && app.siteIndex < SITES.length - 1) {
-    descend();
+  const point = boardPoint(event);
+  const plateIndex = plateUnder(point);
+  if (plateIndex === null) {
+    if (app.phase === 'title') startRun();
+    else if (app.phase === 'swept') nextSweep();
+    else if (app.phase === 'over') { app.phase = 'title'; app.card = titleCard(); }
     return;
   }
-  const local = panelPoint(bx, by);
-  if (local) {
-    onPlate(local.panel, local.x, local.y);
+  app.lens.on = false;
+  tryMark(point.x, point.y, plateIndex);
+});
+
+globalThis.addEventListener('keydown', (event) => {
+  unlockAudio();
+  const key = event.key.toLowerCase();
+  if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
+    event.preventDefault();
+    app.lens.on = true;
+    const step = event.shiftKey ? 2 : 7;
+    if (key === 'arrowleft') app.lens.x = Math.max(4, app.lens.x - step);
+    if (key === 'arrowright') app.lens.x = Math.min(SCENE_W - 4, app.lens.x + step);
+    if (key === 'arrowup') app.lens.y = Math.max(4, app.lens.y - step);
+    if (key === 'arrowdown') app.lens.y = Math.min(SCENE_H - 4, app.lens.y + step);
     return;
   }
-  beginDive();
-}
-
-function descend() {
-  if (app.siteIndex >= SITES.length - 1) return;
-  if (app.phase !== 'cleared') return;
-  setSite(app.siteIndex + 1);
-  app.phase = 'dive';
-  cue('down');
-}
-
-function restart() {
-  app.score = 0;
-  app.misses = 0;
-  app.streak = 0;
-  setSite(0);
-}
-
-canvas.addEventListener('pointerdown', (ev) => {
-  ev.preventDefault();
-  const p = toBoard(ev);
-  handlePoint(p.x, p.y);
-});
-canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
-
-globalThis.addEventListener('keydown', (ev) => {
-  const key = ev.key.toLowerCase();
-  if (key === 'h') {
-    unlockAudio();
-    ping();
-  } else if (key === 'b') {
-    app.heldB = true;
-  } else if (key === 'n') {
-    descend();
-  } else if (key === 'r') {
-    restart();
-  } else if (key === ' ') {
-    ev.preventDefault();
-    beginDive();
+  if (key === 'enter' || key === ' ') {
+    event.preventDefault();
+    if (app.phase === 'title') startRun();
+    else if (app.phase === 'swept') nextSweep();
+    else if (app.phase === 'over') { app.phase = 'title'; app.card = titleCard(); }
+    else if (app.phase === 'hunt') {
+      const plateX = app.lens.plate === 0 ? PLATE_AX : PLATE_BX;
+      tryMark(plateX + app.lens.x * PLATE_SCALE, PLATE_Y + app.lens.y * PLATE_SCALE, app.lens.plate);
+    }
+    return;
   }
-});
-
-globalThis.addEventListener('keyup', (ev) => {
-  if (ev.key.toLowerCase() === 'b') app.heldB = false;
-});
-globalThis.addEventListener('blur', () => {
-  app.heldB = false;
-});
-
-// ---------------------------------------------------------------- the loop
-
-let last = 0;
-function tick(now) {
-  const dt = last === 0 ? 0 : Math.min(0.06, (now - last) / 1000);
-  last = now;
-  if (!app.frozen) {
-    app.clock += dt;
-    if (app.phase === 'dive') {
-      app.timeLeft -= dt;
-      if (app.timeLeft <= 0) {
-        app.timeLeft = 0;
-        runOut();
-      }
-    }
-    if (app.hint && app.hint.life > 0) {
-      app.hint.life -= dt;
-      if (app.hint.life <= 0) app.hint = null;
-    }
-    if (app.miss && app.miss.life > 0) {
-      app.miss.life -= dt;
-      if (app.miss.life <= 0) app.miss = null;
-    }
+  if (key === 'tab') {
+    event.preventDefault();
+    app.lens.on = true;
+    app.lens.plate = app.lens.plate === 0 ? 1 : 0;
+    return;
   }
+  if (key === 'h') spendHint();
+  if (key === 'n' && app.phase === 'swept') nextSweep();
+  if (key === 'm') setMuted(!isMuted());
+  if (key === 'p') app.paused = !app.paused;
+  if (key === 'r') startRun();
+});
+
+// ------------------------------------------------------------------ staged frames
+
+function shootStart() {
+  buildSweep(0);
+  app.phase = 'title';
+  app.card = titleCard();
+}
+
+/** Four finds into sweep two: rings on both plates, three ledger slots still empty, a hint showing. */
+function shootPlay() {
+  startRun();
+  buildSweep(1);
+  app.phase = 'hunt';
+  app.hints = 2;
+  app.streak = 4;
+  app.multiplier = 2;
+  app.score = 520;
+  for (const slip of app.slips.slice(0, 4)) slip.found = true;
+  recount();
+  app.timeLeft = app.set.seconds - 41;
+  app.hint = { slip: app.slips[4], life: 1.8 };
+  app.toast = { text: 'Slip 4 marked · +100 ×2', life: 2.2 };
+}
+
+/** Sweep two cleared: every slot filled, the counter at zero, the next sweep named. */
+function shootEnd() {
+  buildSweep(1);
+  app.phase = 'swept';
+  for (const slip of app.slips) slip.found = true;
+  recount();
+  app.score = 1480;
+  app.streak = 8;
+  app.multiplier = 3;
+  app.hints = 1;
+  app.timeLeft = app.set.seconds - 58;
+  app.toast = { text: `All ${app.slips.length} marked — press N for the ${setFor(2).name}`, life: 2.4 };
+}
+
+if (SHOT && SETS) {
+  if (SHOT === 'start') shootStart();
+  else if (SHOT === 'play') shootPlay();
+  else if (SHOT === 'end') shootEnd();
+  else shootStart();
   drawBoard(ctx, app);
-  globalThis.requestAnimationFrame(tick);
-}
+} else {
+  // The live game: a clock that ticks, then a frame drawn once a change or a fifth of a second.
+  buildSweep(0);
+  app.phase = 'title';
+  app.card = titleCard();
 
-// ---------------------------------------------------------------- staged frames
-
-function stage(kind) {
-  if (kind === 'start') {
-    setSite(0);
-    app.active = true;
-    app.clock = 1.4;
-    app.phase = 'ready';
-    app.timeLeft = app.airMax;
-    say('Sweep 01 and sweep 02 are in. Press H for a sonar ping, then mark what drifted.');
-  } else if (kind === 'play') {
-    app.frozen = true;
-    setSite(0);
-    app.active = true;
-    app.phase = 'dive';
-    app.clock = 8.6;
-    for (const slip of app.slips.slice(0, 3)) {
-      slip.found = true;
-      app.streak += 1;
-      addLog(slip);
+  let last = performance.now();
+  const loop = (now) => {
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    if (!app.paused) {
+      advance(dt);
+      if (app.hint && app.hint.life > 0) app.hint.life -= dt;
+      if (app.miss && app.miss.life > 0) app.miss.life -= dt;
+      if (app.toast && app.toast.life > 0) app.toast.life -= dt;
     }
-    recount();
-    app.timeLeft = 12.6;
-    const openSlip = app.slips.find((slip) => !slip.found);
-    if (openSlip) app.hint = { slip: openSlip.id, life: 2.9, words: describe(openSlip) };
-    app.miss = { panel: 1, x: 352, y: 246, life: 0.3 };
-    app.misses = 1;
-    say('Three slips marked, three to find.');
-  } else if (kind === 'end') {
-    setSite(SITES.length - 1);
-    app.clock = 22.4;
-    app.phase = 'dive';
-    app.misses = 2;
-    for (const slip of app.slips) {
-      slip.found = true;
-      app.streak += 1;
-      addLog(slip);
-    }
-    recount();
-    app.timeLeft = 9.4;
-    clearSite();
-    app.frozen = true;
-  } else {
-    setSite(0);
-    app.active = true;
-  }
+    drawBoard(ctx, app);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
 }
-
-window.__sweep = app;
-
-stage(SHOT ?? 'fresh');
-recount();
-globalThis.requestAnimationFrame(tick);

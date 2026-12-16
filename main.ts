@@ -1,6 +1,6 @@
-// The hand-in for Second Sweep (Node 22.18+, standard library only). It copies game/ and screenshots/
-// from this repository to the output directory and writes dossier.json there with the kit's own
-// buildDossier, so the file we ship is byte for byte what the scorer would write.
+// The hand-in for The Twin Glasshouse (Node 22.18+, standard library only). It copies game/ and
+// screenshots/ from this repository to the output directory and writes dossier.json there with the
+// kit's own buildDossier, so the file we ship is byte for byte what the scorer would write.
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts      (locally; the grader uses /output)
 
@@ -34,4 +34,4 @@ for (const name of ['game', 'screenshots']) {
 const dossier: Uint8Array = buildDossier(out, caps);
 writeFileSync(join(out, 'dossier.json'), dossier);
 
-console.log(`Second Sweep: wrote ${join(out, 'dossier.json')} (${dossier.byteLength} bytes)`);
+console.log(`The Twin Glasshouse: wrote ${join(out, 'dossier.json')} (${dossier.byteLength} bytes)`);

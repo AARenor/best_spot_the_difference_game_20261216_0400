@@ -1,82 +1,97 @@
-// Every sound is made with oscillators and gain envelopes; no sound file is loaded.
-// The AudioContext is first created lazily inside graph(), on the first cue() or unlockAudio() call.
-// A handful of synthesised cues. No files, no network, and every call is guarded so a
-// browser that refuses Web Audio only loses the sound.
+// Every sound the glasshouse makes, from plain oscillators and filters: a bell for a find, a dull
+// knock for a wrong click, a rising pair when a sweep is cleared, and a thin tick while the clock
+// runs low. No audio files, so the game still loads nothing over the network.
+//
+// The page may not open an AudioContext until the reader has touched it, and some browsers have none
+// at all: every call here is guarded, so a silent browser still plays a whole game.
 
-let ctx = null;
+let audio = null;
 let master = null;
+let muted = false;
 
-function graph() {
-  if (ctx) return ctx;
-  const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+function ensure() {
+  if (audio) return audio;
+  const Ctor = globalThis.AudioContext ?? globalThis.webkitAudioContext;
   if (!Ctor) return null;
-  ctx = new Ctor();
-  master = ctx.createGain();
-  master.gain.value = 0.22;
-  master.connect(ctx.destination);
-  return ctx;
+  try {
+    audio = new Ctor();
+    master = audio.createGain();
+    master.gain.value = 0.5;
+    master.connect(audio.destination);
+  } catch {
+    audio = null;
+    master = null;
+  }
+  return audio;
 }
 
+/** Called on the first click or key: opens the audio context and lets it run. */
 export function unlockAudio() {
+  const ctx = ensure();
+  if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+}
+
+export function setMuted(on) {
+  muted = on;
+  if (master) master.gain.value = on ? 0 : 0.5;
+}
+
+export function isMuted() {
+  return muted;
+}
+
+function tone({ freq, to, type, gain, begin, length, sweep }) {
+  const ctx = ensure();
+  if (!ctx || !master || muted) return;
   try {
-    const c = graph();
-    if (c && c.state === 'suspended') c.resume();
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    const t0 = ctx.currentTime + begin;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (sweep && to) osc.frequency.exponentialRampToValueAtTime(to, t0 + length);
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.exponentialRampToValueAtTime(gain, t0 + 0.014);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + length);
+    osc.connect(amp);
+    amp.connect(master);
+    osc.start(t0);
+    osc.stop(t0 + length + 0.03);
   } catch {
-    /* no sound then */
+    // A browser that will not make a tone still plays the game; only the sound is lost.
   }
 }
 
-function blip(freq, at, length, type, gain) {
-  const c = graph();
-  if (!c) return;
-  const osc = c.createOscillator();
-  const env = c.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, c.currentTime + at);
-  env.gain.setValueAtTime(0.0001, c.currentTime + at);
-  env.gain.exponentialRampToValueAtTime(gain, c.currentTime + at + 0.012);
-  env.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + at + length);
-  osc.connect(env);
-  env.connect(master);
-  osc.start(c.currentTime + at);
-  osc.stop(c.currentTime + at + length + 0.02);
+/** A find: two struck bell partials, the second a fifth up, lifted by the streak. */
+export function foundCue(streak) {
+  const lift = Math.min(4, streak) * 22;
+  tone({ freq: 660 + lift, type: 'triangle', gain: 0.26, begin: 0, length: 0.22 });
+  tone({ freq: 990 + lift, type: 'sine', gain: 0.16, begin: 0.05, length: 0.3 });
 }
 
-function sweep(from, to, length, gain) {
-  const c = graph();
-  if (!c) return;
-  const osc = c.createOscillator();
-  const env = c.createGain();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(from, c.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(to, c.currentTime + length);
-  env.gain.setValueAtTime(0.0001, c.currentTime);
-  env.gain.exponentialRampToValueAtTime(gain, c.currentTime + 0.03);
-  env.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + length);
-  osc.connect(env);
-  env.connect(master);
-  osc.start();
-  osc.stop(c.currentTime + length + 0.02);
+/** A wrong click: a short wooden knock. */
+export function missCue() {
+  tone({ freq: 190, to: 96, type: 'square', gain: 0.13, begin: 0, length: 0.16, sweep: true });
 }
 
-export function cue(name) {
-  try {
-    if (name === 'found') {
-      blip(760, 0, 0.09, 'triangle', 0.5);
-      blip(1140, 0.07, 0.16, 'triangle', 0.34);
-    } else if (name === 'miss') {
-      blip(150, 0, 0.16, 'square', 0.22);
-      blip(104, 0.06, 0.2, 'square', 0.18);
-    } else if (name === 'ping') {
-      sweep(1320, 420, 0.6, 0.3);
-    } else if (name === 'clear') {
-      blip(520, 0, 0.24, 'sine', 0.34);
-      blip(660, 0.1, 0.3, 'sine', 0.3);
-      blip(880, 0.2, 0.44, 'sine', 0.26);
-    } else if (name === 'down') {
-      sweep(300, 90, 1.1, 0.26);
-    }
-  } catch {
-    /* the cue is optional */
-  }
+/** A hint: a soft glass ping that sweeps up. */
+export function hintCue() {
+  tone({ freq: 520, to: 880, type: 'sine', gain: 0.18, begin: 0, length: 0.34, sweep: true });
+}
+
+/** The sweep cleared: three rising notes. */
+export function clearCue() {
+  [0, 0.12, 0.24].forEach((begin, i) => {
+    tone({ freq: 520 * (1 + i * 0.26), type: 'triangle', gain: 0.22, begin, length: 0.36 });
+  });
+}
+
+/** The last seconds: one thin tick a second. */
+export function tickCue() {
+  tone({ freq: 1180, type: 'sine', gain: 0.07, begin: 0, length: 0.07 });
+}
+
+/** The run's end: a low fall, so a lost clock is heard as well as seen. */
+export function overCue() {
+  tone({ freq: 300, to: 120, type: 'sawtooth', gain: 0.12, begin: 0, length: 0.7, sweep: true });
 }

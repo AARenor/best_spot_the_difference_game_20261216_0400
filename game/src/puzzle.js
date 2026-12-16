@@ -1,315 +1,178 @@
-// The two sweeps and the slips between them. `before` and `after` are separate deep copies of the
-// scene, so a slip can only ever change the copy it is applied to: the reef itself is never touched.
-//
-// A slip needs four guarantees at once: 66px of air from every other slip, a click ring that sits
-// whole inside the plate, a kind it is allowed to be, and (for a move) a landing spot that is far
-// enough to read. The builder draws a pass, checks all four, and re-draws on a fresh sub-stream
-// until one lands clean.
+// The slips between the two photographs. Six kinds of change, each with its own name for the ledger:
+// a thing taken away, a thing repainted, a thing moved, a thing grown, a thing tilted, and a thing
+// swapped for another. A slip keeps the box you click, on either plate, and the box is sized from
+// where the thing really stands, so the ring lands on the change and not beside it.
 
-import { BASE_SIZE, CREATURE_NAMES } from './painter.js';
-import { KIND_ORDER, kindPlan } from './sites.js';
+import { NOON } from './palette.js';
+import { paintsFor } from './props.js';
+import { shuffled } from './rng.js';
 
-const MIN_GAP = 66;
-const ATTEMPTS = 60;
-const PLATE_PAD = 2;
+export const KINDS = {
+  gone: { label: 'Taken away', pen: '#c0492f' },
+  recolour: { label: 'Repainted', pen: '#2f6f6a' },
+  moved: { label: 'Moved along', pen: '#8a5cc0' },
+  resized: { label: 'Grown', pen: '#b07a1e' },
+  leaned: { label: 'Tipped over', pen: '#2f5896' },
+  swapped: { label: 'Swapped out', pen: '#a83260' },
+};
 
-// The click patch a slip needs: a shoal is a wide row and gets the wider factor, an arriving
-// creature a little extra so it is easy to catch on the plate it appears in. The ring is sized on
-// the larger of the two bodies, so a resize is covered wherever its paint reached.
-export function patchRadius(elKind, s, grown = s) {
-  const wide = Math.max(s, grown);
-  if (elKind === 'shoal') return Math.max(28, Math.round(BASE_SIZE * wide * 0.82));
-  return Math.max(28, Math.round(BASE_SIZE * wide * 0.62));
-}
+/** The one-word name of a kind, for the ledger where a narrow cell must still read at a glance. */
+export const SHORT = {
+  gone: 'gone',
+  recolour: 'paint',
+  moved: 'move',
+  resized: 'grow',
+  leaned: 'tilt',
+  swapped: 'swap',
+};
 
-export function slipRadius(elKind, s, kind, grown = s) {
-  const r = patchRadius(elKind, s, grown);
-  return kind === 'extra' ? r + 6 : r;
-}
+const LADDER = ['gone', 'recolour', 'moved', 'resized', 'leaned', 'swapped', 'recolour', 'moved', 'gone', 'resized', 'leaned', 'swapped'];
 
-export function cloneElement(el) {
+/** The share of a box's height below its centre where its foot rests; a lean pivots there. */
+const FOOT_SHARE = 0.6;
+
+/** The box a thing occupies, in scene pixels, used to place its ring and to hit-test a click. */
+export function boxOf(prop) {
   return {
-    kind: el.kind,
-    x: el.x,
-    y: el.y,
-    s: el.s,
-    rot: el.rot,
-    turn: el.turn,
-    hue: el.hue,
-    hue2: el.hue2,
-    fish: el.fish,
-    ownHue: el.ownHue,
-    alive: el.alive,
-    extra: el.extra,
-    tone: el.tone,
+    x: prop.x - prop.w * 0.5,
+    y: prop.y - prop.h * 0.5,
+    w: prop.w,
+    h: prop.h,
   };
 }
 
-function cloneAll(elements) {
-  return elements.map(cloneElement);
+function padBox(box, padX, padY) {
+  return { x: box.x - padX, y: box.y - padY, w: box.w + padX * 2, h: box.h + padY * 2 };
 }
 
-// Bodies that carry a broad, unbroken silhouette: safe to grow or shrink and still read.
-const BROAD = new Set(['seaFan', 'kelp', 'sponge', 'anemone', 'boulder', 'starfish', 'brain']);
-// Creatures whose top and bottom differ, so a half-turn is visible rather than a wobble.
-const TURNABLE = new Set(['seaFan', 'sponge', 'shell', 'starfish']);
-
-// The room a ring has at a stand, given the plate it is drawn on.
-function roomAt(x, y, w, h) {
-  return Math.min(x - PLATE_PAD, w - PLATE_PAD - x, y - PLATE_PAD, h - PLATE_PAD - y);
-}
-
-function canHost(kind, el, w, h) {
-  if (kind === 'extra') return el.extra === true;
-  if (!el.alive || el.extra) return false;
-  switch (kind) {
+/** A copy of a prop with the change applied, and the box the reader must click. */
+function slipFor(type, prop, built, count) {
+  const base = boxOf(prop);
+  switch (type) {
     case 'gone':
-      // A shoal is a thin row of small fish, so removing one whole reads faintly and steps on the
-      // count kind: a shoal only ever loses a single fish.
-      return el.kind !== 'shoal';
-    case 'moved':
-      return el.kind !== 'shoal';
-    case 'recoloured':
-      // Only a creature painted in its own hue, never the grey boulder or the small fish.
-      return el.ownHue;
-    case 'resized':
-      return BROAD.has(el.kind) && roomAt(el.x, el.y, w, h) >= 30;
-    case 'flipped':
-      return TURNABLE.has(el.kind);
-    case 'count':
-      return el.kind === 'shoal' && el.fish >= 3;
-    default:
-      return false;
-  }
-}
-
-// ------------------------------------------------------------------ landings for a move
-
-function freeCells(scene, elements) {
-  const taken = new Set();
-  for (const el of elements) {
-    for (let i = 0; i < scene.cells.length; i += 1) {
-      const cell = scene.cells[i];
-      if (Math.abs(cell.x - el.x) < 0.5 && Math.abs(cell.y - el.y) < 0.5) taken.add(i);
+      return { type, prop, shown: prop, box: padBox(base, 3, 3) };
+    case 'recolour': {
+      const hue = (prop.hue + 150 + count * 17) % 360;
+      const shown = { ...prop, c1: `hsl(${hue} 58% 46%)`, c2: `hsl(${hue} 58% 32%)`, c3: prop.c3 === NOON.leafB ? NOON.leafA : prop.c3 };
+      return { type, prop, shown, box: padBox(base, 3, 3) };
     }
-  }
-  return scene.cells.filter((_, i) => !taken.has(i));
-}
-
-function landingsFor(el, r, elements, scene, w, h) {
-  const spots = [];
-  const near = freeCells(scene, elements).filter((cell) => cell.x !== el.x || cell.y !== el.y);
-  // A moved creature still stands on the reef, so it lands on a free lattice cell, nudged a
-  // little so the pair of photographs does not look combed.
-  const pushes = [
-    [0, 0], [8, 5], [-8, -5], [6, -6], [-6, 6],
-  ];
-  for (const cell of near) {
-    for (const [ox, oy] of pushes) {
-      const x = cell.x + ox;
-      const y = cell.y + oy;
-      if (Math.abs(x - el.x) < 24 || Math.abs(y - el.y) < 17) continue;
-      if (roomAt(x, y, w, h) < r) continue;
-      let clear = true;
-      for (const other of elements) {
-        if (other === el) continue;
-        if (Math.hypot(other.x - x, other.y - y) < 62) {
-          clear = false;
-          break;
-        }
-      }
-      if (clear) spots.push({ x, y });
+    case 'moved': {
+      const dx = prop.place === 'bench' ? 26 + (count % 3) * 6 : 20;
+      const shown = { ...prop, x: prop.x + dx };
+      // The ring spans the path, from where the thing stood to where it stands now.
+      return { type, prop, shown, box: padBox({ ...boxOf(shown), w: base.w + dx }, 2, 3) };
     }
-  }
-  return spots;
-}
-
-function anchorsFor(kind, index, elements, scene, rng, w, h) {
-  const el = elements[index];
-  const r = slipRadius(el.kind, el.s, kind);
-  if (kind === 'moved') {
-    if (roomAt(el.x, el.y, w, h) < r) return null;
-    const spots = landingsFor(el, r, elements, scene, w, h);
-    if (spots.length === 0) return null;
-    const spot = rng.pick(spots);
-    return { x: spot.x, y: spot.y, from: { x: el.x, y: el.y } };
-  }
-  if (roomAt(el.x, el.y, w, h) < r) return null;
-  return { x: el.x, y: el.y, from: null };
-}
-
-function farEnough(anchor, placed) {
-  for (const p of placed) {
-    if (Math.hypot(p.x - anchor.x, p.y - anchor.y) < MIN_GAP) return false;
-    if (p.from && Math.hypot(p.from.x - anchor.x, p.from.y - anchor.y) < MIN_GAP) return false;
-    if (anchor.from) {
-      if (Math.hypot(p.x - anchor.from.x, p.y - anchor.from.y) < MIN_GAP) return false;
-      if (p.from && Math.hypot(p.from.x - anchor.from.x, p.from.y - anchor.from.y) < MIN_GAP) return false;
+    case 'resized': {
+      const scale = prop.w < 70 ? 1.34 : 1.22;
+      // Grows about its foot, so it still stands on the bench rather than sinking through it.
+      const footShift = (prop.h * scale - prop.h) * FOOT_SHARE;
+      const shown = { ...prop, scale, y: prop.y - footShift };
+      return { type, prop, shown, box: padBox({ x: prop.x - prop.w * scale * 0.5, y: prop.y - footShift - prop.h * scale * 0.5, w: prop.w * scale, h: prop.h * scale }, 3, 3) };
     }
-  }
-  return true;
-}
-
-// Hardest kind first, then a bounded backtracking search with fresh shuffles.
-function assignKinds(elements, kinds, scene, rng, w, h) {
-  const order = kinds.slice().sort((a, b) => {
-    const na = elements.filter((el) => canHost(a, el, w, h)).length;
-    const nb = elements.filter((el) => canHost(b, el, w, h)).length;
-    return na - nb;
-  });
-
-  const used = new Set();
-  const placed = [];
-  const picks = [];
-  let budget = 60000;
-
-  const walk = (at) => {
-    if (at === order.length) return true;
-    if (budget <= 0) return false;
-    const kind = order[at];
-    const candidates = [];
-    for (let i = 0; i < elements.length; i += 1) {
-      if (used.has(i)) continue;
-      if (!canHost(kind, elements[i], w, h)) continue;
-      candidates.push(i);
+    case 'leaned': {
+      const angle = (count % 2 === 0 ? 1 : -1) * 0.27;
+      const shown = { ...prop, angle };
+      // The top of a leaned thing swings out to one side, so its box takes that in.
+      const swing = Math.sin(Math.abs(angle)) * prop.h;
+      const cx = prop.x + (angle > 0 ? swing * 0.5 : -swing * 0.5);
+      return { type, prop, shown, box: padBox({ x: cx - prop.w * 0.5, y: prop.y - prop.h * 0.5, w: prop.w + swing * 0.4, h: prop.h }, 3, 3) };
     }
-    for (const index of rng.shuffled(candidates)) {
-      budget -= 1;
-      if (budget <= 0) return false;
-      const anchor = anchorsFor(kind, index, elements, scene, rng, w, h);
-      if (!anchor) continue;
-      if (!farEnough(anchor, placed)) continue;
-      used.add(index);
-      placed.push(anchor);
-      picks.push({ kind, index, anchor });
-      if (walk(at + 1)) return true;
-      picks.pop();
-      placed.pop();
-      used.delete(index);
-    }
-    return false;
-  };
-
-  return walk(0) ? picks : null;
-}
-
-// Every slip's anchors (a move keeps two) must clear every *other* slip by 66px. A move's own two
-// anchors are one slip, and both mark it, so they only need to be far enough apart to read.
-function spaced(picks) {
-  for (let i = 0; i < picks.length; i += 1) {
-    for (let j = i + 1; j < picks.length; j += 1) {
-      const a = picks[i].anchor;
-      const b = picks[j].anchor;
-      const pairs = [[a, b]];
-      if (a.from) pairs.push([a.from, b]);
-      if (b.from) pairs.push([a, b.from]);
-      if (a.from && b.from) pairs.push([a.from, b.from]);
-      for (const [p, q] of pairs) {
-        if (Math.hypot(p.x - q.x, p.y - q.y) < MIN_GAP) return false;
-      }
-    }
-  }
-  return true;
-}
-
-// A resize grows the paint around its own centre. Grow only into room the ring can still cover,
-// otherwise shrink, which always fits.
-function resizeFactor(el, r0, w, h, rng) {
-  const room = roomAt(el.x, el.y, w, h);
-  const ceiling = room / (BASE_SIZE * 0.62);
-  const grown = el.s * 1.6;
-  if (grown <= ceiling && el.s * 1.4 <= ceiling) {
-    return rng.between(1.4, 1.6);
-  }
-  const cap = Math.min(1.6, ceiling / el.s);
-  if (cap >= 1.4) return rng.between(1.4, cap);
-  return rng.between(0.56, 0.7);
-}
-
-export function makePass(scene, site, rng, size = { w: 470, h: 344 }) {
-  const elements = scene.elements;
-  const kinds = kindPlan(site, rng);
-  const { w, h } = size;
-
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-    const picks = assignKinds(elements, kinds, scene, rng, w, h);
-    if (!picks || !spaced(picks)) continue;
-
-    const before = cloneAll(elements);
-    const after = cloneAll(elements);
-    const slips = [];
-
-    // Ladder order, so the ledger and the log read the way the player learns the kinds.
-    const ordered = picks.slice().sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-    let id = 0;
-    for (const pick of ordered) {
-      const { kind, index, anchor } = pick;
-      const a = before[index];
-      const b = after[index];
-      let radius = slipRadius(a.kind, a.s, kind);
-      if (kind === 'gone') {
-        b.alive = false;
-      } else if (kind === 'extra') {
-        a.alive = false;
-        b.alive = true;
-      } else if (kind === 'moved') {
-        b.x = anchor.x;
-        b.y = anchor.y;
-      } else if (kind === 'recoloured') {
-        const spin = rng.between(130, 210) * (rng.next() < 0.5 ? -1 : 1);
-        b.hue2 = (((a.hue + spin) % 360) + 360) % 360;
-      } else if (kind === 'resized') {
-        b.s = a.s * resizeFactor(a, radius, w, h, rng);
-        radius = slipRadius(a.kind, a.s, kind, b.s);
-      } else if (kind === 'flipped') {
-        b.turn = true;
-      } else if (kind === 'count') {
-        b.fish = a.fish - 1;
-      }
-
-      slips.push({
-        id,
+    case 'swapped': {
+      // The thing is not itself any more: another thing of the bench stands in its place, smaller,
+      // so the change reads as a substitution rather than as growth.
+      const others = built.set.bench.filter((kind) => kind !== prop.kind);
+      const kind = others[count % Math.max(1, others.length)] ?? prop.kind;
+      const shown = {
+        ...prop,
+        ...paintsFor(kind, prop.hue + 40),
         kind,
-        index,
-        el: a.kind,
-        name: CREATURE_NAMES[a.kind] ?? 'creature',
-        x: anchor.x,
-        y: anchor.y,
-        fromX: anchor.from ? anchor.from.x : null,
-        fromY: anchor.from ? anchor.from.y : null,
-        r: radius,
-        found: false,
-      });
-      id += 1;
+        x: prop.x,
+        y: prop.y - 4,
+        w: prop.w * 0.66,
+        h: prop.h * 0.82,
+        hue: (prop.hue + 40) % 360,
+        scale: 1,
+      };
+      return { type, prop, shown, box: padBox({ x: prop.x - prop.w * 0.36, y: prop.y - prop.h * 0.46, w: prop.w * 0.72, h: prop.h * 0.92 }, 2, 2) };
     }
-
-    return { before, after, slips };
+    default:
+      return { type: 'recolour', prop, shown: prop, box: base };
   }
-
-  throw new Error(`site ${site.numeral} cannot host ${site.slips} clean slips`);
 }
 
-// The nearest slip under a click, if any. A moved creature answers both at its old spot and its new.
-export function findSlipAt(slips, x, y) {
-  let best = null;
-  let bestDist = Infinity;
-  for (const slip of slips) {
-    let d = Math.hypot(slip.x - x, slip.y - y);
-    if (slip.fromX !== null) d = Math.min(d, Math.hypot(slip.fromX - x, slip.fromY - y));
-    if (d <= slip.r && d < bestDist) {
-      best = slip;
-      bestDist = d;
+/**
+ * Makes the second plate: the same props with `count` slips applied, no two on the same thing and
+ * none so close together that one click could be meant for both. The gap between slips starts wide
+ * and tightens only when the bench is too crowded to fill the count at that spacing.
+ */
+export function makePass(built, set, rng, count) {
+  const kinds = shuffled(rng, LADDER);
+  for (const gap of [18, 12, 6, 0]) {
+    const pool = shuffled(rng, built.props);
+    const byProp = new Map();
+    const picked = [];
+    for (const prop of pool) {
+      if (picked.length >= count) break;
+      // Nothing is swapped on a crowded shelf, where a substitute would have nowhere to stand.
+      let type = null;
+      for (let k = 0; k < kinds.length; k += 1) {
+        const candidate = kinds[(picked.length + k) % kinds.length];
+        if (candidate === 'swapped' && prop.place === 'shelf') continue;
+        type = candidate;
+        break;
+      }
+      if (!type) continue;
+      const slip = slipFor(type, prop, built, picked.length);
+      if (picked.some((other) => overlap(other.box, slip.box, gap))) continue;
+      picked.push(slip);
+      byProp.set(prop, slip);
     }
+    if (picked.length >= count) return { byProp, extra: [], slips: picked };
+  }
+  // A bench with too few things on it for the count: the last resort still fills the sweep.
+  const byProp = new Map();
+  const picked = [];
+  for (const prop of built.props) {
+    if (picked.length >= count) break;
+    const candidate = kinds[picked.length % kinds.length];
+    const type = candidate === 'swapped' && prop.place === 'shelf' ? 'recolour' : candidate;
+    const slip = slipFor(type, prop, built, picked.length);
+    picked.push(slip);
+    byProp.set(prop, slip);
+  }
+  return { byProp, extra: [], slips: picked };
+}
+
+function overlap(a, b, gap) {
+  return !(a.x + a.w + gap < b.x || b.x + b.w + gap < a.x || a.y + a.h + gap < b.y || b.y + b.h + gap < a.y);
+}
+
+/** The slip a click in scene pixels lands on, or null. The smallest box wins, so a small thing in
+ *  front of a larger one can always be clicked on its own. */
+export function slipAt(plate, x, y) {
+  let best = null;
+  for (const slip of plate.slips) {
+    if (slip.found) continue;
+    const box = slip.box;
+    if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
+    if (!best || box.w * box.h < best.box.w * best.box.h) best = slip;
   }
   return best;
 }
 
-export function kindTally(slips) {
-  const rows = [];
-  for (const key of KIND_ORDER) {
-    const of = slips.filter((slip) => slip.kind === key);
-    if (of.length === 0) continue;
-    rows.push({ key, total: of.length, found: of.filter((slip) => slip.found).length });
+/** A hint is the unfound slip nearest a point, so a nudge always lands somewhere useful. */
+export function nearestUnfound(plate, x, y) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const slip of plate.slips) {
+    if (slip.found) continue;
+    const cx = slip.box.x + slip.box.w / 2;
+    const cy = slip.box.y + slip.box.h / 2;
+    const dist = (cx - x) ** 2 + (cy - y) ** 2;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = slip;
+    }
   }
-  return rows;
+  return best;
 }

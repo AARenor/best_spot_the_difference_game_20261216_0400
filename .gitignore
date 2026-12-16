@@ -1,5 +1,6 @@
 # Local output of `main.ts`, and frames captured while checking the game in a browser.
 out/
+out2/
 .shots/
 frames/
 node_modules/

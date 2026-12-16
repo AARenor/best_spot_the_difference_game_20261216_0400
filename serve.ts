@@ -56,10 +56,10 @@ createServer(async (request, response) => {
 
   response.writeHead(200, {
     'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'content-length': size,
+    'content-length': String(size),
     'cache-control': 'no-store',
   });
-  createReadStream(file).on('error', () => response.destroy()).pipe(response);
+  createReadStream(file).pipe(response);
 }).listen(port, () => {
-  console.log(`game/ is on http://localhost:${port}`);
+  console.log(`The Twin Glasshouse: http://localhost:${port} (serving ${root})`);
 });

@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Second Sweep</title>
+<title>The Twin Glasshouse — spot the difference</title>
 <style>
   html, body {
     margin: 0;
     height: 100%;
-    background: #021015;
+    background: #241f18;
     overflow: hidden;
   }
   body {
-    font-family: "DejaVu Sans", "Inter", "Helvetica Neue", Arial, sans-serif;
-    color: #eaf8f4;
+    font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    color: #fbf6e6;
   }
   #stage {
     position: absolute;
@@ -22,15 +22,15 @@
     width: 1024px;
     height: 640px;
     transform-origin: 0 0;
-    border-radius: 12px;
+    border-radius: 10px;
     overflow: hidden;
-    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 26px 90px rgba(0, 0, 0, 0.6);
   }
   #board {
     display: block;
     width: 1024px;
     height: 640px;
-    cursor: crosshair;
+    cursor: default;
     touch-action: none;
   }
   #live {
@@ -44,7 +44,7 @@
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="board" width="1024" height="640" aria-label="Second Sweep board: two photographs of one reef, ten minutes apart"></canvas></div>
+<div id="stage"><canvas id="board" width="1024" height="640" aria-label="The Twin Glasshouse: two photographs of one glasshouse bench, ten minutes apart, with the slips between them"></canvas></div>
 <p id="live" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 <script>
