@@ -1,19 +1,21 @@
 // A small static server for game/ (Node 22, standard library only) so the game can be played offline
-// without a build step: `node serve.ts` serves game/ at http://localhost:8080. It sends the MIME types
-// a browser game needs, refuses any path outside game/, and does nothing else clever.
+// without a build step: `node serve.ts` serves game/ at http://localhost:8080, and `--port <n>` picks
+// another port. It sends the MIME types a browser game needs, answers 404 for anything missing, and
+// refuses any path that resolves outside game/.
 
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const args = process.argv.slice(2);
-const at = args.indexOf('--port');
-const asked = at === -1 ? 8080 : Number(args[at + 1]);
-const port = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
+const root: string = resolve(fileURLToPath(new URL('./game', import.meta.url)));
 
-const MIME: Record<string, string> = {
+const flag = process.argv.indexOf('--port');
+const asked = flag === -1 ? 8080 : Number(process.argv[flag + 1]);
+const port: number = Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
+
+const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -22,41 +24,42 @@ const MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.wav': 'audio/wav',
 };
 
-createServer((request, response) => {
-  const url = new URL(request.url ?? '/', 'http://localhost');
+createServer(async (request, response) => {
   let pathname: string;
   try {
-    pathname = decodeURIComponent(url.pathname);
+    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
   } catch {
-    response.writeHead(400).end('bad request');
+    response.writeHead(400, { 'cache-control': 'no-store' }).end('bad request');
     return;
   }
   if (pathname.endsWith('/')) pathname += 'index.html';
-  const file = resolve(join(root, normalize(pathname)));
+
+  const file: string = resolve(join(root, pathname));
   if (file !== root && !file.startsWith(root + sep)) {
-    response.writeHead(403).end('forbidden');
+    response.writeHead(403, { 'cache-control': 'no-store' }).end('forbidden');
     return;
   }
+
   let size: number;
   try {
-    const stats = statSync(file);
+    const stats = await stat(file);
     if (!stats.isFile()) throw new Error('not a file');
     size = stats.size;
   } catch {
-    response.writeHead(404).end('not found');
+    response.writeHead(404, { 'cache-control': 'no-store' }).end('not found');
     return;
   }
+
   response.writeHead(200, {
-    'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': size,
     'cache-control': 'no-store',
   });
-  createReadStream(file).pipe(response);
-}).listen(port, '127.0.0.1', () => {
+  createReadStream(file).on('error', () => response.destroy()).pipe(response);
+}).listen(port, () => {
   console.log(`game/ is on http://localhost:${port}`);
 });

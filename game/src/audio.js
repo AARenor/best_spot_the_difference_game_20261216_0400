@@ -1,64 +1,80 @@
-// The dive's sounds, made with the Web Audio API alone: no files, no network. A find is a bright two
-// note chime, a near miss a dull thud, the sonar a falling ping, a cleared site a short rising triad,
-// and the finished survey a longer phrase. Browsers refuse audio before a gesture, so every call is
-// guarded and a silent game is still a working one.
+// A handful of synthesised cues. No files, no network, and every call is guarded so a
+// browser that refuses Web Audio only loses the sound.
 
-let context = null;
+let ctx = null;
+let master = null;
 
-function audio() {
-  if (context) return context;
+function graph() {
+  if (ctx) return ctx;
+  const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!Ctor) return null;
+  ctx = new Ctor();
+  master = ctx.createGain();
+  master.gain.value = 0.22;
+  master.connect(ctx.destination);
+  return ctx;
+}
+
+export function unlockAudio() {
   try {
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return null;
-    context = new Ctor();
+    const c = graph();
+    if (c && c.state === 'suspended') c.resume();
   } catch {
-    context = null;
+    /* no sound then */
   }
-  return context;
 }
 
-function note(ctx, freq, start, length, gain, type) {
-  const osc = ctx.createOscillator();
-  const amp = ctx.createGain();
+function blip(freq, at, length, type, gain) {
+  const c = graph();
+  if (!c) return;
+  const osc = c.createOscillator();
+  const env = c.createGain();
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
-  amp.gain.setValueAtTime(0.0001, start);
-  amp.gain.exponentialRampToValueAtTime(gain, start + 0.014);
-  amp.gain.exponentialRampToValueAtTime(0.0001, start + length);
-  osc.connect(amp).connect(ctx.destination);
-  osc.start(start);
-  osc.stop(start + length + 0.02);
+  osc.frequency.setValueAtTime(freq, c.currentTime + at);
+  env.gain.setValueAtTime(0.0001, c.currentTime + at);
+  env.gain.exponentialRampToValueAtTime(gain, c.currentTime + at + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + at + length);
+  osc.connect(env);
+  env.connect(master);
+  osc.start(c.currentTime + at);
+  osc.stop(c.currentTime + at + length + 0.02);
 }
 
-function phrase(steps) {
-  const ctx = audio();
-  if (!ctx) return;
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-  const now = ctx.currentTime + 0.01;
-  steps.forEach(([freq, offset, length, gain, type]) => note(ctx, freq, now + offset, length, gain, type));
+function sweep(from, to, length, gain) {
+  const c = graph();
+  if (!c) return;
+  const osc = c.createOscillator();
+  const env = c.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(from, c.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(to, c.currentTime + length);
+  env.gain.setValueAtTime(0.0001, c.currentTime);
+  env.gain.exponentialRampToValueAtTime(gain, c.currentTime + 0.03);
+  env.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + length);
+  osc.connect(env);
+  env.connect(master);
+  osc.start();
+  osc.stop(c.currentTime + length + 0.02);
 }
 
-export function playFind() {
-  phrase([[784, 0, 0.12, 0.12, 'triangle'], [1175, 0.07, 0.22, 0.1, 'sine']]);
-}
-
-export function playMiss() {
-  phrase([[164, 0, 0.16, 0.09, 'sawtooth']]);
-}
-
-export function playHint() {
-  phrase([[880, 0, 0.1, 0.07, 'sine'], [660, 0.12, 0.18, 0.06, 'sine'], [440, 0.26, 0.26, 0.05, 'sine']]);
-}
-
-export function playSite() {
-  phrase([[523, 0, 0.14, 0.09, 'triangle'], [659, 0.1, 0.14, 0.09, 'triangle'], [784, 0.2, 0.3, 0.1, 'triangle']]);
-}
-
-export function playWin() {
-  phrase([
-    [523, 0, 0.16, 0.1, 'triangle'],
-    [659, 0.13, 0.16, 0.1, 'triangle'],
-    [784, 0.26, 0.18, 0.1, 'triangle'],
-    [1046, 0.4, 0.42, 0.11, 'sine'],
-  ]);
+export function cue(name) {
+  try {
+    if (name === 'found') {
+      blip(760, 0, 0.09, 'triangle', 0.5);
+      blip(1140, 0.07, 0.16, 'triangle', 0.34);
+    } else if (name === 'miss') {
+      blip(150, 0, 0.16, 'square', 0.22);
+      blip(104, 0.06, 0.2, 'square', 0.18);
+    } else if (name === 'ping') {
+      sweep(1320, 420, 0.6, 0.3);
+    } else if (name === 'clear') {
+      blip(520, 0, 0.24, 'sine', 0.34);
+      blip(660, 0.1, 0.3, 'sine', 0.3);
+      blip(880, 0.2, 0.44, 'sine', 0.26);
+    } else if (name === 'down') {
+      sweep(300, 90, 1.1, 0.26);
+    }
+  } catch {
+    /* the cue is optional */
+  }
 }

@@ -1,59 +1,64 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Second Sweep — two drone passes over one reef</title>
-    <style>
-      :root {
-        color-scheme: dark;
-        --ink: #eaf6f3;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #04141c;
-        color: var(--ink);
-        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-      }
-      body {
-        display: grid;
-        place-items: center;
-      }
-      /* The board is drawn at 1024x640 and scaled to the window by main.js. */
-      #stage {
-        width: 1024px;
-        height: 640px;
-        transform-origin: center center;
-      }
-      #board {
-        display: block;
-        width: 1024px;
-        height: 640px;
-        cursor: crosshair;
-        touch-action: manipulation;
-      }
-      #said {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        margin: -1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-      }
-    </style>
-  </head>
-  <body>
-    <div id="stage">
-      <canvas id="board" width="1024" height="640" aria-label="Second Sweep: two drone passes over one reef patch, ten minutes apart"></canvas>
-    </div>
-    <p id="said" role="status" aria-live="polite">Second Sweep. Two drone passes over the same reef, ten minutes apart. Mark what changed.</p>
-    <script type="module" src="./src/main.js"></script>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Sweep</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #021015;
+    overflow: hidden;
+  }
+  body {
+    font-family: "DejaVu Sans", "Inter", "Helvetica Neue", Arial, sans-serif;
+    color: #eaf8f4;
+  }
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1024px;
+    height: 640px;
+    transform-origin: 0 0;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  }
+  #board {
+    display: block;
+    width: 1024px;
+    height: 640px;
+    cursor: crosshair;
+    touch-action: none;
+  }
+  #live {
+    position: absolute;
+    left: -10000px;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="board" width="1024" height="640" aria-label="Second Sweep board: two photographs of one reef, ten minutes apart"></canvas></div>
+<p id="live" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+<script>
+  (function fit() {
+    const stage = document.getElementById('stage');
+    const place = () => {
+      const scale = Math.min(window.innerWidth / 1024, window.innerHeight / 640);
+      const x = Math.round((window.innerWidth - 1024 * scale) / 2);
+      const y = Math.round((window.innerHeight - 640 * scale) / 2);
+      stage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    };
+    window.addEventListener('resize', place);
+    place();
+  })();
+</script>
+</body>
 </html>

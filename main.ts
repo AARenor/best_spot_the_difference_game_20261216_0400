@@ -1,5 +1,5 @@
 // The hand-in for Second Sweep (Node 22.18+, standard library only). It copies game/ and screenshots/
-// from this repository to the output directory and writes dossier.json with the kit's own
+// from this repository to the output directory and writes dossier.json there with the kit's own
 // buildDossier, so the file we ship is byte for byte what the scorer would write.
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts      (locally; the grader uses /output)
@@ -9,8 +9,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = resolve(process.env.MAKEFUN_OUTPUT_DIR || join(here, 'out'));
+const here: string = fileURLToPath(new URL('.', import.meta.url));
+const out: string = resolve(process.env.MAKEFUN_OUTPUT_DIR || '/output');
 
 // The caps the bounty's gate hands buildDossier: passing the same ones means we refuse where it would.
 const caps = {
@@ -23,13 +23,15 @@ const caps = {
 
 mkdirSync(out, { recursive: true });
 
+// A stale copy would otherwise leave files behind that the dossier then lists; each target is wiped
+// first, so a second run writes the same dossier.json bytes as the first.
 for (const name of ['game', 'screenshots']) {
-  const target = join(out, name);
+  const target: string = join(out, name);
   rmSync(target, { recursive: true, force: true });
   cpSync(join(here, name), target, { recursive: true });
 }
 
-const dossier = buildDossier(out, caps);
+const dossier: Uint8Array = buildDossier(out, caps);
 writeFileSync(join(out, 'dossier.json'), dossier);
 
 console.log(`Second Sweep: wrote ${join(out, 'dossier.json')} (${dossier.byteLength} bytes)`);

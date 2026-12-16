@@ -1,474 +1,654 @@
-// The reef painter. One scene description (water, rock, sand, and a list of placed creatures) is
-// painted twice: the second pass takes the same scene with the slips applied, so the two pictures
-// differ only where a slip was set. Nothing here knows about time, score or input.
-//
-// The look is a flat survey plate: bright teal water, warm sand, and creatures in few, strong colours
-// with a dark outline, so each one reads as a shape even at 360 pixels wide.
+// The reef, painted flat and bright: water, light shafts, a rock ledge, warm sand, then the
+// creatures. Both plates go through this one function with the same scene behind them, so the
+// only pixels that can differ are the ones a slip touched.
 
-import { between, whole, pick } from './rng.js';
+import { whole, pick } from './rng.js';
 
 export const SCENE_W = 470;
 export const SCENE_H = 344;
-
-// The base size of a creature in pixels: the painters and the slips' click patches both use it, so a
-// patch always covers the paint that changed.
 export const BASE_SIZE = 72;
 
-const CREATURES = [
-  'fan',
-  'kelpStrand',
-  'tubes',
-  'anemone',
-  'shoal',
-  'boulder',
-  'urchin',
-  'starfish',
-  'shell',
-  'brainCoral',
-];
+const INK = '#04222c';
+const HUES = [352, 18, 44, 190, 286];
 
-const COLS = 6;
-const ROWS = 3;
-const OUTLINE = 'rgba(8, 32, 36, 0.9)';
+export const CREATURE_NAMES = {
+  seaFan: 'sea fan',
+  kelp: 'kelp strand',
+  sponge: 'sponge',
+  anemone: 'anemone',
+  shoal: 'shoal',
+  boulder: 'boulder',
+  urchin: 'urchin',
+  starfish: 'starfish',
+  shell: 'shell',
+  brain: 'brain coral',
+};
 
-function hsl(hue, light, sat, alpha = 1) {
-  return `hsla(${Math.round(((hue % 360) + 360) % 360)} ${sat}% ${light}% / ${alpha})`;
+// Kinds that carry their own hue, so a recolour reads as a colour change.
+const OWN_HUE = new Set(['seaFan', 'kelp', 'sponge', 'anemone', 'starfish', 'shell', 'brain']);
+
+function hsla(h, s, l, a = 1) {
+  const hue = ((h % 360) + 360) % 360;
+  return `hsla(${hue.toFixed(1)}, ${s.toFixed(1)}%, ${Math.max(12, Math.min(86, l)).toFixed(1)}%, ${a})`;
 }
 
-export function buildScene(site, rng) {
-  const bg = { shafts: [], pebbles: [], weed: [], dunes: [], rocks: [] };
-  for (let i = 0; i < 4; i += 1) {
-    bg.shafts.push({ x: between(rng, -30, SCENE_W * 0.75), w: between(rng, 70, 140), a: between(rng, 0.1, 0.18) });
-  }
-  for (let i = 0; i < 40; i += 1) {
-    bg.pebbles.push({
-      x: between(rng, 6, SCENE_W - 6),
-      y: between(rng, SCENE_H * 0.78, SCENE_H - 8),
-      r: between(rng, 1.8, 5.2),
-      light: between(rng, 34, 62),
-    });
-  }
-  for (let i = 0; i < 14; i += 1) {
-    bg.weed.push({
-      x: between(rng, 8, SCENE_W - 8),
-      y: between(rng, SCENE_H * 0.82, SCENE_H - 4),
-      h: between(rng, 22, 54),
-      lean: between(rng, -0.5, 0.5),
-    });
-  }
-  for (let i = 0; i < 3; i += 1) {
-    bg.dunes.push({ x: between(rng, 50, SCENE_W - 50), w: between(rng, 140, 280), light: between(rng, 78, 88) });
-  }
-  for (let i = 0; i < 3; i += 1) {
-    bg.rocks.push({
-      x: between(rng, 30, SCENE_W - 30),
-      y: between(rng, SCENE_H * 0.6, SCENE_H * 0.84),
-      r: between(rng, 26, 46),
-      light: between(rng, 20, 28),
-    });
-  }
-
-  // A jittered grid keeps every creature clear of its neighbours, so a slip is one shape changing.
-  const cells = [];
-  for (let row = 0; row < ROWS; row += 1) {
-    for (let col = 0; col < COLS; col += 1) cells.push([col, row]);
-  }
-  for (let i = cells.length - 1; i > 0; i -= 1) {
-    const j = whole(rng, 0, i);
-    const t = cells[i];
-    cells[i] = cells[j];
-    cells[j] = t;
-  }
-
-  const elements = [];
-  const wanted = site.numeral === 'I' ? 12 : site.numeral === 'II' ? 15 : 17;
-  const hues = [352, 18, 44, 190, 286];
-  const pool = site.numeral === 'I' ? CREATURES.slice(0, 7) : CREATURES;
-  for (let i = 0; i < wanted; i += 1) {
-    const [col, row] = cells[i];
-    // A site that can lose a fish always has a shoal to lose it from.
-    const needsShoal = site.kinds.includes('count') && i < 2;
-    const kind = needsShoal ? 'shoal' : pick(rng, pool);
-    elements.push({
-      id: i,
-      kind,
-      x: (col + 0.5) * (SCENE_W / COLS) + between(rng, -9, 9),
-      y: 66 + row * 88 + between(rng, -9, 9),
-      s: between(rng, 0.92, 1.26),
-      hue: pick(rng, hues) + between(rng, -12, 12),
-      flip: rng() < 0.5,
-      phase: between(rng, 0, Math.PI * 2),
-      count: kind === 'shoal' ? whole(rng, 3, 5) : 0,
-      alive: true,
-    });
-  }
-  return { bg, elements, site };
-}
-
-// ---- the creature painters: each is centred on (0, 0) and draws inside a box of about `size` ----
-
-function paintFan(ctx, size, hue) {
-  ctx.lineCap = 'round';
-  for (let i = -5; i <= 5; i += 1) {
-    const lean = i * 0.16;
-    ctx.strokeStyle = hsl(hue, 64, 66);
-    ctx.lineWidth = 5 - Math.abs(i) * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, size * 0.44);
-    ctx.quadraticCurveTo(lean * size * 0.5, -size * 0.04, lean * size, -size * 0.46);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = hsl(hue, 30, 42);
-  ctx.lineWidth = 1.6;
-  for (let i = -4; i <= 4; i += 1) {
-    const lean = i * 0.2;
-    ctx.beginPath();
-    ctx.moveTo(lean * size * 0.22, size * 0.2);
-    ctx.lineTo(lean * size * 0.64, -size * 0.26);
-    ctx.stroke();
-  }
-  ctx.fillStyle = hsl(hue, 26, 50);
+export function roundRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2));
   ctx.beginPath();
-  ctx.ellipse(0, size * 0.46, size * 0.13, size * 0.07, 0, 0, Math.PI * 2);
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+// ---------------------------------------------------------------- background
+
+function buildBackground(site, rng) {
+  const deep = site.depth >= 12;
+  const midDepth = site.depth >= 8 && !deep;
+  const water = deep
+    ? ['#3fb6c2', '#12657c', '#062736']
+    : midDepth
+      ? ['#57d6c4', '#1897aa', '#0a5068']
+      : ['#84e8d2', '#25adb9', '#0e6276'];
+
+  const shafts = [];
+  const shaftCount = 3 + Math.floor(rng.next() * 2);
+  for (let i = 0; i < shaftCount; i += 1) {
+    shafts.push({
+      x: 34 + (i * (SCENE_W - 40)) / shaftCount + rng.between(-16, 16),
+      bottom: rng.between(200, 296),
+      w1: rng.between(22, 38),
+      w2: rng.between(62, 100),
+      lean: rng.between(-34, 34),
+      alpha: rng.between(0.05, 0.11),
+    });
+  }
+
+  // A rock shelf shouldering in from the left, and a low spur on the right.
+  const ledge = [];
+  const ledgeY = rng.between(58, 84);
+  ledge.push([-8, -8], [rng.between(96, 132), -8]);
+  let lx = rng.between(96, 132);
+  let ly = -8;
+  for (let i = 0; i < 4; i += 1) {
+    lx += rng.between(22, 40);
+    ly = ledgeY + rng.between(-14, 26) + i * 12;
+    ledge.push([lx, ly]);
+  }
+  ledge.push([lx + 16, 168], [-8, 186]);
+  const spur = [];
+  spur.push([SCENE_W + 8, 120], [SCENE_W - rng.between(52, 84), 150]);
+  spur.push([SCENE_W - rng.between(40, 70), 196], [SCENE_W + 8, 214]);
+
+  const floor = [];
+  const floorBase = rng.between(288, 300);
+  for (let i = 0; i <= 7; i += 1) {
+    floor.push([(i * SCENE_W) / 7, floorBase + Math.sin(i * 1.1) * 7 + rng.between(-6, 6)]);
+  }
+
+  const pebbles = [];
+  for (let i = 0; i < 30; i += 1) {
+    pebbles.push({
+      x: rng.between(6, SCENE_W - 6),
+      y: rng.between(floorBase + 4, SCENE_H - 8),
+      rx: rng.between(1.6, 5.2),
+      ry: rng.between(1.2, 3.4),
+      tone: rng.between(0, 1),
+    });
+  }
+
+  const weeds = [];
+  for (let i = 0; i < 16; i += 1) {
+    weeds.push({
+      x: rng.between(8, SCENE_W - 8),
+      y: rng.between(floorBase + 2, SCENE_H - 10),
+      h: rng.between(8, 20),
+      lean: rng.between(-7, 7),
+      tone: rng.between(0, 1),
+    });
+  }
+
+  return { water, shafts, ledge, spur, floor, floorBase, pebbles, weeds, deep };
+}
+
+function paintBackground(ctx, bg) {
+  const grad = ctx.createLinearGradient(0, 0, 0, SCENE_H);
+  grad.addColorStop(0, bg.water[0]);
+  grad.addColorStop(0.52, bg.water[1]);
+  grad.addColorStop(1, bg.water[2]);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, SCENE_W, SCENE_H);
+
+  for (const s of bg.shafts) {
+    ctx.beginPath();
+    ctx.moveTo(s.x - s.w1 / 2, -20);
+    ctx.lineTo(s.x + s.w1 / 2, -20);
+    ctx.lineTo(s.x + s.lean + s.w2 / 2, s.bottom);
+    ctx.lineTo(s.x + s.lean - s.w2 / 2, s.bottom);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(226, 255, 250, ${s.alpha.toFixed(3)})`;
+    ctx.fill();
+  }
+
+  // Rock shelf.
+  ctx.beginPath();
+  ctx.moveTo(bg.ledge[0][0], bg.ledge[0][1]);
+  for (let i = 1; i < bg.ledge.length; i += 1) ctx.lineTo(bg.ledge[i][0], bg.ledge[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = bg.deep ? '#0a2836' : '#093442';
+  ctx.fill();
+  ctx.strokeStyle = bg.deep ? '#1a4f62' : '#155062';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Right spur.
+  ctx.beginPath();
+  ctx.moveTo(bg.spur[0][0], bg.spur[0][1]);
+  for (let i = 1; i < bg.spur.length; i += 1) ctx.lineTo(bg.spur[i][0], bg.spur[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = bg.deep ? '#082430' : '#0a2e3c';
+  ctx.fill();
+
+  // Sand.
+  ctx.beginPath();
+  ctx.moveTo(0, SCENE_H);
+  ctx.lineTo(bg.floor[0][0], bg.floor[0][1]);
+  for (let i = 1; i < bg.floor.length; i += 1) {
+    const prev = bg.floor[i - 1];
+    const mid = (prev[0] + bg.floor[i][0]) / 2;
+    ctx.quadraticCurveTo(mid, prev[1], bg.floor[i][0], bg.floor[i][1]);
+  }
+  ctx.lineTo(SCENE_W, SCENE_H);
+  ctx.closePath();
+  const sandGrad = ctx.createLinearGradient(0, bg.floorBase - 12, 0, SCENE_H);
+  sandGrad.addColorStop(0, bg.deep ? '#bda773' : '#e2cb95');
+  sandGrad.addColorStop(1, bg.deep ? '#94804f' : '#c3a771');
+  ctx.fillStyle = sandGrad;
+  ctx.fill();
+
+  for (const p of bg.pebbles) {
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = p.tone > 0.55 ? 'rgba(90, 76, 52, 0.5)' : 'rgba(255, 252, 232, 0.4)';
+    ctx.fill();
+  }
+
+  for (const w of bg.weeds) {
+    ctx.beginPath();
+    ctx.moveTo(w.x, w.y);
+    ctx.quadraticCurveTo(w.x + w.lean, w.y - w.h * 0.6, w.x + w.lean * 1.6, w.y - w.h);
+    ctx.strokeStyle = w.tone > 0.5 ? 'rgba(38, 112, 78, 0.85)' : 'rgba(58, 138, 92, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------- creatures
+
+function fishShape(ctx, x, y, scale, hue, light) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.beginPath();
+  ctx.moveTo(8.5, 0);
+  ctx.quadraticCurveTo(2, -5.4, -4.5, -3.4);
+  ctx.lineTo(-11, -6.4);
+  ctx.lineTo(-9.4, 0);
+  ctx.lineTo(-11, 6.4);
+  ctx.lineTo(-4.5, 3.4);
+  ctx.quadraticCurveTo(2, 5.4, 8.5, 0);
+  ctx.closePath();
+  ctx.fillStyle = hsla(hue, 74, light);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(4.6, -1.1, 1.35, 0, Math.PI * 2);
+  ctx.fillStyle = INK;
+  ctx.fill();
+  ctx.restore();
+}
+
+function paintSeaFan(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const fill = hsla(hue, 68, 50 + el.tone * 40);
+  const tip = hsla(hue, 74, 60 + el.tone * 40);
+  ctx.lineCap = 'round';
+  const spine = (path, dark, colour, width) => {
+    for (let pass = 0; pass < 2; pass += 1) {
+      ctx.strokeStyle = pass === 0 ? INK : colour;
+      ctx.lineWidth = pass === 0 ? width + 3.6 : width;
+      ctx.beginPath();
+      path();
+      ctx.stroke();
+    }
+  };
+  spine(() => {
+    ctx.moveTo(0, 31);
+    ctx.quadraticCurveTo(2, 19, 0, 4);
+  }, true, fill, 6);
+  const spokes = 9;
+  for (let i = 0; i < spokes; i += 1) {
+    const a = ((-76 + (152 * i) / (spokes - 1)) * Math.PI) / 180;
+    const ex = Math.sin(a) * 26;
+    const ey = 4 - Math.cos(a) * 26;
+    spine(() => {
+      ctx.moveTo(0, 5);
+      ctx.quadraticCurveTo(ex * 0.5 + Math.sin(a) * 3, 5 - Math.cos(a) * 15, ex, ey);
+    }, true, fill, 3.2);
+    ctx.beginPath();
+    ctx.arc(ex, ey, 4.4, 0, Math.PI * 2);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ex, ey, 2.7, 0, Math.PI * 2);
+    ctx.fillStyle = tip;
+    ctx.fill();
+  }
+}
+
+function paintKelp(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const fill = hsla(hue, 62, 44 + el.tone * 40);
+  const pts = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const t = i / 8;
+    pts.push([Math.sin(t * 3.4 + 0.5) * 11 * (1 - t * 0.3), 34 - t * 68]);
+  }
+  const left = [];
+  const right = [];
+  for (let i = 0; i < pts.length; i += 1) {
+    const prev = pts[Math.max(0, i - 1)];
+    const next = pts[Math.min(pts.length - 1, i + 1)];
+    const dx = next[0] - prev[0];
+    const dy = next[1] - prev[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const w = 9 * (1 - (i / pts.length) * 0.6);
+    left.push([pts[i][0] + nx * w, pts[i][1] + ny * w]);
+    right.push([pts[i][0] - nx * w, pts[i][1] - ny * w]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(left[0][0], left[0][1]);
+  for (let i = 1; i < left.length; i += 1) ctx.lineTo(left[i][0], left[i][1]);
+  for (let i = right.length - 1; i >= 0; i -= 1) ctx.lineTo(right[i][0], right[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  for (let i = 1; i < 7; i += 2) {
+    const p = pts[i];
+    ctx.beginPath();
+    ctx.ellipse(p[0] + 9, p[1] - 2, 7.5, 3.6, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = hsla(hue, 58, 40 + el.tone * 40);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+}
+
+function paintSponge(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const tubes = [
+    [-11, 42, 11],
+    [1, 58, 12],
+    [12, 34, 9],
+  ];
+  for (const [ox, h, w] of tubes) {
+    ctx.beginPath();
+    ctx.moveTo(ox - w / 2, 26);
+    ctx.lineTo(ox - w / 2, -h + w / 2);
+    ctx.quadraticCurveTo(ox - w / 2, -h, ox, -h);
+    ctx.quadraticCurveTo(ox + w / 2, -h, ox + w / 2, -h + w / 2);
+    ctx.lineTo(ox + w / 2, 26);
+    ctx.closePath();
+    ctx.fillStyle = hsla(hue, 58, 54 + el.tone * 40);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(ox, -h + 2, w * 0.42, 3.6, 0, 0, Math.PI * 2);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(ox, -h + 2, w * 0.28, 2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = hsla(hue, 68, 34 + el.tone * 40);
+    ctx.fill();
+  }
+}
+
+function paintAnemone(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const body = hsla(hue, 62, 50 + el.tone * 40);
+  ctx.beginPath();
+  ctx.ellipse(0, 17, 20, 10, 0, 0, Math.PI * 2);
+  ctx.fillStyle = hsla(hue, 58, 34 + el.tone * 40);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  const n = 13;
+  for (let i = 0; i < n; i += 1) {
+    const a = ((-88 + (176 * i) / (n - 1)) * Math.PI) / 180;
+    const reach = 26 - Math.abs(i - (n - 1) / 2) * 0.9;
+    const ex = Math.sin(a) * reach;
+    const ey = 12 - Math.cos(a) * reach;
+    for (let pass = 0; pass < 2; pass += 1) {
+      ctx.strokeStyle = pass === 0 ? INK : body;
+      ctx.lineWidth = pass === 0 ? 6.4 : 3.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 12);
+      ctx.quadraticCurveTo(ex * 0.35, 8 - Math.cos(a) * 8, ex, ey);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(ex, ey, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = hsla(hue, 70, 66 + el.tone * 40);
+    ctx.fill();
+  }
+}
+
+function paintShoal(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const n = el.fish;
+  const span = 22 + 5 * n;
+  for (let i = 0; i < n; i += 1) {
+    const t = n === 1 ? 0.5 : i / (n - 1);
+    const fx = -span + t * 2 * span;
+    const fy = Math.sin(i * 1.9 + 0.4) * 5.5;
+    const light = 58 + el.tone * 40 - Math.abs(i - (n - 1) / 2) * 2.4;
+    fishShape(ctx, fx, fy, 1.02 - Math.abs(i - (n - 1) / 2) * 0.04, hue, light);
+  }
+}
+
+function paintBoulder(ctx, el) {
+  ctx.beginPath();
+  ctx.moveTo(-25, 24);
+  ctx.quadraticCurveTo(-29, 2, -14, -10);
+  ctx.quadraticCurveTo(2, -20, 15, -8);
+  ctx.quadraticCurveTo(27, 4, 23, 24);
+  ctx.closePath();
+  ctx.fillStyle = '#66796b';
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-16, -6);
+  ctx.quadraticCurveTo(0, -16, 13, -6);
+  ctx.strokeStyle = '#82958a';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  for (let i = 0; i < 3; i += 1) {
+    const x = -9 + i * 9;
+    ctx.beginPath();
+    ctx.moveTo(x, -8);
+    ctx.quadraticCurveTo(x + 4, -19, x + 1, -27);
+    ctx.strokeStyle = i % 2 === 0 ? '#3f8f5a' : '#59a86d';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+}
+
+function paintUrchin(ctx, el) {
+  const n = 18;
+  for (let i = 0; i < n; i += 1) {
+    const a = (i / n) * Math.PI * 2 + 0.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 15, Math.sin(a) * 15);
+    ctx.lineTo(Math.cos(a) * 29, Math.sin(a) * 29);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+    ctx.strokeStyle = i % 2 === 0 ? '#8f7ac4' : '#6f5ba6';
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(0, 0, 16.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#3b3052';
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-4, -5, 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#4d4068';
   ctx.fill();
 }
 
-function paintKelp(ctx, size, hue) {
-  ctx.lineCap = 'round';
-  for (let b = -1; b <= 1; b += 1) {
-    ctx.strokeStyle = hsl(hue + 40, 44, 48);
-    ctx.lineWidth = 6 - Math.abs(b) * 2;
-    ctx.beginPath();
-    ctx.moveTo(b * size * 0.14, size * 0.48);
-    ctx.bezierCurveTo(b * size * 0.34, size * 0.18, b * size * 0.02, -size * 0.1, b * size * 0.26, -size * 0.5);
-    ctx.stroke();
-    for (let k = 0; k < 3; k += 1) {
-      ctx.fillStyle = hsl(hue + 56, 52, 52);
+function paintStarfish(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const arms = 5;
+  const outer = 27;
+  const inner = 10.5;
+  ctx.beginPath();
+  for (let i = 0; i < arms * 2; i += 1) {
+    const r = i % 2 === 0 ? outer : inner;
+    const a = (-Math.PI / 2) + (i * Math.PI) / arms;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = hsla(hue, 66, 54 + el.tone * 40);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  for (let i = 0; i < 5; i += 1) {
+    const a = (-Math.PI / 2) + (i * Math.PI * 2) / 5;
+    for (let k = 1; k <= 3; k += 1) {
+      const d = 5 + k * 5.4;
       ctx.beginPath();
-      ctx.ellipse(b * size * 0.21, size * 0.3 - k * size * 0.27, size * 0.14, size * 0.055, b * 0.6, 0, Math.PI * 2);
+      ctx.arc(Math.cos(a) * d, Math.sin(a) * d, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = hsla(hue, 70, 74 + el.tone * 40);
       ctx.fill();
     }
   }
-}
-
-function paintTubes(ctx, size, hue) {
-  for (let i = 0; i < 3; i += 1) {
-    const x = (i - 1) * size * 0.25;
-    const h = size * (0.64 - Math.abs(i - 1) * 0.1);
-    const grad = ctx.createLinearGradient(x - size * 0.1, 0, x + size * 0.1, 0);
-    grad.addColorStop(0, hsl(hue, 38, 48));
-    grad.addColorStop(0.42, hsl(hue, 74, 66));
-    grad.addColorStop(1, hsl(hue, 30, 40));
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.roundRect(x - size * 0.1, size * 0.46 - h, size * 0.2, h, size * 0.09);
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = hsl(hue, 14, 28);
-    ctx.beginPath();
-    ctx.ellipse(x, size * 0.46 - h, size * 0.088, size * 0.034, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = hsl(hue, 88, 80);
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-  }
-}
-
-function paintAnemone(ctx, size, hue) {
-  ctx.fillStyle = hsl(hue, 34, 56);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.ellipse(0, size * 0.36, size * 0.25, size * 0.14, 0, 0, Math.PI * 2);
+  ctx.arc(-2, 1, 2.6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
   ctx.fill();
-  ctx.stroke();
-  ctx.lineCap = 'round';
-  for (let i = -8; i <= 8; i += 1) {
-    const lean = i * 0.135;
-    ctx.strokeStyle = i % 2 === 0 ? hsl(hue, 80, 74) : hsl(hue, 56, 58);
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, size * 0.32);
-    ctx.quadraticCurveTo(lean * size * 0.36, size * 0.02, lean * size * 0.64, -size * 0.32 + Math.abs(i) * size * 0.015);
-    ctx.stroke();
-  }
 }
 
-// The shoal is a dense row of fish that fills its space: with one fish fewer the row closes up a
-// little, so the whole shoal reads as changed and the slip can be marked anywhere on it.
-function paintShoal(ctx, size, hue, count) {
-  const n = Math.max(0, Math.min(5, count));
-  const gap = size * 0.2;
-  const spread = n > 1 ? gap * (n - 1) : 0;
-  for (let i = 0; i < n; i += 1) {
-    const x = -spread / 2 + i * gap;
-    const y = Math.sin(i * 1.7) * size * 0.07;
-    ctx.fillStyle = hsl(hue + 26, 84, 70);
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.ellipse(x, y, size * 0.21, size * 0.1, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x - size * 0.19, y);
-    ctx.lineTo(x - size * 0.34, y - size * 0.11);
-    ctx.lineTo(x - size * 0.34, y + size * 0.11);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#08221f';
-    ctx.beginPath();
-    ctx.arc(x + size * 0.1, y - size * 0.015, size * 0.028, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = hsl(hue + 26, 92, 88);
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(x - size * 0.12, y + size * 0.03);
-    ctx.lineTo(x + size * 0.03, y + size * 0.03);
-    ctx.stroke();
-  }
-}
-
-function paintBoulder(ctx, size, hue) {
-  const grad = ctx.createLinearGradient(-size * 0.4, -size * 0.4, size * 0.4, size * 0.4);
-  grad.addColorStop(0, hsl(hue + 180, 24, 38));
-  grad.addColorStop(1, hsl(hue + 200, 18, 18));
-  ctx.fillStyle = grad;
+function paintShell(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
+  const apex = [0, 20];
   ctx.beginPath();
-  ctx.moveTo(-size * 0.48, size * 0.38);
-  ctx.quadraticCurveTo(-size * 0.54, -size * 0.16, -size * 0.12, -size * 0.42);
-  ctx.quadraticCurveTo(size * 0.32, -size * 0.48, size * 0.48, -size * 0.04);
-  ctx.quadraticCurveTo(size * 0.54, size * 0.36, size * 0.16, size * 0.42);
+  ctx.moveTo(apex[0], apex[1]);
+  ctx.arc(apex[0], apex[1], 25, (-142 * Math.PI) / 180, (-38 * Math.PI) / 180);
   ctx.closePath();
+  ctx.fillStyle = hsla(hue, 52, 72 + el.tone * 30);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(4, 20, 24, 0.85)';
-  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
   ctx.stroke();
-  ctx.strokeStyle = hsl(hue + 90, 46, 44);
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  for (let i = -2; i <= 2; i += 1) {
+  for (let i = 1; i < 7; i += 1) {
+    const a = ((-142 + (104 * i) / 7) * Math.PI) / 180;
     ctx.beginPath();
-    ctx.moveTo(i * size * 0.12, -size * 0.3);
-    ctx.quadraticCurveTo(i * size * 0.17, -size * 0.45, i * size * 0.11, -size * 0.54);
+    ctx.moveTo(apex[0], apex[1]);
+    ctx.lineTo(apex[0] + Math.cos(a) * 25, apex[1] + Math.sin(a) * 25);
+    ctx.strokeStyle = hsla(hue, 46, 52 + el.tone * 30);
+    ctx.lineWidth = 1.5;
     ctx.stroke();
   }
-}
-
-function paintUrchin(ctx, size, hue) {
-  ctx.strokeStyle = hsl(hue + 180, 44, 20);
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 22; i += 1) {
-    const a = (i / 22) * Math.PI * 2;
-    ctx.lineWidth = 2.8 - (i % 2) * 0.9;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * size * 0.1, Math.sin(a) * size * 0.1);
-    ctx.lineTo(Math.cos(a) * size * 0.38, Math.sin(a) * size * 0.38);
-    ctx.stroke();
-  }
-  ctx.fillStyle = hsl(hue, 30, 46);
-  ctx.strokeStyle = hsl(hue, 70, 68);
-  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.arc(0, 0, size * 0.16, 0, Math.PI * 2);
+  ctx.arc(apex[0], apex[1], 4.6, 0, Math.PI * 2);
+  ctx.fillStyle = hsla(hue, 56, 60 + el.tone * 30);
   ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
   ctx.stroke();
 }
 
-function paintStarfish(ctx, size, hue) {
-  ctx.fillStyle = hsl(hue, 78, 60);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.8;
+function paintBrain(ctx, el) {
+  const hue = el.hue2 === null ? el.hue : el.hue2;
   ctx.beginPath();
-  for (let i = 0; i < 10; i += 1) {
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-    const r = i % 2 === 0 ? size * 0.44 : size * 0.2;
-    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
+  ctx.moveTo(-24, 18);
+  ctx.quadraticCurveTo(-27, -6, -9, -15);
+  ctx.quadraticCurveTo(4, -22, 15, -12);
+  ctx.quadraticCurveTo(26, -2, 22, 18);
   ctx.closePath();
+  ctx.fillStyle = hsla(hue, 52, 50 + el.tone * 40);
   ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.8;
+  ctx.lineJoin = 'round';
   ctx.stroke();
-  // A paler centre disc, so the body is a broad patch of paint and not five thin arms.
-  ctx.fillStyle = hsl(hue, 88, 76);
-  ctx.beginPath();
-  ctx.arc(0, 0, size * 0.18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = hsl(hue, 60, 40, 0.7);
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.fillStyle = hsl(hue, 96, 88);
-  for (let i = 0; i < 5; i += 1) {
-    const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+  for (let i = 0; i < 4; i += 1) {
+    const y = -8 + i * 7;
     ctx.beginPath();
-    ctx.arc(Math.cos(a) * size * 0.24, Math.sin(a) * size * 0.24, size * 0.03, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function paintShell(ctx, size, hue) {
-  ctx.fillStyle = hsl(hue, 70, 68);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(0, size * 0.34);
-  ctx.arc(0, size * 0.34, size * 0.38, Math.PI, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = hsl(hue - 22, 54, 34);
-  ctx.lineWidth = 1.8;
-  for (let i = -3; i <= 3; i += 1) {
-    ctx.beginPath();
-    ctx.moveTo(0, size * 0.32);
-    ctx.lineTo(i * size * 0.12, size * 0.32 - Math.sqrt(Math.max(0, 0.38 * 0.38 - (i * 0.12) ** 2)) * size);
-    ctx.stroke();
-  }
-}
-
-function paintBrainCoral(ctx, size, hue) {
-  const grad = ctx.createRadialGradient(-size * 0.12, -size * 0.14, size * 0.02, 0, 0, size * 0.46);
-  grad.addColorStop(0, hsl(hue, 74, 70));
-  grad.addColorStop(1, hsl(hue, 46, 42));
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, size * 0.42, size * 0.32, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 1.8;
-  ctx.stroke();
-  ctx.strokeStyle = hsl(hue - 16, 50, 30, 0.9);
-  ctx.lineWidth = 1.8;
-  for (let i = -2; i <= 2; i += 1) {
-    ctx.beginPath();
-    ctx.ellipse(0, i * size * 0.1, size * 0.4, size * 0.062, 0, 0, Math.PI * 2);
+    ctx.moveTo(-19 + i * 1.5, y);
+    ctx.bezierCurveTo(-9, y - 6, -1, y + 6, 10, y - 2);
+    ctx.bezierCurveTo(14, y - 4, 17, y + 2, 18 - i, y + 1);
+    ctx.strokeStyle = hsla(hue, 44, 34 + el.tone * 40);
+    ctx.lineWidth = 2.4;
     ctx.stroke();
   }
 }
 
 const PAINTERS = {
-  fan: paintFan,
-  kelpStrand: paintKelp,
-  tubes: paintTubes,
+  seaFan: paintSeaFan,
+  kelp: paintKelp,
+  sponge: paintSponge,
   anemone: paintAnemone,
   shoal: paintShoal,
   boulder: paintBoulder,
   urchin: paintUrchin,
   starfish: paintStarfish,
   shell: paintShell,
-  brainCoral: paintBrainCoral,
+  brain: paintBrain,
 };
 
-// The water, the rock ledge and the sand: identical in both panels, drawn from the one description.
-function paintBackground(ctx, bg, depthBand) {
-  const water = ctx.createLinearGradient(0, 0, 0, SCENE_H);
-  water.addColorStop(0, depthBand === 'deep' ? '#1d7f96' : '#4fc4bb');
-  water.addColorStop(0.5, depthBand === 'deep' ? '#15687c' : '#2ea79f');
-  water.addColorStop(1, depthBand === 'deep' ? '#185a63' : '#227f7b');
-  ctx.fillStyle = water;
-  ctx.fillRect(0, 0, SCENE_W, SCENE_H);
-
-  for (const shaft of bg.shafts) {
-    const grad = ctx.createLinearGradient(shaft.x, 0, shaft.x + shaft.w, SCENE_H);
-    grad.addColorStop(0, `rgba(224, 255, 246, ${shaft.a * 1.7})`);
-    grad.addColorStop(0.6, `rgba(198, 252, 240, ${shaft.a * 0.6})`);
-    grad.addColorStop(1, 'rgba(180, 245, 232, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(shaft.x, -10);
-    ctx.lineTo(shaft.x + shaft.w, -10);
-    ctx.lineTo(shaft.x + shaft.w * 1.8, SCENE_H);
-    ctx.lineTo(shaft.x + shaft.w * 0.55, SCENE_H);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // The rock ledge behind the reef: a dark band the creatures sit against.
-  ctx.fillStyle = depthBand === 'deep' ? '#134c54' : '#22706a';
-  ctx.beginPath();
-  ctx.moveTo(0, SCENE_H * 0.66);
-  ctx.bezierCurveTo(SCENE_W * 0.26, SCENE_H * 0.58, SCENE_W * 0.62, SCENE_H * 0.7, SCENE_W, SCENE_H * 0.6);
-  ctx.lineTo(SCENE_W, SCENE_H);
-  ctx.lineTo(0, SCENE_H);
-  ctx.closePath();
-  ctx.fill();
-
-  for (const rock of bg.rocks) {
-    ctx.fillStyle = `hsl(198 26% ${rock.light}%)`;
-    ctx.beginPath();
-    ctx.ellipse(rock.x, rock.y, rock.r * 1.5, rock.r * 0.7, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // The sand floor, with its own pale light so the bottom of the panel glows.
-  const floor = ctx.createLinearGradient(0, SCENE_H * 0.8, 0, SCENE_H);
-  floor.addColorStop(0, 'rgba(226, 208, 166, 0.72)');
-  floor.addColorStop(1, 'rgba(244, 228, 190, 0.96)');
-  ctx.fillStyle = floor;
-  ctx.beginPath();
-  ctx.moveTo(0, SCENE_H * 0.86);
-  ctx.bezierCurveTo(SCENE_W * 0.3, SCENE_H * 0.8, SCENE_W * 0.66, SCENE_H * 0.9, SCENE_W, SCENE_H * 0.83);
-  ctx.lineTo(SCENE_W, SCENE_H);
-  ctx.lineTo(0, SCENE_H);
-  ctx.closePath();
-  ctx.fill();
-
-  for (const dune of bg.dunes) {
-    ctx.fillStyle = `hsl(42 52% ${dune.light}% / 0.5)`;
-    ctx.beginPath();
-    ctx.ellipse(dune.x, SCENE_H * 0.93, dune.w * 0.5, SCENE_H * 0.055, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-  }
-
-  for (const pebble of bg.pebbles) {
-    ctx.fillStyle = `hsl(202 16% ${pebble.light}% / 0.8)`;
-    ctx.beginPath();
-    ctx.arc(pebble.x, pebble.y, pebble.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = 'rgba(16, 78, 64, 0.9)';
-  ctx.lineWidth = 2.6;
-  ctx.lineCap = 'round';
-  for (const w of bg.weed) {
-    ctx.beginPath();
-    ctx.moveTo(w.x, w.y);
-    ctx.quadraticCurveTo(w.x + w.lean * w.h, w.y - w.h * 0.6, w.x + w.lean * w.h * 1.7, w.y - w.h);
-    ctx.stroke();
-  }
-
-  // A pale rim of light along the top of the water, so the panel has a top edge of its own.
-  const rim = ctx.createLinearGradient(0, 0, 0, 64);
-  rim.addColorStop(0, 'rgba(226, 255, 248, 0.62)');
-  rim.addColorStop(1, 'rgba(226, 255, 248, 0)');
-  ctx.fillStyle = rim;
-  ctx.fillRect(0, 0, SCENE_W, 64);
+export function paintElement(ctx, el) {
+  if (!el.alive) return;
+  const paint = PAINTERS[el.kind];
+  if (!paint) return;
+  ctx.save();
+  ctx.translate(el.x, el.y);
+  ctx.rotate(el.rot + (el.turn ? Math.PI : 0));
+  ctx.scale(el.s, el.s);
+  ctx.lineJoin = 'round';
+  paint(ctx, el);
+  ctx.restore();
 }
 
-export function paintScene(ctx, scene, elements, options) {
-  const { depthBand } = options;
+export function paintScene(ctx, scene, elements, options = {}) {
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, SCENE_W, SCENE_H);
-  ctx.clip();
-  paintBackground(ctx, scene.bg, depthBand);
-
-  for (const el of elements) {
-    if (!el.alive) continue;
-    const painter = PAINTERS[el.kind];
-    if (!painter) continue;
-    const size = BASE_SIZE * el.s;
-    ctx.save();
-    ctx.translate(el.x, el.y);
-    ctx.rotate(Math.sin(el.phase) * 0.14);
-    // A turn is a half turn, not a mirror: a coral fan upside down is a change every shape shows,
-    // where a mirror of a left-right symmetric creature shows nothing at all.
-    if (el.flip) ctx.rotate(Math.PI);
-    if (el.kind === 'shoal') painter(ctx, size, el.hue, el.count);
-    else painter(ctx, size, el.hue);
-    ctx.restore();
-  }
+  ctx.clearRect(0, 0, SCENE_W, SCENE_H);
+  paintBackground(ctx, scene.background);
+  for (const el of elements) paintElement(ctx, el);
   ctx.restore();
+}
+
+// ---------------------------------------------------------------- the scene
+
+// Creatures stand on a jittered 6x3 lattice. The spacing is deliberate: a slip needs 66px of air
+// from every other slip and a click ring that sits whole inside the plate, so the lattice is laid
+// 69.6px across and 82px down with only a hand's width of jitter.
+export const LATTICE = { x0: 60, y0: 96, colStep: 69.6, rowStep: 82, cols: 6, rows: 3 };
+export const BAND = {
+  get x0() {
+    return LATTICE.x0;
+  },
+  get x1() {
+    return LATTICE.x0 + (LATTICE.cols - 1) * LATTICE.colStep;
+  },
+  get y0() {
+    return LATTICE.y0;
+  },
+  get y1() {
+    return LATTICE.y0 + (LATTICE.rows - 1) * LATTICE.rowStep;
+  },
+};
+
+const POOLS = {
+  I: ['kelp', 'kelp', 'seaFan', 'seaFan', 'anemone', 'sponge', 'starfish', 'shell', 'shoal',
+    'boulder', 'brain', 'urchin', 'kelp'],
+  II: ['sponge', 'sponge', 'sponge', 'anemone', 'seaFan', 'seaFan', 'kelp', 'shoal', 'shoal',
+    'shell', 'starfish', 'boulder', 'brain', 'anemone'],
+  III: ['brain', 'brain', 'seaFan', 'seaFan', 'sponge', 'sponge', 'anemone', 'urchin', 'urchin',
+    'shoal', 'shoal', 'starfish', 'shell', 'kelp'],
+};
+
+const EXTRAS = ['anemone', 'starfish', 'shell', 'sponge', 'seaFan', 'brain'];
+
+function sizeFor(kind, rng, hidden) {
+  // A shoal is a wide row and a late arrival carries an extra click margin, so both stay small
+  // enough that their ring fits inside the reef.
+  if (kind === 'shoal') return rng.between(0.92, 0.98);
+  if (hidden) return rng.between(0.92, 1.0);
+  return rng.between(0.92, 1.2);
+}
+
+function makeElement(kind, cell, s, rng, hidden) {
+  return {
+    kind,
+    x: cell.x,
+    y: cell.y,
+    s,
+    rot: rng.between(-0.16, 0.16),
+    turn: false,
+    hue: pick(rng, HUES),
+    hue2: null,
+    fish: kind === 'shoal' ? whole(rng, 3, 5) : 0,
+    ownHue: OWN_HUE.has(kind),
+    alive: !hidden,
+    extra: Boolean(hidden),
+    tone: rng.between(-0.16, 0.16),
+  };
+}
+
+export function buildScene(site, rng) {
+  const background = buildBackground(site, rng);
+  const cells = [];
+  for (let row = 0; row < LATTICE.rows; row += 1) {
+    for (let col = 0; col < LATTICE.cols; col += 1) {
+      cells.push({
+        col,
+        row,
+        x: Math.round((LATTICE.x0 + col * LATTICE.colStep + rng.between(-1.5, 1.5)) * 10) / 10,
+        y: Math.round((LATTICE.y0 + row * LATTICE.rowStep + rng.between(-6.5, 6.5)) * 10) / 10,
+      });
+    }
+  }
+
+  const spots = rng.shuffled(cells.map((_, i) => i));
+  const pool = rng.shuffled(POOLS[site.numeral] ?? POOLS.I);
+  const elements = [];
+
+  pool.forEach((kind, i) => {
+    const cell = cells[spots[i]];
+    elements.push(makeElement(kind, cell, sizeFor(kind, rng, false), rng, false));
+  });
+
+  const extraCell = cells[spots[pool.length]];
+  const extraKind = EXTRAS[whole(rng, 0, EXTRAS.length - 1)];
+  elements.push(makeElement(extraKind, extraCell, sizeFor(extraKind, rng, true), rng, true));
+
+  return { site: site.numeral, background, elements, cells };
 }

@@ -1,44 +1,66 @@
-// The three sites of one survey, from the shallow shelf down to the night wall. Each site names how
-// many slips it holds, how much air the diver has for it, and which kinds of drift may happen there:
-// the kinds widen site by site, so the second and third passes are harder to read, not just fuller.
+// The three sites of the ladder and the seven kinds of drift a sweep can turn up.
+
+export const KINDS = {
+  gone: { key: 'gone', word: 'gone', glyph: '\u00d7', verb: 'vanished' },
+  extra: { key: 'extra', word: 'extra', glyph: '+', verb: 'arrived' },
+  moved: { key: 'moved', word: 'moved', glyph: '\u2192', verb: 'drifted' },
+  recoloured: { key: 'recoloured', word: 'recolour', glyph: '\u25d0', verb: 'changed colour' },
+  resized: { key: 'resized', word: 'resized', glyph: '\u2194', verb: 'changed size' },
+  flipped: { key: 'flipped', word: 'flipped', glyph: '\u21bb', verb: 'turned over' },
+  count: { key: 'count', word: 'count', glyph: '\u2212', verb: 'lost one' },
+};
+
+export const KIND_ORDER = ['gone', 'extra', 'moved', 'recoloured', 'resized', 'flipped', 'count'];
 
 export const SITES = [
   {
-    name: 'THE KELP SHELF',
     numeral: 'I',
-    depth: '6 m',
+    roman: 'SITE I',
+    name: 'THE KELP SHELF',
+    depth: 6,
     slips: 6,
-    air: 48,
-    kinds: ['gone', 'extra', 'moved', 'recoloured'],
-    note: 'open sand, few places to hide',
+    air: 26,
+    points: 104,
+    ground: 'open sand, few places to hide',
+    plan: { gone: 2, extra: 1, moved: 2, recoloured: 1 },
   },
   {
-    name: 'THE TUBE GARDEN',
     numeral: 'II',
-    depth: '9 m',
+    roman: 'SITE II',
+    name: 'THE TUBE GARDEN',
+    depth: 9,
     slips: 8,
-    air: 56,
-    kinds: ['gone', 'extra', 'moved', 'recoloured', 'resized', 'flipped'],
-    note: 'sponges crowd the frame; sizes lie',
+    air: 30,
+    points: 118,
+    ground: 'tubes and alleys, more to hide behind',
+    plan: { gone: 2, extra: 1, moved: 2, recoloured: 1, resized: 1, flipped: 1 },
   },
   {
-    name: 'THE NIGHT WALL',
     numeral: 'III',
-    depth: '14 m',
+    roman: 'SITE III',
+    name: 'THE NIGHT WALL',
+    depth: 14,
     slips: 10,
-    air: 64,
-    kinds: ['gone', 'extra', 'moved', 'recoloured', 'resized', 'flipped', 'count'],
-    note: 'shoals drift; the count is the tell',
+    air: 34,
+    points: 132,
+    ground: 'dark water on a wall of coral, hard to read',
+    plan: { gone: 2, extra: 1, moved: 2, recoloured: 2, resized: 1, flipped: 1, count: 1 },
   },
 ];
 
-// The seven kinds of drift, each with the phrase the log uses and the glyph the ledger prints.
-export const KINDS = {
-  gone: { verb: 'went missing', glyph: '—', word: 'GONE' },
-  extra: { verb: 'arrived', glyph: '+', word: 'ARRIVED' },
-  moved: { verb: 'shifted', glyph: '~', word: 'SHIFTED' },
-  recoloured: { verb: 'changed colour', glyph: '◑', word: 'RECOLOURED' },
-  resized: { verb: 'changed size', glyph: '⤢', word: 'RESIZED' },
-  flipped: { verb: 'turned about', glyph: '⇄', word: 'TURNED' },
-  count: { verb: 'lost one', glyph: '⁘', word: 'COUNT' },
-};
+export const TOTAL_SLIPS = SITES.reduce((n, site) => n + site.slips, 0);
+
+// The kinds a site actually uses, in ladder order.
+export function siteKinds(site) {
+  return KIND_ORDER.filter((key) => site.plan[key] > 0);
+}
+
+// The plan as a flat list of kind keys, one per slip, in a fresh shuffled order.
+export function kindPlan(site, rng) {
+  const list = [];
+  for (const key of KIND_ORDER) {
+    const n = site.plan[key] ?? 0;
+    for (let i = 0; i < n; i += 1) list.push(key);
+  }
+  return rng.shuffled(list);
+}
