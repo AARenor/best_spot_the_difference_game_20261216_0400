@@ -80,10 +80,12 @@ function paintWall(ctx) {
 
 // --- window: night sky, moon, dark rooftops, cross muntins, curtain each side
 function paintWindow(ctx, o, k) {
-  const [x, y, w, h] = RECTS.window, lit = k.has('lit'), skyUp = k.has('recolour');
+  const [x, y, w, h] = RECTS.window, lit = k.has('lit'), re = k.has('recolour');
+  const cur = re ? '#3f7d78' : C.red, curDk = re ? '#22504f' : '#a3402f';
   fillRR(ctx, x - 8, y - 8, w + 16, h + 16, 4, C.woodDk);         // outer casing
   fillRR(ctx, x, y, w, h, 2, C.wood);
-  ramp(ctx, y + 6, y + h - 6, skyUp ? '#4a5c94' : C.skyLt, skyUp ? '#1f2b4c' : C.sky, x + 7, x + w - 7);
+  ramp(ctx, y + 6, y + h - 6, re ? '#6d9152' : lit ? '#f0b96a' : C.skyLt,
+    re ? '#26391f' : lit ? '#8a4f14' : C.sky, x + 7, x + w - 7);
   ctx.save(); ctx.beginPath(); ctx.rect(x + 7, y + 7, w - 14, h - 14); ctx.clip();
   ctx.fillStyle = '#2a2018';                                   // rooftops
   ctx.beginPath(); ctx.moveTo(x, y + 132); ctx.lineTo(x + 44, y + 104); ctx.lineTo(x + 90, y + 132);
@@ -91,9 +93,11 @@ function paintWindow(ctx, o, k) {
   ctx.beginPath(); ctx.moveTo(x + 96, y + 150); ctx.lineTo(x + 144, y + 118); ctx.lineTo(x + 194, y + 150);
   ctx.lineTo(x + 194, y + h); ctx.lineTo(x + 96, y + h); ctx.fill();
   ctx.fillRect(x + 200, y + 126, 58, h);
-  ctx.fillStyle = lit ? '#ffd489' : '#7a5a33';                 // one lit pane, one dark
+  if (lit) glow(ctx, x + w / 2, y + h / 2, 155, 'rgba(255,208,124,0.85)');
+  ctx.fillStyle = lit ? '#ffe0a0' : '#7a5a33';                 // one lit pane, one dark
   ctx.fillRect(x + 116, y + 158, 14, 16);
-  ctx.fillStyle = '#10151b'; ctx.fillRect(x + 166, y + 152, 14, 16); ctx.fillRect(x + 214, y + 142, 12, 14);
+  ctx.fillStyle = lit ? '#ffcf7e' : '#10151b';
+  ctx.fillRect(x + 166, y + 152, 14, 16); ctx.fillRect(x + 214, y + 142, 12, 14);
   const mx = lit ? x + w - 86 : x + w - 56, my = lit ? y + 46 : y + 60, mr = lit ? 25 : 19;
   fillCircle(ctx, mx, my, mr + 22, lit ? 'rgba(255,238,190,0.16)' : 'rgba(246,236,198,0.08)');
   fillCircle(ctx, mx, my, mr, C.moon);
@@ -102,10 +106,10 @@ function paintWindow(ctx, o, k) {
   ctx.strokeStyle = C.woodDk; ctx.lineWidth = 8; ctx.beginPath(); // muntins
   ctx.moveTo(x + w / 2, y); ctx.lineTo(x + w / 2, y + h);
   ctx.moveTo(x, y + h / 2); ctx.lineTo(x + w, y + h / 2); ctx.stroke();
-  ctx.fillStyle = C.red;                                        // curtains, tied back
+  ctx.fillStyle = cur;                                          // curtains, tied back
   ctx.beginPath(); ctx.moveTo(x + 2, y + 2); ctx.quadraticCurveTo(x + 40, y + 4, x + 34, y + 96);
   ctx.quadraticCurveTo(x + 40, y + h - 6, x + 2, y + h - 2); ctx.fill();
-  ctx.fillStyle = '#a3402f';
+  ctx.fillStyle = curDk;
   ctx.beginPath(); ctx.moveTo(x + w - 2, y + 2); ctx.quadraticCurveTo(x + w - 40, y + 4, x + w - 34, y + 96);
   ctx.quadraticCurveTo(x + w - 40, y + h - 6, x + w - 2, y + h - 2); ctx.fill();
   ctx.fillStyle = C.brass; ctx.fillRect(x + 6, y + 92, 24, 5); ctx.fillRect(x + w - 30, y + 92, 24, 5);
@@ -128,16 +132,16 @@ function paintTally(ctx, o, k) {
 
 // --- oven: brick arch, deep dark mouth, fire inside, brass plate reading OVEN 2
 function paintOven(ctx, o, k) {
-  const [x, y, w, h] = RECTS.oven, out = k.has('lit') || k.has('recolour');
+  const [x, y, w, h] = RECTS.oven, out = k.has('lit'), cool = k.has('recolour');
   const cx = x + w / 2, mx = x + 14, mw = w - 28;
-  fillRR(ctx, x + 106, y, 88, 76, 3, '#8a4a2c');                   // chimney breast
-  fillRR(ctx, x + 100, y - 2, 100, 10, 3, '#6a3a20');
+  fillRR(ctx, x + 106, y, 88, 76, 3, cool ? '#5a7280' : '#8a4a2c'); // chimney breast
+  fillRR(ctx, x + 100, y - 2, 100, 10, 3, cool ? '#3e5262' : '#6a3a20');
   ctx.save(); ctx.beginPath();                                     // brick mass
   ctx.moveTo(mx, y + h); ctx.lineTo(mx, y + 160);
   ctx.ellipse(cx, y + 160, mw / 2, 120, 0, Math.PI, 0);
   ctx.lineTo(mx + mw, y + h); ctx.closePath(); ctx.clip();
-  ramp(ctx, y + 30, y + h, '#a4633d', '#7a4a2c');
-  ctx.strokeStyle = 'rgba(70,42,24,0.35)'; ctx.lineWidth = 2;
+  ramp(ctx, y + 30, y + h, cool ? '#6f8a96' : '#a4633d', cool ? '#3f5666' : '#7a4a2c');
+  ctx.strokeStyle = cool ? 'rgba(30,50,62,0.4)' : 'rgba(70,42,24,0.35)'; ctx.lineWidth = 2;
   for (let r = 0; r < 8; r++) {
     const yy = y + 34 + r * 24, off = r % 2 ? 18 : 0;
     ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke();
@@ -197,7 +201,10 @@ function paintHerbs(ctx) {
 // --- lamp: brass cone shade on a cord, bright underside
 function paintLamp(ctx, o, k) {
   const [x, y, w] = RECTS.lamp, on = !k.has('lit'), cx = x + w / 2, cy = y + 158;
-  if (on) glow(ctx, cx, cy + 20, 128, 'rgba(255,186,88,0.34)');
+  if (on) {
+    glow(ctx, cx, cy + 20, 150, 'rgba(255,186,88,0.46)');
+    glow(ctx, cx, cy + 26, 64, 'rgba(255,226,150,0.5)');
+  }
   ctx.strokeStyle = '#2a1d11'; ctx.lineWidth = 3; ctx.beginPath();
   ctx.moveTo(cx, y); ctx.lineTo(cx, y + 116); ctx.stroke();
   fillRR(ctx, x + 5, y + 116, w - 10, 11, 4, C.brass);
@@ -255,11 +262,11 @@ function paintJug(ctx, o, k) {
 }
 
 // --- starter: glass jar of pale dough with bubbles and a brass lid
-function paintStarter(ctx, o) {
-  const [x, y, w, h] = RECTS.starter;
+function paintStarter(ctx, o, k) {
+  const [x, y, w, h] = RECTS.starter, hue = k.has('recolour');
   ground(ctx, o.x + x + 33, o.y + y + h, 22);
   fillRR(ctx, x + 6, y + 14, w - 12, h - 20, 8, C.glass);           // glass jar
-  ramp(ctx, y + 50, y + h - 8, C.dough, '#bda06e', x + 8, x + w - 8); // pale dough
+  ramp(ctx, y + 50, y + h - 8, hue ? '#b479ae' : C.dough, hue ? '#6b4478' : '#bda06e', x + 8, x + w - 8); // pale dough
   fillCircle(ctx, x + 22, y + 62, 5, '#fff6d8'); fillCircle(ctx, x + 40, y + 78, 4, '#fff6d8');
   fillCircle(ctx, x + 28, y + 94, 3, '#fff6d8'); fillCircle(ctx, x + 46, y + 58, 3, '#fff6d8');
   fillCircle(ctx, x + 34, y + 46, 4, '#fff6d8');
@@ -311,21 +318,31 @@ function paintJar(ctx, o, k, rgb, label, alt) {
 
 // --- scale: brass balance, two pans on a beam
 function paintScale(ctx, o, k) {
-  const [x, y, w, h] = RECTS.scale, cx = x + w / 2, beam = k.has('flipped') ? -0.17 : 0.1;
+  const [x, y, w, h] = RECTS.scale, cx = x + w / 2, beam = 0.1;
+  const met = k.has('recolour') ? '#7f9bb0' : C.brass;
+  const metDk = k.has('recolour') ? '#33566e' : C.brassDk;
+  const metLt = k.has('recolour') ? '#d3e6f2' : C.brassLt;
   ground(ctx, o.x + cx, o.y + y + h - 2, 32);
-  fillRR(ctx, x + 6, y + h - 12, w - 12, 12, 3, C.brassDk);             // base
-  fillRR(ctx, cx - 5, y + 34, 10, h - 44, 2, C.brass);                  // column
-  ctx.save(); ctx.translate(cx, y + 36); ctx.rotate(beam);
-  fillRR(ctx, -26, -3, 52, 6, 3, C.brass);
-  fillCircle(ctx, 0, 0, 6, C.brassLt);
-  for (const s of [-1, 1]) {
-    ctx.strokeStyle = '#9a8a68'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(s * 24, 0); ctx.lineTo(s * 24, 54); ctx.stroke();
-    ctx.fillStyle = C.brass; ctx.beginPath(); ctx.ellipse(s * 24, 54, 15, 4, 0, 0, 6.284); ctx.fill();
-    ctx.fillStyle = C.brassDk; ctx.beginPath(); ctx.ellipse(s * 24, 58, 13, 4, 0, 0, 6.284); ctx.fill();
-    ctx.fillStyle = '#5a3a25'; ctx.beginPath(); ctx.ellipse(s * 24, 52, 9, 2.5, 0, 0, 6.284); ctx.fill();
-  }
-  ctx.restore();
+  flip(ctx, o.x, o.y, cx, y + h / 2, k.has('flipped') ? -1 : 1, g => {
+    fillRR(g, x + 6, y + h - 12, w - 12, 12, 3, metDk);                 // base
+    fillRR(g, cx - 22, y + h - 15, 16, 9, 3, met);                      // front foot, off centre
+    fillRR(g, cx - 5, y + 34, 10, h - 44, 2, met);                      // column
+    g.save(); g.translate(cx, y + 36); g.rotate(beam);
+    fillRR(g, -26, -3, 52, 6, 3, met);
+    fillCircle(g, 0, 0, 6, metLt);
+    for (const s of [-1, 1]) {
+      g.strokeStyle = k.has('recolour') ? '#8ea8ba' : '#9a8a68'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(s * 24, 0); g.lineTo(s * 24, 54); g.stroke();
+      g.fillStyle = met; g.beginPath(); g.ellipse(s * 24, 54, 15, 4, 0, 0, 6.284); g.fill();
+      g.fillStyle = metDk; g.beginPath(); g.ellipse(s * 24, 58, 13, 4, 0, 0, 6.284); g.fill();
+      g.fillStyle = '#5a3a25'; g.beginPath(); g.ellipse(s * 24, 52, 9, 2.5, 0, 0, 6.284); g.fill();
+      if (s < 0) {                                                  // a weight in one pan only
+        g.fillStyle = '#5a3a25'; g.beginPath(); g.ellipse(s * 24, 44, 9, 9, 0, 0, 6.284); g.fill();
+        g.fillStyle = '#8a6a44'; g.fillRect(s * 24 - 5, 34, 10, 3);
+      }
+    }
+    g.restore();
+  });
 }
 
 // --- bowl: proving bowl with a teal cloth over it
@@ -349,6 +366,9 @@ function paintBowl(ctx, o, k) {
 // --- basket: wicker basket holding four baguettes standing end-up like sheaves
 function paintBasket(ctx, o, k) {
   const [x, y, w, h] = RECTS.basket, n = k.has('count') ? 2 : 4;
+  const body = k.has('recolour') ? '#4f7d78' : C.wicker;               // wicker, or dyed teal
+  const bodyLt = k.has('recolour') ? '#7fb0aa' : C.wickerLt;
+  const seam = k.has('recolour') ? '#23504d' : '#5c3b1f';
   ground(ctx, o.x + x + w / 2, o.y + y + h - 2, 52);
   for (let i = 0; i < n; i++) {                                        // baguettes, end-up
     const bx = n === 2 ? x + w / 2 + (i ? 26 : -26) : x + 30 + i * (w - 60) / 3;
@@ -361,13 +381,13 @@ function paintBasket(ctx, o, k) {
   }
   ctx.beginPath(); ctx.moveTo(x + 4, y + 52); ctx.lineTo(x + w - 4, y + 52);
   ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h); ctx.closePath();
-  ctx.fillStyle = C.wicker; ctx.fill();
-  ctx.strokeStyle = '#5c3b1f'; ctx.lineWidth = 2;
+  ctx.fillStyle = body; ctx.fill();
+  ctx.strokeStyle = seam; ctx.lineWidth = 2;
   for (let i = 1; i < 4; i++) {
     const yy = y + 52 + i * (h - 52) / 4;
     ctx.beginPath(); ctx.moveTo(x + 4 + i * 2, yy); ctx.lineTo(x + w - 4 - i * 2, yy); ctx.stroke();
   }
-  ctx.strokeStyle = C.wickerLt;
+  ctx.strokeStyle = bodyLt;
   for (let i = 0; i < 9; i++) {
     const xx = x + 10 + i * (w - 20) / 8;
     ctx.beginPath(); ctx.moveTo(xx, y + 54); ctx.lineTo(x + w / 2 + (xx - x - w / 2) * 0.6, y + h); ctx.stroke();
@@ -405,26 +425,27 @@ function paintPin(ctx, o) {
 // --- cat: a tabby cat sitting with a curled tail and two dark eyes
 function paintCat(ctx, o, k) {
   const [x, y, w, h] = RECTS.cat;
+  const fur = k.has('recolour') ? '#7f9bb0' : C.fur, furDk = k.has('recolour') ? '#3f5e78' : C.furDk;
   ground(ctx, o.x + x + w / 2, o.y + y + h - 4, 28);
   flip(ctx, o.x, o.y, x + w / 2, y + h - 6, k.has('flipped') ? -1 : 1, g => {
-    g.fillStyle = C.furDk;                                             // curled tail
+    g.fillStyle = furDk;                                               // curled tail
     g.beginPath(); g.ellipse(x + 58, y + 130, 21, 8, 0.2, 0, 6.284); g.fill();
-    g.fillStyle = C.fur;
+    g.fillStyle = fur;
     g.beginPath(); g.ellipse(x + 40, y + 104, 23, 31, 0, 0, 6.284); g.fill(); // haunch
     g.beginPath(); g.ellipse(x + 34, y + 74, 16, 30, -0.08, 0, 6.284); g.fill();
     g.beginPath(); g.moveTo(x + 17, y + 30); g.lineTo(x + 19, y + 14);
     g.lineTo(x + 31, y + 27); g.fill();                                // ears
     g.beginPath(); g.moveTo(x + 43, y + 25); g.lineTo(x + 52, y + 12);
     g.lineTo(x + 53, y + 31); g.fill();
-    fillCircle(g, x + 35, y + 39, 18, C.fur);                          // head
+    fillCircle(g, x + 35, y + 39, 18, fur);                            // head
     fillCircle(g, x + 28, y + 39, 5, '#efe2c4'); fillCircle(g, x + 44, y + 39, 5, '#efe2c4');
     fillCircle(g, x + 28, y + 39, 2.4, '#22252a'); fillCircle(g, x + 44, y + 39, 2.4, '#22252a');
     g.fillStyle = '#e8a08a'; g.beginPath(); g.ellipse(x + 35, y + 47, 3, 2, 0, 0, 6.284); g.fill();
-    g.strokeStyle = 'rgba(60,34,14,0.4)'; g.lineWidth = 3;             // stripes
+    g.strokeStyle = k.has('recolour') ? 'rgba(24,44,62,0.5)' : 'rgba(60,34,14,0.4)'; g.lineWidth = 3; // stripes
     g.beginPath(); g.moveTo(x + 25, y + 94); g.lineTo(x + 36, y + 98);
     g.moveTo(x + 26, y + 110); g.lineTo(x + 37, y + 114);
     g.moveTo(x + 29, y + 126); g.lineTo(x + 40, y + 130); g.stroke();
-    g.fillStyle = C.fur; g.beginPath(); g.ellipse(x + 24, y + 138, 12, 5, 0.1, 0, 6.284); g.fill();
+    g.fillStyle = fur; g.beginPath(); g.ellipse(x + 24, y + 138, 12, 5, 0.1, 0, 6.284); g.fill();
   });
 }
 
@@ -451,10 +472,10 @@ function paintLoaf(ctx, o, k) {
   const [x, y, w, h] = RECTS.loaf;
   ground(ctx, o.x + x + w / 2, o.y + y + h - 4, 44);
   ctx.beginPath(); ctx.ellipse(x + w / 2, y + h - 40, w / 2 - 4, 40, 0, 0, 6.284);
-  ctx.fillStyle = k.has('recolour') ? '#7d4523' : '#c58a4a'; ctx.fill();
-  ctx.globalAlpha = 0.38; ctx.fillStyle = '#e6bf84';
+  ctx.fillStyle = k.has('recolour') ? '#6f7a3a' : '#c58a4a'; ctx.fill();
+  ctx.globalAlpha = 0.38; ctx.fillStyle = k.has('recolour') ? '#b5c07a' : '#e6bf84';
   ctx.beginPath(); ctx.ellipse(x + w / 2, y + 26, w / 2 - 24, 12, 0, 0, 6.284); ctx.fill(); ctx.globalAlpha = 1;
-  ctx.strokeStyle = 'rgba(90,50,20,0.6)'; ctx.lineWidth = 4;
+  ctx.strokeStyle = k.has('recolour') ? 'rgba(38,46,16,0.65)' : 'rgba(90,50,20,0.6)'; ctx.lineWidth = 4;
   for (let i = 0; i < 3; i++) {                                        // three slashes
     const sx = x + 30 + i * 24;
     ctx.beginPath(); ctx.moveTo(sx, y + 24); ctx.quadraticCurveTo(sx + 10, y + 18, sx + 20, y + 24); ctx.stroke();
@@ -474,14 +495,14 @@ function paintCloth(ctx, o, k) {
 }
 
 // --- roll: a small proved roll
-function paintRoll(ctx, o) {
-  const [x, y, w, h] = RECTS.roll;
+function paintRoll(ctx, o, k) {
+  const [x, y, w, h] = RECTS.roll, re = k.has('recolour');
   ground(ctx, o.x + x + w / 2, o.y + y + h - 2, 30, 7);
   ctx.beginPath(); ctx.ellipse(x + w / 2, y + h - 14, w / 2 - 6, 22, 0, 0, 6.284);
-  ctx.fillStyle = '#d7ab6c'; ctx.fill();
-  ctx.fillStyle = 'rgba(120,76,34,0.3)';
+  ctx.fillStyle = re ? '#8b6ea8' : '#d7ab6c'; ctx.fill();              // proved roll, or a purple one
+  ctx.fillStyle = re ? 'rgba(58,34,74,0.32)' : 'rgba(120,76,34,0.3)';
   ctx.beginPath(); ctx.ellipse(x + w / 2, y + h - 25, 18, 7, 0, 0, 6.284); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,240,210,0.45)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = re ? 'rgba(232,214,244,0.5)' : 'rgba(255,240,210,0.45)'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(x + w / 2, y + h - 14, 22, 3.4, 5.6); ctx.stroke();
 }
 
@@ -515,17 +536,18 @@ function paintSpoon(ctx, o) {
 
 // --- knife: a bread knife, pale steel blade, dark wood handle
 function paintKnife(ctx, o, k) {
-  const [x, y, w] = RECTS.knife, by = y + 24;
+  const [x, y, w] = RECTS.knife, by = y + 24, re = k.has('recolour');
+  const blade = re ? '#7b4f9e' : C.steel;                              // pale steel, or blued violet
   ground(ctx, o.x + x + w / 2, o.y + by + 12, 74, 7);
   tilt(ctx, o.x, o.y, x + w / 2, by, 0.06, g => {
     flip(g, 0, 0, x + w / 2, by, k.has('flipped') ? -1 : 1, c => {
       c.beginPath(); c.moveTo(x + 46, by - 9); c.lineTo(x + w - 6, by - 4);
       c.lineTo(x + 40, by + 7); c.closePath();
-      c.fillStyle = C.steel; c.fill();                                  // pale blade
-      c.fillStyle = 'rgba(255,255,255,0.55)';
+      c.fillStyle = blade; c.fill();                                  // pale blade
+      c.fillStyle = re ? 'rgba(216,190,240,0.7)' : 'rgba(255,255,255,0.55)';
       c.beginPath(); c.moveTo(x + 54, by - 5); c.lineTo(x + w - 16, by - 3);
       c.lineTo(x + 52, by); c.closePath(); c.fill();
-      c.fillStyle = 'rgba(60,70,70,0.35)';
+      c.fillStyle = re ? 'rgba(40,20,58,0.5)' : 'rgba(60,70,70,0.35)';
       for (let i = 0; i < 5; i++) c.fillRect(x + 62 + i * 14, by + 1, 6, 2);
       fillRR(c, x + 4, by - 10, 44, 17, 8, '#6a4a2c');                   // dark wood handle
       c.fillStyle = C.brass; c.fillRect(x + 42, by - 11, 5, 19);
@@ -534,27 +556,27 @@ function paintKnife(ctx, o, k) {
 }
 
 // --- crock: a squat cream salt crock with a wooden lid, chalked SALT
-function paintCrock(ctx, o) {
-  const [x, y, w, h] = RECTS.crock;
+function paintCrock(ctx, o, k) {
+  const [x, y, w, h] = RECTS.crock, re = k.has('recolour');
   ground(ctx, o.x + x + w / 2, o.y + y + h, 34);
-  fillRR(ctx, x + 4, y + 16, w - 8, h - 16, 12, C.cream);              // squat cream crock
-  ctx.globalAlpha = 0.18; ctx.fillStyle = '#7a5433'; ctx.fillRect(x + w - 26, y + 24, 18, h - 32); ctx.globalAlpha = 1;
-  fillRR(ctx, x + 1, y + 11, w - 2, 10, 4, '#d6c5a1');
+  fillRR(ctx, x + 4, y + 16, w - 8, h - 16, 12, re ? '#4f7d78' : C.cream); // squat cream crock
+  ctx.globalAlpha = 0.18; ctx.fillStyle = re ? '#123a3a' : '#7a5433'; ctx.fillRect(x + w - 26, y + 24, 18, h - 32); ctx.globalAlpha = 1;
+  fillRR(ctx, x + 1, y + 11, w - 2, 10, 4, re ? '#6c9a94' : '#d6c5a1');
   fillRR(ctx, x + 5, y + 2, w - 10, 10, 4, C.woodLt);                   // wooden lid
   ctx.fillStyle = C.woodDk; ctx.fillRect(x + w / 2 - 7, y, 14, 4);
-  fitText(ctx, 'SALT', x + w / 2, y + h - 22, 14, w - 26, '#8a6a44');
-  ctx.strokeStyle = '#b8a582'; ctx.lineWidth = 1.5;
+  fitText(ctx, 'SALT', x + w / 2, y + h - 22, 14, w - 26, re ? '#16403c' : '#8a6a44');
+  ctx.strokeStyle = re ? '#78a49e' : '#b8a582'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(x + 14, y + h - 32); ctx.lineTo(x + w - 14, y + h - 32); ctx.stroke();
 }
 
 // --- spill: a soft pale patch of spilt flour on the table
-function paintSpill(ctx, o) {
-  const [x, y] = RECTS.spill;
-  ctx.fillStyle = C.flour; ctx.globalAlpha = 0.8;
+function paintSpill(ctx, o, k) {
+  const [x, y] = RECTS.spill, re = k.has('recolour');
+  ctx.fillStyle = re ? '#8b6ea8' : C.flour; ctx.globalAlpha = 0.8;
   ctx.beginPath(); ctx.ellipse(x + 70, y + 32, 58, 20, 0, 0, 6.284); ctx.fill();
   ctx.beginPath(); ctx.ellipse(x + 24, y + 36, 22, 12, 0.2, 0, 6.284); ctx.fill();
   ctx.beginPath(); ctx.ellipse(x + 108, y + 26, 26, 10, -0.2, 0, 6.284); ctx.fill();
-  ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff6dc';
+  ctx.globalAlpha = 0.5; ctx.fillStyle = re ? '#c6a8dc' : '#fff6dc';
   ctx.beginPath(); ctx.ellipse(x + 64, y + 26, 32, 8, 0, 0, 6.284); ctx.fill();
   ctx.globalAlpha = 1;
 }
