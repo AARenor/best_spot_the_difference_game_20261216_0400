@@ -1,112 +1,242 @@
-// The frame around the two prints: a header of state, the two panels, and a footer holding the
-// proof book, the kinds still hiding and the key legend. Every size here is set so the whole
-// board still reads when it is shrunk to two thirds, which is the size the judge sees it at.
-import { ART, drawScene } from './scene.js';
-import { PRINTS, KINDS, KIND_WORD, HINTS } from './content.js';
+// The whole board: header, two mounted prints, footer, end card and the magnifying glass.
+// Pure drawing: it reads a Night and paints it, and never changes the rules.
+
+import { drawScene, ART, unionBox } from './scene.js';
+import { KIND_WORD } from './content.js';
 import { SCREEN } from './hunt.js';
 
 export const LAYOUT = {
-  w: 1280, h: 800,
-  headH: 112,
+  w: 1280,
+  h: 800,
+  header: 112,
   panelY: 120,
   panelW: 603,
   panelH: 446,
-  panelGap: 22,
+  gap: 22,
   margin: 26,
-  footY: 574,
-  midX: 668,
+  footer: 574,
+  mount: 6,
 };
 
-export const C = {
-  panel: '#0e1926', edge: '#24405c', gold: '#f2b53f', cream: '#f6ecda',
-  muted: '#9fb4c9', dim: '#6b8298', red: '#e2604a', green: '#63d6a3', blue: '#5ea8d8',
+// The art fills the panel's inside, so the scale is fixed by the mount.
+export const ART_SCALE = (LAYOUT.panelW - LAYOUT.mount * 2) / ART.w;
+
+const THEME = {
+  board: '#0b1220',
+  header: '#111c2f',
+  headerEdge: '#22314b',
+  mount: '#1a2333',
+  mountEdge: '#33445f',
+  ink: '#f4f8fd',
+  muted: '#a9bad0',
+  dim: '#7c8da4',
+  gold: '#f0c977',
+  goldDeep: '#b98d34',
+  blue: '#8ccaf5',
+  red: '#ef746c',
+  panel: '#0e1727',
 };
 
-const FONT = 'ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif';
+const SANS = 'Inter, "Helvetica Neue", Arial, sans-serif';
 const SERIF = 'Georgia, "Times New Roman", serif';
 
-function setFont(ctx, weight, px, family = FONT) { ctx.font = `${weight} ${px}px ${family}`; }
+function font(size, weight, family) {
+  return `${weight || 400} ${size}px ${family || SANS}`;
+}
 
 function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
   ctx.beginPath();
-  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
   ctx.closePath();
 }
 
-// Where a panel sits, and how art units map onto it.
-export function panelBox(side) {
-  const { margin, panelW, panelGap, panelY } = LAYOUT;
-  const x = side === 1 ? margin : margin + panelW + panelGap;
-  const k = (panelW - 12) / ART.w;
-  return { x, y: panelY, w: panelW, h: ART.h * k + 12, k, ix: x + 6, iy: panelY + 6 };
-}
-
-export function artToPanel(side, ax, ay) {
-  const b = panelBox(side);
-  return { x: b.ix + ax * b.k, y: b.iy + ay * b.k };
-}
-
-export function panelToArt(side, px, py) {
-  const b = panelBox(side);
-  return { ax: (px - b.ix) / b.k, ay: (py - b.iy) / b.k };
-}
-
-function drawBackdrop(ctx) {
-  const g = ctx.createLinearGradient(0, 0, 0, LAYOUT.h);
-  g.addColorStop(0, '#0b1626'); g.addColorStop(0.5, '#08101c'); g.addColorStop(1, '#060c15');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, LAYOUT.w, LAYOUT.h);
-}
-
-// The oil: its own chip beside the title, with the seconds left in it and a burnt-down bar.
-function drawOil(ctx, night) {
-  const x = 372, y = 14, w = 96, h = 58;
-  const low = night.oil <= 10;
-  ctx.fillStyle = low ? 'rgba(226,96,74,0.16)' : 'rgba(255,255,255,0.04)';
-  roundRect(ctx, x, y, w, h, 7); ctx.fill();
-  ctx.strokeStyle = low ? C.red : C.edge; ctx.lineWidth = 1.5;
-  roundRect(ctx, x, y, w, h, 7); ctx.stroke();
-  setFont(ctx, 800, 13); ctx.fillStyle = low ? C.red : C.muted; ctx.textAlign = 'left';
-  ctx.fillText('OIL', x + 13, y + 20);
-  setFont(ctx, 800, 23); ctx.fillStyle = low ? C.red : C.cream;
-  ctx.fillText(`${Math.max(0, Math.ceil(night.oil))}s`, x + 13, y + 45);
-  const frac = Math.max(0, Math.min(1, night.oil / Math.max(1, night.oilTop)));
-  ctx.fillStyle = '#132131';
-  roundRect(ctx, x + 13, y + h - 12, w - 26, 5, 2); ctx.fill();
-  if (frac > 0) {
-    ctx.fillStyle = low ? C.red : C.gold;
-    roundRect(ctx, x + 13, y + h - 12, Math.max(3, (w - 26) * frac), 5, 2); ctx.fill();
-    ctx.fillStyle = low ? THEME.red : frac < 0.5 ? '#e0a45c' : THEME.gold;
-    roundRect(ctx, bx, mid - bh / 2, Math.max(bh, bw * frac), bh, bh / 2);
+// Shorten a line to fit a width, with a real ellipsis rather than a clip.
+function fit(ctx, text, maxW) {
+  if (maxW <= 0) return '';
+  if (ctx.measureText(text).width <= maxW) return text;
+  let cut = text;
+  while (cut.length > 1 && ctx.measureText(`${cut}…`).width > maxW) {
+    cut = cut.slice(0, -1);
   }
+  return `${cut.trimEnd()}…`;
 }
 
-function drawLadder(ctx, night) {
-  const y = 14, chipW = 150, gap = 10;
-  const allProved = night.screen === SCREEN.PROVED;
-  PRINTS.forEach((print, i) => {
-    const x = 480 + i * (chipW + gap);
-    const done = allProved || i < night.print, now = !allProved && i === night.print;
-    ctx.fillStyle = now ? 'rgba(242,181,63,0.18)' : done ? 'rgba(99,214,163,0.13)' : 'rgba(255,255,255,0.03)';
-    roundRect(ctx, x, y, chipW, 58, 7); ctx.fill();
-    ctx.strokeStyle = now ? C.gold : done ? C.green : C.edge; ctx.lineWidth = now ? 2.5 : 1.5;
-    roundRect(ctx, x, y, chipW, 58, 7); ctx.stroke();
-    setFont(ctx, 800, 16); ctx.textAlign = 'left';
-    ctx.fillStyle = now ? C.cream : done ? C.green : C.dim;
-    ctx.fillText(print.name, x + 12, y + 24);
-    setFont(ctx, 700, 14);
-    ctx.fillStyle = now ? C.gold : done ? C.green : C.dim;
-    ctx.fillText(done ? 'proved' : now ? `${print.slips} slips · now` : `${print.slips} slips`, x + 12, y + 45);
+// Break a sentence over at most `rows` lines, the last one shortened with an ellipsis.
+function wrap(ctx, text, maxW, rows) {
+  const words = text.split(' ');
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line === '' ? word : `${line} ${word}`;
+    if (ctx.measureText(next).width <= maxW) {
+      line = next;
+      continue;
+    }
+    if (line !== '') lines.push(line);
+    line = word;
+  }
+  if (line !== '') lines.push(line);
+  if (lines.length <= rows) return lines;
+  // Too long for the box: keep the first rows and end the last with an ellipsis.
+  const kept = lines.slice(0, rows);
+  kept[rows - 1] = fit(ctx, `${kept[rows - 1]} ${lines[rows].split(' ')[0]}`, maxW);
+  return kept;
+}
+
+export function panelOrigin(side) {
+  return side === 0 ? LAYOUT.margin : LAYOUT.margin + LAYOUT.panelW + LAYOUT.gap;
+}
+
+// Art coordinates to board coordinates for a panel.
+export function toBoard(side, ax, ay) {
+  return [panelOrigin(side) + LAYOUT.mount + ax * ART_SCALE, LAYOUT.panelY + LAYOUT.mount + ay * ART_SCALE];
+}
+
+// Board coordinates back to a panel and an art point, or null when outside both prints.
+export function fromBoard(bx, by) {
+  for (const side of [0, 1]) {
+    const ox = panelOrigin(side) + LAYOUT.mount;
+    const oy = LAYOUT.panelY + LAYOUT.mount;
+    const ax = (bx - ox) / ART_SCALE;
+    const ay = (by - oy) / ART_SCALE;
+    if (ax >= 0 && ax <= ART.w && ay >= 0 && ay <= ART.h) return { side, ax, ay };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the prints
+
+// One night is printed as a pristine first print and a second print with the current round's changes.
+// Both are painted once at 1.5x, then blitted into the panels and into the glass.
+const rasters = new WeakMap();
+
+function deltasOf(print) {
+  const deltas = {};
+  for (const slip of print.slips) deltas[slip.id] = slip.kind;
+  return deltas;
+}
+
+function paintedPair(scale, deltas) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(ART.w * scale);
+  canvas.height = Math.round(ART.h * scale);
+  const c = canvas.getContext('2d');
+  c.scale(scale, scale);
+  drawScene(c, deltas);
+  return canvas;
+}
+
+function paintOf(night, side) {
+  if (typeof document === 'undefined') return null;
+  let rounds = rasters.get(night.deal);
+  if (rounds === undefined) {
+    rounds = [];
+    rasters.set(night.deal, rounds);
+  }
+  const round = night.print;
+  let pair = rounds[round];
+  if (pair === undefined) {
+    const scale = 1.5;
+    pair = [paintedPair(scale, null), paintedPair(scale, deltasOf(night.deal.prints[round]))];
+    rounds[round] = pair;
+  }
+  return pair[side] || null;
+}
+
+// ---------------------------------------------------------------- header
+
+function drawLadder(ctx, night, x, y, w, h) {
+  const gap = 12;
+  const chipW = (w - gap * 2) / 3;
+  night.deal.prints.forEach((print, i) => {
+    const cx = x + i * (chipW + gap);
+    const done = night.screen === SCREEN.PROVED || i < night.print;
+    const here = i === night.print && night.screen === SCREEN.PLAY;
+    ctx.fillStyle = done ? 'rgba(240,201,119,0.20)' : here ? 'rgba(140,202,245,0.18)' : 'rgba(255,255,255,0.05)';
+    roundRect(ctx, cx, y, chipW, h, 9);
+    ctx.fill();
+    ctx.strokeStyle = done ? THEME.gold : here ? THEME.blue : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = here || done ? 2 : 1.2;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = done ? THEME.gold : here ? THEME.ink : THEME.muted;
+    ctx.font = font(17, 700);
+    ctx.fillText(fit(ctx, print.name, chipW - 22), cx + 11, y + 26);
+    ctx.font = font(15, 600);
+    ctx.fillStyle = done ? 'rgba(240,201,119,0.92)' : here ? 'rgba(232,242,252,0.88)' : THEME.dim;
+    const detail = done ? 'proved' : `${print.slips.length} slips`;
+    ctx.fillText(fit(ctx, detail, chipW - 22), cx + 11, y + 48);
+    if (done) {
+      ctx.strokeStyle = THEME.gold;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + chipW - 27, y + 19);
+      ctx.lineTo(cx + chipW - 21, y + 26);
+      ctx.lineTo(cx + chipW - 11, y + 13);
+      ctx.stroke();
+    }
   });
 }
 
-// The one number the judge must not miss: how many slips are still hiding in this print.
+function drawOil(ctx, night, x, y, w) {
+  const total = night.seconds;
+  const frac = Math.max(0, Math.min(1, night.oil / total));
+  const low = frac < 0.25;
+  // A plate, so the oil reads as one instrument: the word, the seconds, then the wick burning down.
+  const ph = 34;
+  const py = y - ph + 8;
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  roundRect(ctx, x - 8, py, w + 16, ph, 8);
+  ctx.fill();
+  ctx.strokeStyle = low ? 'rgba(239,116,108,0.65)' : 'rgba(240,201,119,0.32)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const mid = py + ph / 2 + 1;
+  ctx.font = font(17, 700);
+  ctx.fillStyle = low ? THEME.red : THEME.gold;
+  ctx.fillText('OIL', x + 4, mid);
+  ctx.font = font(23, 700);
+  ctx.fillText(`${Math.ceil(night.oil)} sec`, x + 44, mid);
+
+  const bx = x + 158;
+  const bw = w - 150;
+  const bh = 14;
+  ctx.fillStyle = 'rgba(10,16,26,0.75)';
+  roundRect(ctx, bx, mid - bh / 2, bw, bh, bh / 2);
+  ctx.fill();
+  if (frac > 0) {
+    ctx.fillStyle = low ? THEME.red : frac < 0.5 ? '#e0a45c' : THEME.gold;
+    roundRect(ctx, bx, mid - bh / 2, Math.max(bh, bw * frac), bh, bh / 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, bx, mid - bh / 2, bw, bh, bh / 2);
+  ctx.stroke();
+  ctx.textBaseline = 'alphabetic';
+}
+
+function drawHeader(ctx, night) {
+  ctx.fillStyle = THEME.header;
+  ctx.fillRect(0, 0, LAYOUT.w, LAYOUT.header);
+  ctx.fillStyle = THEME.headerEdge;
+  ctx.fillRect(0, LAYOUT.header - 2, LAYOUT.w, 2);
+
   // Title and the one line that explains the picture.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -127,21 +257,6 @@ function drawLadder(ctx, night) {
   const cy = 10;
   const ch = 92;
   const left = night.remaining().length;
-  const boxX = 990, boxY = 10, boxW = 264, boxH = 76;
-  ctx.fillStyle = 'rgba(242,181,63,0.13)';
-  roundRect(ctx, boxX, boxY, boxW, boxH, 9); ctx.fill();
-  ctx.strokeStyle = C.gold; ctx.lineWidth = 2.5;
-  roundRect(ctx, boxX, boxY, boxW, boxH, 9); ctx.stroke();
-  setFont(ctx, 700, 50, SERIF);
-  ctx.fillStyle = left === 0 ? C.green : C.gold;
-  ctx.textAlign = 'center';
-  ctx.fillText(String(left), boxX + 44, boxY + 56);
-  setFont(ctx, 800, 19);
-  ctx.fillStyle = C.cream; ctx.textAlign = 'left';
-  ctx.fillText('STILL', boxX + 86, boxY + 30);
-  ctx.fillText('HIDING', boxX + 86, boxY + 54);
-  setFont(ctx, 700, 13); ctx.fillStyle = C.muted;
-  ctx.fillText(`of ${night.current.length} in print`, boxX + 86, boxY + 70);
   const total = night.current.length;
   const clear = left === 0;
   ctx.fillStyle = clear ? 'rgba(240,201,119,0.18)' : 'rgba(255,255,255,0.07)';
@@ -151,17 +266,6 @@ function drawLadder(ctx, night) {
   ctx.lineWidth = 1.8;
   ctx.stroke();
 
-export function drawHeader(ctx, night) {
-  ctx.fillStyle = '#0a1524';
-  ctx.fillRect(0, 0, LAYOUT.w, LAYOUT.headH);
-  ctx.fillStyle = C.gold; ctx.fillRect(0, 0, LAYOUT.w, 3);
-  setFont(ctx, 800, 38, SERIF);
-  ctx.fillStyle = C.cream; ctx.textAlign = 'left';
-  ctx.fillText('LANTERN WATCH', LAYOUT.margin, 50);
-  setFont(ctx, 700, 16);
-  ctx.fillStyle = C.muted;
-  ctx.fillText('two prints, one night · find the changes', LAYOUT.margin, 78);
-  drawOil(ctx, night);
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.font = font(56, 700, SERIF);
@@ -177,279 +281,472 @@ export function drawHeader(ctx, night) {
   ctx.fillText(`of ${total} in print`, cx + 78, cy + 64);
 }
 
-// The box a marked slip is drawn round: the union of where the object stands in the first print
-// and where it stands in the second, so one ring answers for both and a moved slip is not missed.
-function markBox(slip) {
-  const [ax, ay, aw, ah] = slip.home;
-  const [bx, by, bw, bh] = slip.rect;
-  const x = Math.min(ax, bx), y = Math.min(ay, by);
-  return [x, y, Math.max(ax + aw, bx + bw) - x, Math.max(ay + ah, by + bh) - y];
-}
+// ---------------------------------------------------------------- a panel
 
-// Every found slip is boxed in the same place in both prints, so a marked pair reads as one
-// answer, and the find's number sits on the box in the second print.
-function drawMarks(ctx, night, side) {
-  const b = panelBox(side);
-  ctx.save();
-  ctx.beginPath(); ctx.rect(b.ix, b.iy, b.w - 12, b.h - 12); ctx.clip();
-  night.current.forEach((slip, i) => {
-    if (!night.found.has(i)) return;
-    const n = night.order.indexOf(i) + 1;
-    const [x, y, w, h] = markBox(slip);
-    const p0 = artToPanel(side, x - 7, y - 7);
-    const p1 = artToPanel(side, x + w + 7, y + h + 7);
-    ctx.strokeStyle = C.gold; ctx.lineWidth = 3;
-    roundRect(ctx, p0.x, p0.y, p1.x - p0.x, p1.y - p0.y, 8); ctx.stroke();
-    if (side === 2) {
-      ctx.beginPath(); ctx.arc(p0.x + 2, p0.y + 2, 12, 0, Math.PI * 2);
-      ctx.fillStyle = C.gold; ctx.fill();
-      setFont(ctx, 800, 15); ctx.fillStyle = '#1a1206'; ctx.textAlign = 'center';
-      ctx.fillText(String(n), p0.x + 2, p0.y + 7);
+function drawMarkers(ctx, night, side) {
+  const found = night.found;
+  const order = night.foundOrder[night.print];
+
+  for (const slip of night.current) {
+    if (!found.has(slip.id)) continue;
+    const box = unionBox(slip.home, slip.kind, slip.id);
+    const [bx, by] = toBoard(side, box[0], box[1]);
+    const bw = box[2] * ART_SCALE;
+    const bh = box[3] * ART_SCALE;
+    const pad = 4;
+    ctx.strokeStyle = THEME.gold;
+    ctx.lineWidth = 2.6;
+    roundRect(ctx, bx - pad, by - pad, bw + pad * 2, bh + pad * 2, 7);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(240,201,119,0.11)';
+    ctx.fill();
+
+    if (side === 1) {
+      const n = order.indexOf(slip.id) + 1;
+      const badgeX = bx + bw + pad - 2;
+      const badgeY = by - pad + 2;
+      ctx.beginPath();
+      ctx.arc(badgeX, badgeY, 12, 0, Math.PI * 2);
+      ctx.fillStyle = THEME.gold;
+      ctx.fill();
+      ctx.fillStyle = '#20180a';
+      ctx.font = font(14, 700);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(Math.max(1, Math.min(99, n))), badgeX, badgeY + 1);
     }
-  });
-  if (night.ringed >= 0) {
-    const slip = night.current[night.ringed];
-    const [x, y, w, h] = slip.rect;
-    const p0 = artToPanel(side, x - 12, y - 12);
-    const p1 = artToPanel(side, x + w + 12, y + h + 12);
+  }
+
+  // A hint: a dashed ring round one hiding slip, both prints.
+  for (const id of night.ringed) {
+    const slip = night.current.find((s) => s.id === id);
+    if (!slip) continue;
+    const box = unionBox(slip.home, slip.kind, slip.id);
+    const [bx, by] = toBoard(side, box[0], box[1]);
+    ctx.save();
     ctx.setLineDash([7, 6]);
-    ctx.strokeStyle = C.blue; ctx.lineWidth = 3;
-    roundRect(ctx, p0.x, p0.y, p1.x - p0.x, p1.y - p0.y, 10); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  if (night.missAt && night.missFlash > 0) {
-    const p = artToPanel(side, night.missAt.ax, night.missAt.ay);
-    ctx.globalAlpha = Math.min(1, night.missFlash);
-    ctx.strokeStyle = C.red; ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(p.x - 13, p.y - 13); ctx.lineTo(p.x + 13, p.y + 13);
-    ctx.moveTo(p.x + 13, p.y - 13); ctx.lineTo(p.x - 13, p.y + 13);
+    ctx.strokeStyle = THEME.blue;
+    ctx.lineWidth = 2.8;
+    roundRect(ctx, bx - 8, by - 8, box[2] * ART_SCALE + 16, box[3] * ART_SCALE + 16, 10);
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
+}
+
+function drawFlash(ctx, night, side) {
+  const flash = night.flash;
+  if (!flash || flash.until === null) return;
+  const left = flash.until - night.clock;
+  if (left <= 0) return;
+  if (flash.side !== undefined && flash.side !== side) return;
+  const [bx, by] = toBoard(side, flash.ax, flash.ay);
+  const alpha = Math.min(1, left / 500);
+  const r = 15;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = THEME.red;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(bx - r, by - r);
+  ctx.lineTo(bx + r, by + r);
+  ctx.moveTo(bx + r, by - r);
+  ctx.lineTo(bx - r, by + r);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(239,116,108,0.38)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(bx, by, r + 8, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 }
 
-export function drawPanel(ctx, night, side) {
-  const b = panelBox(side);
-  // The first print is the harbour as the bell struck it; the second carries the slips that are
-  // still unfound. A proved slip is painted the same in both, so the pair agrees again.
-  const deltas = side === 2 ? night.deltas() : {};
-  ctx.save();
-  ctx.fillStyle = C.panel;
-  roundRect(ctx, b.x, b.y, b.w, b.h, 10); ctx.fill();
-  ctx.beginPath(); ctx.rect(b.ix, b.iy, b.w - 12, b.h - 12); ctx.clip();
-  ctx.translate(b.ix, b.iy); ctx.scale(b.k, b.k);
-  drawScene(ctx, deltas);
-  ctx.restore();
-
-  drawMarks(ctx, night, side);
-
-  ctx.strokeStyle = side === 2 ? C.gold : C.edge;
-  ctx.lineWidth = side === 2 ? 2.5 : 2;
-  roundRect(ctx, b.x, b.y, b.w, b.h, 10); ctx.stroke();
-
-  // The print's own label, on a chip so it stays legible over the sky.
-  const label = side === 1 ? 'FIRST PRINT' : 'SECOND PRINT';
-  const sub = side === 1 ? 'as the bell struck' : 'a moment later';
-  setFont(ctx, 800, 18);
-  const tw = ctx.measureText(label).width;
-  ctx.fillStyle = 'rgba(6,12,20,0.86)';
-  roundRect(ctx, b.x + 12, b.y + 12, Math.max(tw + 26, 170), 52, 6); ctx.fill();
-  ctx.strokeStyle = side === 2 ? C.gold : C.edge; ctx.lineWidth = 1.5;
-  roundRect(ctx, b.x + 12, b.y + 12, Math.max(tw + 26, 170), 52, 6); ctx.stroke();
+// The print's name plate, drawn last so it survives the end card's dimming.
+function drawPanelLabel(ctx, side) {
+  const x = panelOrigin(side) + LAYOUT.mount + 10;
+  const y = LAYOUT.panelY + LAYOUT.mount + 10;
+  const label = side === 0 ? 'FIRST PRINT' : 'SECOND PRINT';
+  const sub = side === 0 ? 'as the bell struck' : 'a moment later';
+  ctx.fillStyle = 'rgba(9,14,24,0.84)';
+  roundRect(ctx, x, y, 186, 50, 7);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(240,201,119,0.5)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.fillStyle = side === 2 ? C.gold : C.cream;
-  ctx.fillText(label, b.x + 25, b.y + 34);
-  setFont(ctx, 700, 14);
-  ctx.fillStyle = C.muted;
-  ctx.fillText(sub, b.x + 25, b.y + 54);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = THEME.gold;
+  ctx.font = font(17, 700);
+  ctx.fillText(label, x + 12, y + 22);
+  ctx.fillStyle = THEME.muted;
+  ctx.font = font(15, 500);
+  ctx.fillText(sub, x + 12, y + 41);
 }
 
-// The proof book: the last three finds, each a tick, the words of the find and its kind.
-function drawProofBook(ctx, night, x, y) {
-  setFont(ctx, 800, 15); ctx.fillStyle = C.gold; ctx.textAlign = 'left';
-  ctx.fillText('PROOF BOOK', x, y);
-  const rows = night.order.slice(-3).reverse();
-  if (rows.length === 0) {
-    setFont(ctx, 700, 19); ctx.fillStyle = C.muted;
-    ctx.fillText('nothing proved yet — click a change', x, y + 38);
-    return;
+function drawPanel(ctx, night, side) {
+  const x = panelOrigin(side);
+  const y = LAYOUT.panelY;
+  ctx.fillStyle = THEME.mount;
+  roundRect(ctx, x, y, LAYOUT.panelW, LAYOUT.panelH, 8);
+  ctx.fill();
+  ctx.strokeStyle = THEME.mountEdge;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  const ax0 = x + LAYOUT.mount;
+  const ay0 = y + LAYOUT.mount;
+  const aw = LAYOUT.panelW - LAYOUT.mount * 2;
+  const ah = ART.h * ART_SCALE;
+
+  ctx.save();
+  roundRect(ctx, ax0, ay0, aw, ah, 4);
+  ctx.clip();
+  ctx.fillStyle = THEME.panel;
+  ctx.fillRect(ax0, ay0, aw, ah);
+  const raster = paintOf(night, side);
+  if (raster !== null) {
+    ctx.drawImage(raster, ax0, ay0, aw, ah);
   }
-  rows.forEach((index, r) => {
-    const slip = night.current[index];
-    const ry = y + 34 + r * 31;
-    ctx.strokeStyle = C.gold; ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(x + 2, ry - 5); ctx.lineTo(x + 8, ry); ctx.lineTo(x + 19, ry - 13);
+  drawMarkers(ctx, night, side);
+  drawFlash(ctx, night, side);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- footer
+
+function drawChip(ctx, x, y, w, h, text, colours) {
+  ctx.fillStyle = colours.fill;
+  roundRect(ctx, x, y, w, h, 6);
+  ctx.fill();
+  if (colours.edge) {
+    ctx.strokeStyle = colours.edge;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
-    setFont(ctx, 700, 19); ctx.fillStyle = r === 0 ? C.cream : C.muted;
-    ctx.fillText(slip.story, x + 30, ry);
-    setFont(ctx, 800, 14);
-    const cw = ctx.measureText(slip.kindWord).width + 20;
-    const cx = 600 - cw;
-    ctx.fillStyle = 'rgba(242,181,63,0.2)';
-    roundRect(ctx, cx, ry - 17, cw, 23, 5); ctx.fill();
-    ctx.fillStyle = C.gold;
-    ctx.fillText(slip.kindWord, cx + 10, ry);
-  });
-}
-
-// What is still hiding, kind by kind: the second layer of reasoning a still frame can show.
-function drawKindsLeft(ctx, night, x, y) {
-  setFont(ctx, 800, 15); ctx.fillStyle = C.gold; ctx.textAlign = 'left';
-  ctx.fillText('WHAT IS STILL HIDING', x, y);
-  const left = night.hiding();
-  const inPrint = new Map(night.kindsInPrint());
-  let cx = x;
-  KINDS.forEach((kind) => {
-    if (!inPrint.has(kind)) return;
-    const n = left.get(kind) ?? 0;
-    const word = `${KIND_WORD[kind]} ${n}`;
-    setFont(ctx, 800, 18);
-    const w = ctx.measureText(word).width;
-    ctx.fillStyle = n === 0 ? 'rgba(99,214,163,0.15)' : 'rgba(255,255,255,0.05)';
-    roundRect(ctx, cx, y + 12, w + 26, 38, 7); ctx.fill();
-    ctx.strokeStyle = n === 0 ? C.green : C.edge; ctx.lineWidth = 1.5;
-    roundRect(ctx, cx, y + 12, w + 26, 38, 7); ctx.stroke();
-    ctx.fillStyle = n === 0 ? C.green : C.cream;
-    ctx.fillText(word, cx + 13, y + 38);
-    cx += w + 36;
-  });
-}
-
-function drawTally(ctx, night, x, y) {
-  setFont(ctx, 800, 20); ctx.fillStyle = C.cream; ctx.textAlign = 'left';
-  const marked = `MARKED ${night.found.size} OF ${night.current.length}`;
-  ctx.fillText(marked, x, y);
-  let cx = x + ctx.measureText(marked).width + 30;
-  ctx.fillStyle = C.gold;
-  const streak = `STREAK x${night.streak}`;
-  ctx.fillText(streak, cx, y);
-  cx += ctx.measureText(streak).width + 30;
-  ctx.fillStyle = night.hints > 0 ? C.muted : C.dim;
-  ctx.fillText(`HINTS ${night.hints} OF ${HINTS}`, cx, y);
-}
-
-export function drawFooter(ctx, night) {
-  const y = LAYOUT.footY;
-  ctx.fillStyle = '#08121f';
-  ctx.fillRect(0, y - 4, LAYOUT.w, LAYOUT.h - y + 4);
-  ctx.fillStyle = C.edge; ctx.fillRect(0, y - 4, LAYOUT.w, 1.5);
-  drawProofBook(ctx, night, LAYOUT.margin, y + 30);
-  drawKindsLeft(ctx, night, LAYOUT.midX, y + 30);
-  drawTally(ctx, night, LAYOUT.midX, y + 92);
-
-  setFont(ctx, 700, 19); ctx.fillStyle = C.cream; ctx.textAlign = 'left';
-  // A miss or a hint says its piece for a moment; the rest of the time the line states the job.
-  const transient = night.missFlash > 0 || night.ringLeft > 0;
-  ctx.fillStyle = transient ? C.gold : C.muted;
-  ctx.fillText(transient ? night.message : `click what the second print changed · print ${night.print + 1} of 3`, LAYOUT.margin, y + 148);
-
-  ctx.fillStyle = C.edge; ctx.fillRect(LAYOUT.margin, y + 168, LAYOUT.w - LAYOUT.margin * 2, 1);
-  setFont(ctx, 800, 16); ctx.fillStyle = C.muted;
-  ctx.fillText('CLICK A CHANGE IN EITHER PRINT', LAYOUT.margin, y + 198);
-  ctx.fillText('G  GLASS', LAYOUT.margin + 380, y + 198);
-  ctx.fillText('H  HINT', LAYOUT.margin + 496, y + 198);
-  ctx.fillText('TAB  OTHER PRINT', LAYOUT.margin + 600, y + 198);
-  ctx.fillText('P  PAUSE', LAYOUT.margin + 780, y + 198);
-  ctx.fillText('R  RESTART', LAYOUT.margin + 900, y + 198);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = night.muted ? C.dim : C.muted;
-  ctx.fillText(night.muted ? 'SOUND OFF' : 'SOUND ON', LAYOUT.w - LAYOUT.margin, y + 198);
-}
-
-// The card over the panels: the night's end, or the pause.
-function drawCard(ctx, night) {
-  const proved = night.screen === SCREEN.PROVED;
-  const over = night.screen === SCREEN.OVER;
-  if (!proved && !over && !night.paused) return;
-  const w = 680, h = 288, x = (LAYOUT.w - w) / 2, y = 186;
-  // The pair stays half visible behind the card: the card reports the night, it does not hide it.
-  ctx.fillStyle = 'rgba(4,9,16,0.45)';
-  ctx.fillRect(0, LAYOUT.panelY, LAYOUT.w, 448);
-  ctx.fillStyle = 'rgba(13,26,41,0.97)';
-  roundRect(ctx, x, y, w, h, 12); ctx.fill();
-  ctx.strokeStyle = proved ? C.green : over ? C.red : C.gold;
-  ctx.lineWidth = 3; roundRect(ctx, x, y, w, h, 12); ctx.stroke();
-  ctx.textAlign = 'center';
-  const kicker = proved ? 'THE THIRD BELL IS ANSWERED' : over ? 'THE OIL RAN OUT' : 'PAUSED';
-  const title = proved ? 'ALL THREE PRINTS PROVED' : over ? 'THE HARBOUR GOES DARK' : 'THE WATCH WAITS';
-  setFont(ctx, 800, 14); ctx.fillStyle = C.muted;
-  ctx.fillText(kicker, LAYOUT.w / 2, y + 42);
-  setFont(ctx, 800, 36, SERIF);
-  ctx.fillStyle = proved ? C.green : over ? C.red : C.cream;
-  ctx.fillText(title, LAYOUT.w / 2, y + 88);
-  setFont(ctx, 700, 19); ctx.fillStyle = C.cream;
-  if (proved || over) {
-    ctx.fillText(`${night.marked} of ${night.totalSlips} slips marked in ${Math.round(night.spent)}s`, LAYOUT.w / 2, y + 132);
-    ctx.fillText(proved ? night.verdict() : `${night.misses} false marks · print ${night.print + 1} of 3`, LAYOUT.w / 2, y + 162);
-  } else {
-    ctx.fillText('P to go on · R to start the night again', LAYOUT.w / 2, y + 136);
   }
-  setFont(ctx, 800, 16); ctx.fillStyle = C.gold;
-  ctx.fillText(proved || over ? 'PRESS R FOR ANOTHER NIGHT' : 'P TO GO ON', LAYOUT.w / 2, y + h - 32);
+  ctx.fillStyle = colours.ink;
+  ctx.font = font(colours.size || 14, colours.weight || 700);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(fit(ctx, text, w - 16), x + 8, y + h / 2 + 1);
 }
 
-// The glass: a round lens that shows part of the panel it is held over at nearly twice the size,
-// with the print it magnifies named on the rim so the two are never confused.
-function drawGlass(ctx, night, side, ax, ay) {
-  const b = panelBox(side);
-  const c = artToPanel(side, ax, ay);
-  const r = 86, zoom = 1.95;
-  // The lens stays inside the print it magnifies, even when the pointer is at its edge.
-  c.x = Math.max(b.ix + r + 6, Math.min(b.ix + b.w - 12 - r - 6, c.x));
-  c.y = Math.max(b.iy + r + 6, Math.min(b.iy + b.h - 12 - r - 6, c.y));
-  ctx.save();
-  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = C.panel; ctx.fillRect(c.x - r, c.y - r, r * 2, r * 2);
-  ctx.save();
-  ctx.translate(c.x, c.y); ctx.scale(zoom, zoom);
-  ctx.translate(-c.x, -c.y);
-  ctx.save();
-  ctx.translate(b.ix, b.iy); ctx.scale(b.k, b.k);
-  drawScene(ctx, side === 2 ? night.deltas() : {});
-  ctx.restore();
-  ctx.restore();
-  // The found boxes keep their places under the lens, so a mark is magnified with its picture.
-  night.current.forEach((slip, i) => {
-    if (!night.found.has(i)) return;
-    const n = night.order.indexOf(i) + 1;
-    const [x, y, w, h] = markBox(slip);
-    const p0 = artToPanel(side, x - 7, y - 7);
-    const p1 = artToPanel(side, x + w + 7, y + h + 7);
-    const mx = c.x + (p0.x - c.x) * zoom, my = c.y + (p0.y - c.y) * zoom;
-    ctx.strokeStyle = C.gold; ctx.lineWidth = 4;
-    roundRect(ctx, mx, my, (p1.x - p0.x) * zoom, (p1.y - p0.y) * zoom, 8); ctx.stroke();
-    if (side === 2) {
-      ctx.beginPath(); ctx.arc(mx + 2, my + 2, 13, 0, Math.PI * 2);
-      ctx.fillStyle = C.gold; ctx.fill();
-      setFont(ctx, 800, 15); ctx.fillStyle = '#1a1206'; ctx.textAlign = 'center';
-      ctx.fillText(String(n), mx + 2, my + 7);
+const BOOK_W = 630;
+
+function drawProofBook(ctx, night, x, y) {
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = THEME.dim;
+  ctx.font = font(15, 700);
+  ctx.fillText('PROOF BOOK', x, y);
+
+  const rows = night.book.slice(0, 3);
+  for (let i = 0; i < 3; i += 1) {
+    const ry = y + 10 + i * 31;
+    const entry = rows[i];
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, ry + 25);
+    ctx.lineTo(x + BOOK_W, ry + 25);
+    ctx.stroke();
+    if (entry === undefined) {
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.font = font(18, 500);
+      ctx.fillText('—', x + 4, ry + 22);
+      continue;
     }
-  });
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = C.gold; ctx.lineWidth = 5; ctx.stroke();
-  ctx.strokeStyle = 'rgba(242,181,63,0.35)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(c.x, c.y, r + 6, 0, Math.PI * 2); ctx.stroke();
-  setFont(ctx, 800, 13); ctx.textAlign = 'center';
-  const tag = side === 2 ? 'SECOND PRINT ×2' : 'FIRST PRINT ×2';
-  const tw = ctx.measureText(tag).width + 20;
-  // The tag rides above the lens when the lens sits low, so it never spills onto the footer.
-  const tagY = c.y + r + 6 + 24 > b.iy + b.h - 12 ? c.y - r - 30 : c.y + r + 6;
-  ctx.fillStyle = 'rgba(8,16,28,0.92)';
-  roundRect(ctx, c.x - tw / 2, tagY, tw, 24, 6); ctx.fill();
-  ctx.fillStyle = C.gold;
-  ctx.fillText(tag, c.x, tagY + 17);
+    // A gold tick, the story, and the kind it changed by.
+    ctx.save();
+    ctx.strokeStyle = THEME.gold;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + 4, ry + 16);
+    ctx.lineTo(x + 11, ry + 23);
+    ctx.lineTo(x + 22, ry + 5);
+    ctx.stroke();
+    ctx.restore();
+
+    const chipW = 96;
+    const storyX = x + 34;
+    const storyW = BOOK_W - chipW - 44;
+    ctx.fillStyle = THEME.ink;
+    ctx.font = font(20, 500);
+    ctx.fillText(fit(ctx, entry.slip.story, storyW), storyX, ry + 22);
+
+    const kindColour = kindInk(entry.slip.kind, true);
+    drawChip(ctx, x + BOOK_W - chipW, ry + 2, chipW, 24, KIND_WORD[entry.slip.kind], {
+      fill: kindColour.fill,
+      edge: kindColour.edge,
+      ink: kindColour.ink,
+      size: 14,
+    });
+  }
+  return y + 10 + 3 * 31;
 }
 
-export function drawFrame(ctx, night, ui = {}) {
-  drawBackdrop(ctx);
+function kindInk(kind, live) {
+  const base = {
+    gone: ['rgba(239,116,108,0.22)', 'rgba(239,116,108,0.70)', '#ffd2ce'],
+    moved: ['rgba(140,202,245,0.22)', 'rgba(140,202,245,0.70)', '#d6ecfd'],
+    colour: ['rgba(240,201,119,0.22)', 'rgba(240,201,119,0.70)', '#fbeacb'],
+    size: ['rgba(158,214,160,0.22)', 'rgba(158,214,160,0.70)', '#dcf3dd'],
+  }[kind];
+  if (!live) return { fill: 'rgba(255,255,255,0.05)', edge: 'rgba(255,255,255,0.13)', ink: '#93a5ba' };
+  return { fill: base[0], edge: base[1], ink: base[2] };
+}
+
+const KIND_BAR = { gone: '#ef746c', moved: '#8ccaf5', colour: '#f0c977', size: '#9ed6a0' };
+
+function drawKindsLeft(ctx, night, x, y) {
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = THEME.dim;
+  ctx.font = font(15, 700);
+  ctx.fillText('WHAT IS STILL HIDING', x, y);
+
+  const rows = night.kinds();
+  const gap = 10;
+  const chipW = (BOOK_W - gap * 3) / 4;
+  rows.forEach((row, i) => {
+    const cxp = x + i * (chipW + gap);
+    const live = row.left > 0;
+    ctx.fillStyle = live ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.035)';
+    roundRect(ctx, cxp, y + 9, chipW, 36, 7);
+    ctx.fill();
+    ctx.strokeStyle = live ? KIND_BAR[row.kind] : 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = live ? 1.6 : 1;
+    ctx.stroke();
+    // A colour bar names the kind, so the word itself stays white and readable.
+    ctx.fillStyle = live ? KIND_BAR[row.kind] : 'rgba(255,255,255,0.18)';
+    roundRect(ctx, cxp + 5, y + 15, 5, 24, 2.5);
+    ctx.fill();
+
+    ctx.fillStyle = live ? THEME.ink : '#9db0c4';
+    ctx.font = font(17, 700);
+    ctx.fillText(row.word, cxp + 17, y + 34);
+    ctx.textAlign = 'right';
+    ctx.font = font(22, 700);
+    ctx.fillStyle = live ? THEME.ink : '#9db0c4';
+    ctx.fillText(String(row.left), cxp + chipW - 11, y + 35);
+    ctx.textAlign = 'left';
+  });
+  return y + 52;
+}
+
+function drawFooter(ctx, night) {
+  const top = LAYOUT.footer;
+  ctx.fillStyle = THEME.header;
+  ctx.fillRect(0, top, LAYOUT.w, LAYOUT.h - top);
+  ctx.fillStyle = THEME.headerEdge;
+  ctx.fillRect(0, top, LAYOUT.w, 2);
+
+  const leftX = LAYOUT.margin;
+  let y = drawProofBook(ctx, night, leftX, top + 26);
+  y = drawKindsLeft(ctx, night, leftX, y + 14);
+
+  // The key legend sits at the very bottom of the left column.
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = THEME.dim;
+  ctx.font = font(14, 600);
+  ctx.fillText('H hint · G glass · P pause · M sound · R restart · Tab other print · arrows + Space', leftX, LAYOUT.h - 14);
+
+  // Right column: what just happened, then the tally.
+  const rx = 690;
+  const rw = 1254 - rx;
+  const boxY = top + 12;
+  const boxH = 76;
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  roundRect(ctx, rx, boxY, rw, boxH, 9);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(140,202,245,0.32)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = THEME.blue;
+  ctx.font = font(14, 700);
+  ctx.fillText('THE LINE OF THE MOMENT', rx + 14, boxY + 21);
+  ctx.fillStyle = THEME.ink;
+  ctx.font = font(18, 500);
+  const lines = wrap(ctx, night.line, rw - 28, 2);
+  lines.forEach((line, i) => ctx.fillText(line, rx + 14, boxY + 43 + i * 23));
+
+  const tallyY = boxY + boxH + 42;
+  ctx.fillStyle = THEME.muted;
+  ctx.font = font(15, 700);
+  ctx.fillText('MARKED', rx, tallyY);
+  ctx.fillStyle = THEME.ink;
+  ctx.font = font(30, 700, SERIF);
+  ctx.fillText(String(night.marked), rx + 78, tallyY + 4);
+  ctx.fillStyle = THEME.muted;
+  ctx.font = font(17, 500);
+  ctx.fillText(`of ${night.slipsTotal}`, rx + 116, tallyY + 1);
+
+  drawChip(ctx, rx + 210, tallyY - 22, 130, 30, `STREAK ${night.streak}`, {
+    fill: 'rgba(240,201,119,0.18)',
+    edge: 'rgba(240,201,119,0.50)',
+    ink: THEME.gold,
+    size: 14,
+  });
+  drawChip(ctx, rx + 350, tallyY - 22, 130, 30, `HINTS ${night.hints}`, {
+    fill: 'rgba(140,202,245,0.18)',
+    edge: 'rgba(140,202,245,0.50)',
+    ink: THEME.blue,
+    size: 14,
+  });
+
+  ctx.fillStyle = THEME.dim;
+  ctx.font = font(14, 600);
+  ctx.textAlign = 'left';
+  ctx.fillText(`oil is the clock · ${night.printName} pays ${night.seconds} seconds`, rx, tallyY + 36);
+}
+
+// ---------------------------------------------------------------- the card
+
+function drawEndCard(ctx, night) {
+  const paused = night.paused && night.screen === SCREEN.PLAY;
+  if (night.screen === SCREEN.PLAY && !paused) return;
+
+  const top = LAYOUT.panelY;
+  const h = LAYOUT.panelH;
+  ctx.fillStyle = 'rgba(7,11,19,0.78)';
+  ctx.fillRect(LAYOUT.margin, top, LAYOUT.w - LAYOUT.margin * 2, h);
+
+  const cw = 660;
+  const chh = 306;
+  const cx = (LAYOUT.w - cw) / 2;
+  const cy = top + (h - chh) / 2 + 10;
+
+  ctx.fillStyle = '#131d2d';
+  roundRect(ctx, cx, cy, cw, chh, 16);
+  ctx.fill();
+  ctx.strokeStyle = paused ? THEME.blue : night.screen === SCREEN.PROVED ? THEME.gold : THEME.red;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  const title = paused ? 'WATCH PAUSED' : night.screen === SCREEN.PROVED ? 'ALL THREE PRINTS PROVED' : 'THE LAMP IS OUT';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = paused ? THEME.blue : night.screen === SCREEN.PROVED ? THEME.gold : THEME.red;
+  ctx.font = font(28, 700, SERIF);
+  ctx.fillText(title, cx + cw / 2, cy + 54);
+
+  const verdict = night.verdict();
+  const rows = [
+    ['SLIPS MARKED', `${verdict.marked} of ${verdict.total}`],
+    ['WRONG CLICKS', String(verdict.misses)],
+    ['HINTS USED', String(3 - verdict.hints)],
+    ['OIL LEFT', `${Math.max(0, Math.round(verdict.oil))} seconds`],
+  ];
+  rows.forEach(([label, value], i) => {
+    const ry = cy + 102 + i * 34;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = THEME.muted;
+    ctx.font = font(18, 500);
+    ctx.fillText(label, cx + 84, ry);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = THEME.ink;
+    ctx.font = font(20, 700);
+    ctx.fillText(value, cx + cw - 84, ry);
+  });
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = paused ? THEME.blue : THEME.gold;
+  ctx.font = font(18, 600);
+  ctx.fillText(paused ? 'P to keep watching the prints' : 'R to relight the lamp and deal another night', cx + cw / 2, cy + chh - 34);
+}
+
+// ---------------------------------------------------------------- the glass
+
+export const GLASS_RADIUS = 86;
+
+// A round lens on one print: the scene again at 1.95x, clipped to a circle, with a gold rim.
+export function drawGlass(ctx, night, side, ax, ay) {
+  const raster = paintOf(night, side);
+  if (raster === null) return;
+  const r = GLASS_RADIUS;
+  const half = r / 1.95;
+  // Keep the lens inside its panel.
+  const minX = half + 4;
+  const maxX = ART.w - half - 4;
+  const minY = half + 4;
+  const maxY = ART.h - half - 4;
+  const gx = Math.max(minX, Math.min(maxX, ax));
+  const gy = Math.max(minY, Math.min(maxY, ay));
+  const [bx, by] = toBoard(side, gx, gy);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(bx, by, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(bx - r, by - r, r * 2, r * 2);
+  const scale = ART_SCALE * 1.95;
+  ctx.translate(bx, by);
+  ctx.scale(scale, scale);
+  ctx.translate(-gx, -gy);
+  ctx.drawImage(raster, 0, 0, ART.w, ART.h);
+  ctx.restore();
+
+  // Shadow, gold rim, and a glassy highlight across the top left.
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(bx, by, r, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0,0,0,0.48)';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.strokeStyle = THEME.gold;
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.arc(bx, by, r - 1, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(240,201,119,0.32)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(bx, by, r - 8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(bx - r * 0.22, by - r * 0.24, r * 0.62, Math.PI * 1.05, Math.PI * 1.45);
+  ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+
+  // The tag names the print and the magnification.
+  const tag = `${side === 0 ? 'FIRST PRINT' : 'SECOND PRINT'} ×2`;
+  ctx.font = font(14, 700);
+  const tw = ctx.measureText(tag).width + 20;
+  const tx = Math.max(panelOrigin(side) + 8, Math.min(panelOrigin(side) + LAYOUT.panelW - tw - 8, bx - tw / 2));
+  const ty = Math.min(LAYOUT.panelY + LAYOUT.panelH - 30, by + r + 6);
+  ctx.fillStyle = 'rgba(9,14,24,0.9)';
+  roundRect(ctx, tx, ty, tw, 26, 6);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(240,201,119,0.66)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.fillStyle = THEME.gold;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(tag, tx + tw / 2, ty + 14);
+}
+
+// ---------------------------------------------------------------- the board
+
+// Paint one whole frame. `view` holds the glass (side, ax, ay) or null.
+export function paintBoard(ctx, night, view) {
+  ctx.save();
+  ctx.fillStyle = THEME.board;
+  ctx.fillRect(0, 0, LAYOUT.w, LAYOUT.h);
   drawHeader(ctx, night);
+  drawPanel(ctx, night, 0);
   drawPanel(ctx, night, 1);
-  drawPanel(ctx, night, 2);
   drawFooter(ctx, night);
-  drawCard(ctx, night);
-  if (ui.glass) drawGlass(ctx, night, ui.glass.side, ui.glass.ax, ui.glass.ay);
+  drawEndCard(ctx, night);
+  // The plates come last, so a print stays named even under the end card.
+  drawPanelLabel(ctx, 0);
+  drawPanelLabel(ctx, 1);
+  if (view && view.glass && night.screen === SCREEN.PLAY && !night.paused) {
+    drawGlass(ctx, night, view.glass.side, view.glass.ax, view.glass.ay);
+  }
+  ctx.restore();
 }

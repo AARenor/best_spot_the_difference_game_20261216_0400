@@ -1,21 +1,28 @@
-// A small seeded generator, so one seed always deals the same three prints.
+// A tiny deterministic generator, so a seed deals the same night twice.
+// xorshift32: three shifts and three exclusive-ors, no allocation per draw.
+
 export function makeRng(seed) {
-  let s = (seed >>> 0) || 1;
+  let state = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0;
+  if (state === 0) state = 0x1a2b3c4d;
   return function next() {
-    s ^= s << 13; s >>>= 0;
-    s ^= s >>> 17;
-    s ^= s << 5; s >>>= 0;
-    return s / 4294967296;
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    // The high bits of xorshift32 are the well-mixed ones.
+    return state / 4294967296;
   };
 }
 
-// A copy of `list` shuffled by `rng`, leaving the original alone.
 // Fisher-Yates on a copy: the caller's list is never touched.
 export function shuffled(list, rng) {
   const out = list.slice();
   for (let i = out.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
-    const swap = out[i]; out[i] = out[j]; out[j] = swap;
+    const swap = out[i];
+    out[i] = out[j];
+    out[j] = swap;
   }
   return out;
 }

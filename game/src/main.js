@@ -1,196 +1,204 @@
-// Boot, input and the one loop. The night advances in real time; a click in either print marks a
-// slip, a key drives the tools. ?seed=N fixes the deal, ?shot=start|play|end stages a frame.
-import { createNight, SCREEN } from './hunt.js';
-import { drawFrame, LAYOUT, panelBox, panelToArt } from './frame.js';
+// Boot, input and the one animation loop. Everything else lives in the modules it pulls in.
+
+import { Night, SCREEN } from './hunt.js';
+import { paintBoard, fromBoard, LAYOUT } from './frame.js';
 import { ART } from './scene.js';
 import { stageShot } from './shots.js';
-import * as sound from './audio.js';
+import { chime, thud, blip, fanfare, fail, setMuted } from './audio.js';
 
 const canvas = document.getElementById('frame');
-const read = document.getElementById('read');
 const ctx = canvas.getContext('2d');
+const readOut = document.getElementById('read');
+
 const params = new URLSearchParams(location.search);
-const seed = Number(params.get('seed')) || 1;
-const shot = params.get('shot');
-const staged = shot ? stageShot(shot, seed) : null;
-const night = staged ? staged.night : createNight(seed);
+const seedParam = Number(params.get('seed'));
+const seed = params.get('seed') !== null && Number.isFinite(seedParam) ? seedParam : 1;
+const shotName = params.get('shot');
 
-const cursor = { side: 1, ax: ART.w / 2, ay: ART.h / 2 };
-const glass = { on: false };
-let keysOn = false;
-let lastScreen = night.screen;
+let night = null;
+let view = { glass: null };
+let cursor = { side: 0, ax: ART.w / 2, ay: ART.h / 2 };
+let lastSpoke = '';
 
-function announce(text) {
-  read.textContent = '';
-  read.textContent = text;
+function say(text) {
+  if (text === lastSpoke) return;
+  lastSpoke = text;
+  if (readOut) readOut.textContent = text;
 }
 
-// Which print the pointer is over, and where in that print's art it points.
-function atPoint(clientX, clientY) {
-  const r = canvas.getBoundingClientRect();
-  const px = (clientX - r.left) * (LAYOUT.w / r.width);
-  const py = (clientY - r.top) * (LAYOUT.h / r.height);
-  for (const side of [1, 2]) {
-    const b = panelBox(side);
-    if (px < b.ix || px > b.ix + b.w - 12 || py < b.iy || py > b.iy + b.h - 12) continue;
-    const p = panelToArt(side, px, py);
-    return { side, ax: p.ax, ay: p.ay };
-  }
-  return null;
-}
-
-function soundFor(result) {
-  if (result === 'found') sound.chime(Math.min(6, night.streak - 1));
-  if (result === 'miss') sound.thud();
-  if (night.screen !== lastScreen) {
-    if (night.screen === SCREEN.PROVED) sound.fanfare();
-    if (night.screen === SCREEN.OVER) sound.fail();
-    lastScreen = night.screen;
+function announce() {
+  const left = night.remaining().length;
+  if (night.screen === SCREEN.PROVED) {
+    say(`Proved. All ${night.slipsTotal} slips found with ${night.misses} wrong clicks.`);
+  } else if (night.screen === SCREEN.OVER) {
+    say(`Out of oil with ${left} slips still hiding. ${night.marked} of ${night.slipsTotal} marked.`);
+  } else {
+    say(`${night.printName}: ${left} of ${night.current.length} slips still hiding. ${Math.ceil(night.oil)} seconds of oil.`);
   }
 }
 
-function say(result) {
+// ---------------------------------------------------------------- pointer
+
+function boardPoint(event) {
+  const box = canvas.getBoundingClientRect();
+  return [
+    ((event.clientX - box.left) / box.width) * LAYOUT.w,
+    ((event.clientY - box.top) / box.height) * LAYOUT.h,
+  ];
+}
+
+// One mark, from the pointer or from a key, with the sounds and the bell that follows a cleared print.
+function markAtArt(ax, ay, side) {
+  if (night.screen !== SCREEN.PLAY || night.paused) return 'again';
+  const result = night.markAt(ax, ay, side);
   if (result === 'found') {
-    const left = night.remaining().length;
-    announce(left === 0 ? `${night.message} The print is clean.` : `${night.message} ${left} still hiding.`);
-  } else if (result === 'miss') {
-    announce(night.message);
-  }
-}
-
-function mark(ax, ay) {
-  const result = night.markAt(ax, ay);
-  if (result === 'again') {
-    announce(night.paused ? 'Paused.' : 'Already marked.');
-    return;
-  }
-  soundFor(result);
-  say(result);
-}
-
-function togglePause() {
-  if (night.screen !== SCREEN.PLAY) return;
-  night.paused = !night.paused;
-  announce(night.paused ? 'Paused.' : 'Watching again.');
-}
-
-function toggleMute() {
-  night.muted = !night.muted;
-  sound.setMuted(night.muted);
-  announce(night.muted ? 'Sound off.' : 'Sound on.');
-}
-
-function takeHint() {
-  if (!night.useHint()) {
-    announce(night.hints <= 0 ? 'No hints left tonight.' : 'Nothing left to hint at.');
-    return;
-  }
-  sound.blip();
-  announce(night.message);
-  if (night.screen === SCREEN.OVER) lastScreen = night.screen;
-}
-
-function toggleGlass() {
-  glass.on = !glass.on;
-  announce(glass.on ? 'The glass is out: it follows the pointer.' : 'The glass is put away.');
-}
-
-function restart() {
-  night.restart();
-  lastScreen = night.screen;
-  cursor.side = 1;
-  announce('A new night. Five slips between the two prints.');
-}
-
-function drawCursor() {
-  if (!keysOn || glass.on || night.paused || night.screen !== SCREEN.PLAY) return;
-  const b = panelBox(cursor.side);
-  const x = b.ix + cursor.ax * b.k;
-  const y = b.iy + cursor.ay * b.k;
-  ctx.save();
-  ctx.strokeStyle = '#f2b53f'; ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x - 15, y); ctx.lineTo(x - 5, y); ctx.moveTo(x + 5, y); ctx.lineTo(x + 15, y);
-  ctx.moveTo(x, y - 15); ctx.lineTo(x, y - 5); ctx.moveTo(x, y + 5); ctx.lineTo(x, y + 15);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(242,181,63,0.35)'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(x, y, 19, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
-}
-
-function paint() {
-  const ui = glass.on && night.screen === SCREEN.PLAY && !night.paused
-    ? { glass: { side: cursor.side, ax: cursor.ax, ay: cursor.ay } }
-    : {};
-  drawFrame(ctx, night, ui);
-  drawCursor();
-}
-
-canvas.addEventListener('pointermove', (e) => {
-  const p = atPoint(e.clientX, e.clientY);
-  if (!p) return;
-  keysOn = false;
-  cursor.side = p.side; cursor.ax = p.ax; cursor.ay = p.ay;
-  if (glass.on && !staged) paint();
-});
-
-canvas.addEventListener('pointerdown', (e) => {
-  const p = atPoint(e.clientX, e.clientY);
-  if (!p) return;
-  keysOn = false;
-  cursor.side = p.side; cursor.ax = p.ax; cursor.ay = p.ay;
-  // With the glass out, the first click lifts it to look rather than marks the print, so a
-  // player can hunt with it and then click a change once they see it.
-  if (glass.on && e.button === 0) { if (!staged) paint(); return; }
-  mark(p.ax, p.ay);
-});
-
-window.addEventListener('keydown', (e) => {
-  const k = e.key;
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab', 'Enter'].includes(k)) e.preventDefault();
-  const lower = k.toLowerCase();
-  if (lower === 'p') { togglePause(); if (!staged) paint(); return; }
-  if (lower === 'm') { toggleMute(); if (!staged) paint(); return; }
-  if (lower === 'g') { toggleGlass(); if (!staged) paint(); return; }
-  if (lower === 'r') { if (night.screen !== SCREEN.PLAY || night.paused) { restart(); if (!staged) paint(); } return; }
-  if (night.paused) return;
-  if (k === 'Tab') { keysOn = true; cursor.side = cursor.side === 1 ? 2 : 1; if (!staged) paint(); return; }
-  if (lower === 'h') { takeHint(); if (!staged) paint(); return; }
-  if (night.screen !== SCREEN.PLAY) return;
-  const step = e.shiftKey ? 44 : 20;
-  if (k === 'ArrowUp') cursor.ay = Math.max(0, cursor.ay - step);
-  else if (k === 'ArrowDown') cursor.ay = Math.min(ART.h, cursor.ay + step);
-  else if (k === 'ArrowLeft') cursor.ax = Math.max(0, cursor.ax - step);
-  else if (k === 'ArrowRight') cursor.ax = Math.min(ART.w, cursor.ax + step);
-  else if (k === ' ' || k === 'Enter') { keysOn = true; mark(cursor.ax, cursor.ay); }
-  else return;
-  keysOn = true;
-  if (!staged) paint();
-});
-
-if (staged) {
-  if (staged.glass) { glass.on = true; cursor.side = staged.glass.side; cursor.ax = staged.glass.ax; cursor.ay = staged.glass.ay; }
-  paint();
-  window.__shotReady = true;
-  announce(night.message);
-} else {
-  // A handle for tests and for a curious player: the night behind the frame, read-only in practice.
-  window.__lantern = night;
-  let last = performance.now();
-  const loop = (now) => {
-    const dt = Math.min(60, Math.max(0, now - last));
-    last = now;
-    night.tick(dt);
-    if (night.screen !== lastScreen) {
-      if (night.screen === SCREEN.PROVED) { sound.fanfare(); announce('All three prints proved. The harbour is accounted for.'); }
-      if (night.screen === SCREEN.OVER) { sound.fail(); announce('The oil ran out. The harbour goes dark.'); }
-      lastScreen = night.screen;
+    chime(Math.min(7, night.marked - 1));
+    if (night.found.size === night.current.length) {
+      // Every slip in this print is marked: the bell turns the page, or the night is proved.
+      const proved = night.print >= night.deal.prints.length - 1;
+      night.clearPrint();
+      if (!proved) blip();
+      fanfare();
     }
-    paint();
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-  announce(`${night.message} ${night.current.length} slips between the two prints.`);
+  } else if (result === 'miss') {
+    thud();
+    if (night.screen === SCREEN.OVER) fail();
+  }
+  announce();
+  return result;
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  canvas.focus();
+  if (shotName !== null) return;
+  const [bx, by] = boardPoint(event);
+  const hit = fromBoard(bx, by);
+  if (hit === null) return;
+  // A click on either print moves the key cursor and, if the glass is up, the lens.
+  cursor = { side: hit.side, ax: hit.ax, ay: hit.ay };
+  if (view.glass !== null) view.glass = { side: hit.side, ax: hit.ax, ay: hit.ay };
+  markAtArt(hit.ax, hit.ay, hit.side);
+});
+
+// ---------------------------------------------------------------- keyboard
+
+const ARROW = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+window.addEventListener('keydown', (event) => {
+  if (shotName !== null) return;
+  const key = event.key;
+
+  if (ARROW[key]) {
+    event.preventDefault();
+    const [dx, dy] = ARROW[key];
+    cursor = {
+      side: cursor.side,
+      ax: Math.max(4, Math.min(ART.w - 4, cursor.ax + dx * 14)),
+      ay: Math.max(4, Math.min(ART.h - 4, cursor.ay + dy * 12)),
+    };
+    view.glass = { side: cursor.side, ax: cursor.ax, ay: cursor.ay };
+    return;
+  }
+
+  switch (key) {
+    case ' ':
+    case 'Spacebar': {
+      event.preventDefault();
+      markAtArt(cursor.ax, cursor.ay, cursor.side);
+      return;
+    }
+    case 'Tab': {
+      event.preventDefault();
+      cursor = { side: cursor.side === 0 ? 1 : 0, ax: cursor.ax, ay: cursor.ay };
+      view.glass = { side: cursor.side, ax: cursor.ax, ay: cursor.ay };
+      say(`Looking at the ${cursor.side === 0 ? 'first' : 'second'} print.`);
+      return;
+    }
+    case 'h':
+    case 'H': {
+      const slip = night.useHint();
+      if (slip !== null) {
+        blip();
+        view.glass = { side: 1, ax: slip.rect[0] + slip.rect[2] / 2, ay: slip.rect[1] + slip.rect[3] / 2 };
+      }
+      announce();
+      return;
+    }
+    case 'g':
+    case 'G': {
+      view.glass = view.glass === null ? { side: cursor.side, ax: cursor.ax, ay: cursor.ay } : null;
+      blip();
+      return;
+    }
+    case 'p':
+    case 'P': {
+      if (night.screen === SCREEN.PLAY) night.paused = !night.paused;
+      say(night.paused ? 'Paused.' : 'Watching again.');
+      return;
+    }
+    case 'm':
+    case 'M': {
+      night.muted = setMuted(!night.muted);
+      say(night.muted ? 'Sound off.' : 'Sound on.');
+      return;
+    }
+    case 'r':
+    case 'R': {
+      night.restart(seed);
+      view.glass = null;
+      cursor = { side: 0, ax: ART.w / 2, ay: ART.h / 2 };
+      announce();
+      return;
+    }
+    default:
+  }
+});
+
+// ---------------------------------------------------------------- the loop
+
+function draw() {
+  paintBoard(ctx, night, view);
+}
+
+function advance(ms) {
+  const wasPlaying = night.screen === SCREEN.PLAY;
+  night.tick(ms);
+  if (wasPlaying && night.screen === SCREEN.OVER) {
+    fail();
+    announce();
+  }
+}
+
+function frame(now) {
+  const dt = Math.min(120, now - (frame.last === undefined ? now : frame.last));
+  frame.last = now;
+  if (shotName === null) advance(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- boot
+
+function boot() {
+  if (shotName !== null) {
+    // A staged frame: build the night, paint once, and let the shooter know it can be taken.
+    const staged = stageShot(shotName, seed);
+    night = staged.night;
+    view = { glass: staged.glass };
+    if (staged.glass !== null) cursor = { side: staged.glass.side, ax: staged.glass.ax, ay: staged.glass.ay };
+    window.__lantern = night;
+    draw();
+    announce();
+    window.__shotReady = true;
+    return;
+  }
+
+  night = new Night(seed);
+  window.__lantern = night;
+  announce();
+  canvas.focus();
+  requestAnimationFrame(frame);
 }
 
 window.__lantern = null;
