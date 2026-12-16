@@ -1,2 +1,3 @@
+# Local output of `main.ts` and any packages installed while working.
 out/
 node_modules/
