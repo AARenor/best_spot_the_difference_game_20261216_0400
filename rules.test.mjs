@@ -24,8 +24,22 @@ check('a mark on bare table is a miss', miss === 'miss');
 check('a miss costs six seconds', Math.abs(before - run.timeLeft - 6) < 0.001);
 check('a miss resets the streak', run.streak === 0);
 
+// a claim fills found and shrinks remaining; clearing a pull deals the next one fresh
+const drained = createRun(1);
+const firstPull = drained.current.length;
+let tracked = true;
+for (let i = 0; i < firstPull; i += 1) {
+  const s = drained.current[i];
+  drained.markAt(s.rect[0] + s.rect[2] / 2, s.rect[1] + s.rect[3] / 2);
+  if (i < firstPull - 1 && (drained.pull !== 0 || drained.found.size !== i + 1 || drained.remaining().length !== firstPull - 1 - i)) tracked = false;
+}
+check('a claim fills found and shrinks remaining', tracked);
+check('clearing a pull moves on with fresh marks', drained.pull === 1 && drained.found.size === 0 && drained.foundOrder.length === 0,
+  `pull ${drained.pull + 1}, ${drained.current.length} slips, ${firstPull} proved`);
+
 // claim everything, pull by pull
 let foundTotal = 0;
+let pullsAdvanced = true;
 for (let p = 0; p < PULLS.length; p += 1) {
   const slips = run.current;
   for (let i = 0; i < slips.length; i += 1) {
@@ -33,7 +47,9 @@ for (let p = 0; p < PULLS.length; p += 1) {
     const what = run.markAt(x + w / 2, y + h / 2);
     if (what === 'found') foundTotal += 1;
   }
+  if (p < PULLS.length - 1 && (run.pull !== p + 1 || run.found.size !== 0 || run.foundOrder.length !== 0)) pullsAdvanced = false;
 }
+check('each pull advances when its slips are proved', pullsAdvanced && run.pull === PULLS.length - 1);
 check('every slip can be marked where it is', foundTotal === run.totalSlips, `${foundTotal} of ${run.totalSlips}`);
 check('the run ends cleared', run.screen === SCREEN.CLEARED);
 check('the verdict line names the run', /PROOF/.test(run.verdict()), run.verdict());
@@ -47,11 +63,12 @@ const edgeX = small.rect[0] + small.rect[2] + pad - 3;
 const edgeY = small.rect[1] + small.rect[3] / 2;
 check('a near miss on a small object still counts', near.markAt(edgeX, edgeY) === 'found', small.id);
 
-// a run that dawdles ends out of light
+// a run that dawdles ends out of light: tick takes milliseconds, like the frame loop's delta
 const slow = createRun(7);
 slow.timeLeft = 0.4;
-slow.tick(1);
-check('the clock ends a slow run', slow.screen === SCREEN.OVER);
+slow.tick(1000);
+check('the clock ends a slow run', slow.screen === SCREEN.OVER && slow.timeLeft === 0);
+check('out of light stops the marks', slow.markAt(0, 0) === 'again');
 
 // hints are limited and never mark the spot themselves
 const hinted = createRun(3);
